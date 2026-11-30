@@ -823,6 +823,57 @@ def test_ensure_digest_folder_still_adopts_an_existing_digests_folder_when_no_ac
     assert (result.created, result.folder_id) == (False, "icloud-digests")
 
 
+def test_ensure_digest_folder_matches_the_account_without_regard_to_case(monkeypatch, tmp_path) -> None:
+    # Notes treats "icloud" and "iCloud" as the same account, so a different
+    # spelling must find the existing folder and not create a second one.
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: SimpleNamespace(
+        ok=True, folders=[SimpleNamespace(folder_id="icloud-digests", name="Digests", account_name="iCloud")]))
+
+    result = tools.apple_ensure_digest_folder(account_name=" icloud ")
+
+    assert created == []
+    assert (result.created, result.folder_id, result.account_name) == (False, "icloud-digests", "iCloud")
+
+
+@pytest.mark.parametrize("failing_page", [0, 1])
+def test_ensure_digest_folder_creates_nothing_when_notes_cannot_list_every_folder(monkeypatch, tmp_path, failing_page) -> None:
+    # The folder may be among the ones Notes failed to list. Creating it anyway made a duplicate.
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+    library = [SimpleNamespace(folder_id=f"f-{index}", name=f"Folder {index}", account_name="iCloud") for index in range(100)]
+
+    def list_folders(limit=100, offset=0):
+        if offset // limit == failing_page:
+            return tools.NotesErrorResponse(error={"error_code": "APPLESCRIPT_TIMEOUT", "message": "Notes did not answer in time.", "suggestion": "Retry once Notes has finished syncing."})
+        return SimpleNamespace(ok=True, folders=library[offset:offset + limit])
+
+    monkeypatch.setattr(tools, "notes_list_folders", list_folders)
+
+    result = tools.apple_ensure_digest_folder(folder_name="Weekly Briefs")
+
+    assert created == []
+    assert result.ok is False
+    assert result.error.error_code == "APPLESCRIPT_TIMEOUT"
+
+
+def test_ensure_digest_folder_uses_a_folder_it_found_even_if_a_later_page_failed(monkeypatch, tmp_path) -> None:
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+    library = [SimpleNamespace(folder_id="briefs", name="Weekly Briefs", account_name="iCloud")]
+    library += [SimpleNamespace(folder_id=f"f-{index}", name=f"Folder {index}", account_name="iCloud") for index in range(99)]
+
+    def list_folders(limit=100, offset=0):
+        if offset:
+            return tools.NotesErrorResponse(error={"error_code": "APPLESCRIPT_TIMEOUT", "message": "Notes did not answer in time.", "suggestion": None})
+        return SimpleNamespace(ok=True, folders=library)
+
+    monkeypatch.setattr(tools, "notes_list_folders", list_folders)
+
+    result = tools.apple_ensure_digest_folder(folder_name="Weekly Briefs")
+
+    assert created == []
+    assert (result.created, result.folder_id) == (False, "briefs")
+
+
 def test_ensure_digest_folder_finds_a_folder_past_the_first_page(monkeypatch, tmp_path) -> None:
     created = _stub_notes_folders(monkeypatch, tmp_path)
     library = [SimpleNamespace(folder_id=f"f-{index}", name=f"Folder {index}", account_name="iCloud") for index in range(150)]

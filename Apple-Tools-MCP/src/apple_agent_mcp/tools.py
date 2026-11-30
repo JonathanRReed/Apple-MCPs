@@ -681,32 +681,42 @@ _FOLDER_PAGE_SIZE = 100
 _FOLDER_PAGE_LIMIT = 20
 
 
-def _all_notes_folders() -> list[Any]:
-    """Every Notes folder, read a page at a time so a large library isn't cut off at the first page."""
+def _all_notes_folders() -> tuple[list[Any], NotesErrorResponse | None]:
+    """Every Notes folder, read a page at a time, and the error that cut the listing short, if any."""
     folders: list[Any] = []
     for page in range(_FOLDER_PAGE_LIMIT):
         response = notes_list_folders(limit=_FOLDER_PAGE_SIZE, offset=page * _FOLDER_PAGE_SIZE)
         if isinstance(response, NotesErrorResponse):
-            break
+            return folders, response
         folders.extend(response.folders)
         if len(response.folders) < _FOLDER_PAGE_SIZE:
             break
-    return folders
+    return folders, None
 
 
-def _pick_digest_folder(folder_name: str | None = None, account_name: str | None = None) -> tuple[str | None, str | None, str | None]:
-    """Find the digest folder: the one asked for by name, else one named Digests or Digest.
+def _find_digest_folder(
+    folder_name: str | None = None, account_name: str | None = None,
+) -> tuple[tuple[str | None, str | None, str | None], NotesErrorResponse | None]:
+    """Find the digest folder, and say whether the search could see every folder.
 
-    With ``account_name`` only that account's folders are considered, so a
-    folder in another account is never adopted for it.
+    The folder asked for by name wins, else one named Digests or Digest. With
+    ``account_name`` only that account's folders are considered, so a folder in
+    another account is never adopted for it. Accounts are compared without
+    regard to case, as Notes does: "icloud" names the iCloud account.
     """
-    folders = [folder for folder in _all_notes_folders() if account_name in (None, folder.account_name)]
+    listed, error = _all_notes_folders()
+    wanted_account = account_name.strip().casefold() if account_name else None
+    folders = [folder for folder in listed if wanted_account in (None, (folder.account_name or "").strip().casefold())]
     requested = (folder_name or "").strip().lower()
     for names in ((requested,) if requested else (), ("digests", "digest")):
         for folder in folders:
             if folder.name.strip().lower() in names:
-                return folder.folder_id, folder.name, folder.account_name
-    return None, None, None
+                return (folder.folder_id, folder.name, folder.account_name), None
+    return (None, None, None), error
+
+
+def _pick_digest_folder(folder_name: str | None = None, account_name: str | None = None) -> tuple[str | None, str | None, str | None]:
+    return _find_digest_folder(folder_name, account_name)[0]
 
 
 def _default_notes_account_name(preferences: AssistantPreferences) -> str | None:
@@ -1496,7 +1506,11 @@ def apple_ensure_digest_folder(folder_name: Annotated[str, Field(description="Na
         current = _get_preferences()
         # Look for the requested name first, so calling this again with a custom
         # name finds the folder it made instead of making another.
-        existing_id, existing_name, existing_account = _pick_digest_folder(folder_name, account_name)
+        (existing_id, existing_name, existing_account), listing_error = _find_digest_folder(folder_name, account_name)
+        if listing_error is not None:
+            # The folder may exist among the ones Notes didn't list. Creating
+            # it now could make a duplicate, so report the listing failure.
+            return _apple_error_response(listing_error.error.error_code, listing_error.error.message, listing_error.error.suggestion)
         resolved_account = account_name or existing_account or _default_notes_account_name(current)
         if existing_id:
             stored = _save_preferences(

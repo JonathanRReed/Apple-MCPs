@@ -42,7 +42,7 @@ A mistyped or blank mode runs as `safe_readonly`, and the health tool reports it
 
 Apple-Tools-MCP, the unified server, applies each app's own mode to that app's tools, including its workflow tools and undo.
 
-Four defaults are wider than the rest. Out of the box Messages can send, Notes can delete, Shortcuts can run anything, and the Claude Desktop bundles let Mail send. They have shipped that way since the first release. Narrowing them would stop sending for people who upgrade without reading a changelog, and Messages has no draft to fall back to, so they stay as they are in 1.x. If you don't need those actions, set the mode yourself. This config reads everything and writes nothing to your apps or files:
+Four defaults are wider than the rest. Out of the box Messages can send, Notes can delete, Shortcuts can run anything, and the Claude Desktop bundles let Mail send. They have shipped that way since the first release. Narrowing them would stop sending for people who upgrade without reading a changelog, and Messages has no draft to fall back to, so they stay as they are in 1.x. If you don't need those actions, set the mode yourself. This config reads everything and changes nothing in your apps or folders. The unified server can still save its own preferences:
 
 ```json
 "env": {

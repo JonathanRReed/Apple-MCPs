@@ -14,7 +14,7 @@ from mcp.server.mcpserver import MCPServer
 from apple_agent_mcp import state, tools
 from apple_agent_mcp.config import load_settings
 from apple_agent_mcp.conformance import enable_conformance_mode
-from apple_agent_mcp.state import StateStoreError
+from apple_agent_mcp.state import StateStoreError, save_action_history
 from apple_contacts_mcp.models import (
     ContactDetail,
     ContactMethod,
@@ -841,26 +841,50 @@ def test_state_files_are_readable_only_by_their_owner(monkeypatch, tmp_path) -> 
     history = tmp_path / "actions.json"
     history.write_text("[]", encoding="utf-8")
     history.chmod(0o644)  # a file left by an earlier version
-    modes_at_write: list[int] = []
-    real_open = os.open
-
-    def recording_open(path, flags, mode=0o777, **kwargs):
-        if str(path) == str(history):
-            modes_at_write.append(history.stat().st_mode & 0o777)
-        return real_open(path, flags, mode, **kwargs)
-
-    monkeypatch.setattr(os, "open", recording_open)
     monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(prefs))
     load_settings.cache_clear()
 
-    tools.apple_update_preferences(default_archive_mailbox="Archive")
-    tools._record_action("create_reminder", "Created reminder 'Call Sam'.", undo_supported=False)
+    with history.open(encoding="utf-8") as already_open:
+        tools.apple_update_preferences(default_archive_mailbox="Archive")
+        tools._record_action("create_reminder", "Created reminder 'Call Sam'.", undo_supported=False)
+        # Whoever had the old readable file open does not get the new content.
+        assert already_open.read() == "[]"
 
     assert prefs.stat().st_mode & 0o777 == 0o600
     assert history.stat().st_mode & 0o777 == 0o600
-    # The old file was closed to others before the new content went into it.
-    assert modes_at_write == [0o600]
     assert tools.apple_list_recent_actions().count == 1
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["actions.json", "prefs.json"]
+
+
+def test_a_failed_state_write_leaves_the_old_file_and_no_temporary_file(monkeypatch, tmp_path) -> None:
+    history = tmp_path / "actions.json"
+    history.write_text("[]", encoding="utf-8")
+
+    def cannot_replace(source, destination):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", cannot_replace)
+
+    with pytest.raises(StateStoreError) as error:
+        save_action_history(history, [])
+
+    assert error.value.error_code == "STATE_WRITE_FAILED"
+    assert history.read_text(encoding="utf-8") == "[]"
+    assert [item.name for item in tmp_path.iterdir()] == ["actions.json"]
+
+
+def test_a_linked_state_file_keeps_its_link(tmp_path) -> None:
+    real = tmp_path / "elsewhere" / "actions.json"
+    real.parent.mkdir()
+    real.write_text("[]", encoding="utf-8")
+    link = tmp_path / "actions.json"
+    link.symlink_to(real)
+
+    save_action_history(link, [])
+
+    assert link.is_symlink()
+    assert real.read_text(encoding="utf-8") == "[]\n"
+    assert real.stat().st_mode & 0o777 == 0o600
 
 
 def test_ensure_digest_folder_reports_the_folder_when_preferences_cannot_be_saved(monkeypatch, tmp_path) -> None:

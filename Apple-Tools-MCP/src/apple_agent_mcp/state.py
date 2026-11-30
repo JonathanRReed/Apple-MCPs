@@ -3,25 +3,32 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import tempfile
 from pathlib import Path
 
 from apple_agent_mcp.models import AssistantActionRecord, AssistantPreferences
 
 
 def _write_private(path: Path, text: str, encoding: str = "utf-8") -> None:
-    """Write a state file that only its owner can read.
+    """Replace a state file with one that only its owner can read.
 
     Preferences and the action history can hold recipients, titles and message
-    text, so they must not be readable by other accounts on the same Mac.
+    text, so they must not be readable by other accounts on the same Mac. The
+    new content goes into a private temporary file that then takes the old
+    file's place in one step. A file an earlier version left readable, or one
+    another account owns, never receives it, and a crash can't leave half a file.
     """
-    # A new file is created private. A file an earlier version left readable is
-    # closed first, so the new content is never written while others can read it.
-    # A file this account doesn't own can't be changed; it is still written.
-    with contextlib.suppress(OSError):
-        path.chmod(0o600)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w", encoding=encoding) as handle:
-        handle.write(text)
+    # A link the user pointed somewhere else is kept; the file it names is replaced.
+    target = path.resolve() if path.is_symlink() else path
+    descriptor, temporary = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding=encoding) as handle:
+            handle.write(text)
+        os.replace(temporary, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
 
 
 class StateStoreError(Exception):

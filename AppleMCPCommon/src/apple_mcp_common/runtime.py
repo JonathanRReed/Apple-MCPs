@@ -16,18 +16,30 @@ def python_log_level(value: str | None) -> int:
     return logging.getLevelNamesMapping().get((value or "").strip().upper(), logging.INFO)
 
 
+_LOOPBACK_HOSTS = {ipaddress.ip_address("127.0.0.1"): "127.0.0.1", ipaddress.ip_address("::1"): "::1"}
+
+
 def require_loopback_host(host: str) -> str:
-    """Return a normalized loopback HTTP host or reject network exposure."""
+    """Return ``127.0.0.1``, ``::1`` or ``localhost``, or reject the host.
+
+    The result is always one of those exact strings, because the SDK turns on
+    its Host and Origin checks only for them. Another spelling or another
+    loopback address (``Localhost``, ``0:0:0:0:0:0:0:1``, ``127.0.0.2``) would
+    still bind locally but serve with no DNS-rebinding protection, so the
+    first two are normalized and the last is refused.
+    """
     normalized = host.strip()
     if normalized.lower() == "localhost":
-        return normalized
+        return "localhost"
     try:
         address = ipaddress.ip_address(normalized)
     except ValueError as exc:
         raise ValueError(f"Streamable HTTP host must be a loopback address, got {host!r}") from exc
-    if not address.is_loopback:
-        raise ValueError(f"Streamable HTTP host must be a loopback address, got {host!r}")
-    return normalized
+    if address in _LOOPBACK_HOSTS:
+        return _LOOPBACK_HOSTS[address]
+    if address.is_loopback:
+        raise ValueError(f"Streamable HTTP host must be the loopback address 127.0.0.1, ::1 or localhost, got {host!r}")
+    raise ValueError(f"Streamable HTTP host must be a loopback address, got {host!r}")
 
 
 def _uses_modern_subscriptions(ctx: Any) -> bool:

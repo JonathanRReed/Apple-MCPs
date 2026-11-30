@@ -166,7 +166,7 @@ These are policies enforced by the Python MCP server, not a macOS sandbox. Direc
 
 ## Related
 
-- [Apple-Tools-MCP](../Apple-Tools-MCP/README.md)
+- [Apple-Tools-MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/Apple-Tools-MCP/README.md)
 
 ### Event alerts
 
@@ -187,6 +187,6 @@ Every occurrence of a repeating event shares one `event_id`, so `calendar_update
 
 A write to a repeating event without `scope` changes nothing. If the client supports MCP forms (elicitation) and the call names an occurrence, the server asks the user to choose: only this occurrence, this and all following, or the whole series. Otherwise it returns `RECURRING_EVENT_SCOPE_REQUIRED`, telling the agent to ask the user and call again. The user, not the model, makes the choice, so an agent can't delete a whole series by guessing. A user who declines the question gets `CANCELLED_BY_USER`. Events that don't repeat work exactly as before.
 
-An occurrence edited on its own gets its own `event_id`; writes through it accept the same `scope`. With `"series"`, a new `start_iso`/`end_iso` moves every occurrence by the same amount. `deleted` in the response reports whether the targeted occurrences are actually gone. Scopes need native EventKit access; Calendar automation returns `UNSUPPORTED_OPERATION`.
+An occurrence edited on its own gets its own `event_id`; writes through it accept the same `scope`. With `"series"`, a new `start_iso`/`end_iso` moves every occurrence by the same amount. `deleted` in the response reports whether the targeted occurrences are actually gone. Writes to a repeating event need native EventKit access. Calendar automation acts on the whole series and can't pick occurrences, so it returns `UNSUPPORTED_OPERATION` and changes nothing, with or without a `scope`.
 
 Thanks to vlasovpe-sg for the detailed report and root-cause analysis in [issue #79](https://github.com/JonathanRReed/Apple-MCPs/issues/79).

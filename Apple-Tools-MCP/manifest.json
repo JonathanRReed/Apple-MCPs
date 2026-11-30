@@ -118,8 +118,8 @@
     },
     "shortcuts_allowed_roots": {
       "type": "string",
-      "title": "Folders Shortcuts may write to",
-      "description": "Optional comma-separated folder paths for run output; ~ means your home folder. Leave empty to use the Files folders. Sets APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS.",
+      "title": "Folders Shortcuts may use",
+      "description": "Optional comma-separated folder paths for input files and run output; ~ means your home folder. Leave empty to use the Files folders. Sets APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS.",
       "required": false,
       "default": ""
     },

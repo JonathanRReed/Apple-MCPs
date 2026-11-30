@@ -677,14 +677,16 @@ def _pick_default_notes_folder() -> tuple[str | None, str | None, str | None]:
     return chosen.folder_id, chosen.name, chosen.account_name
 
 
-def _pick_digest_folder() -> tuple[str | None, str | None, str | None]:
+def _pick_digest_folder(folder_name: str | None = None) -> tuple[str | None, str | None, str | None]:
+    """Find the digest folder: the one asked for by name, else one named Digests or Digest."""
     response = notes_list_folders(limit=100, offset=0)
     if isinstance(response, NotesErrorResponse):
         return None, None, None
-    preferred_names = ("digests", "digest")
-    for folder in response.folders:
-        if folder.name.strip().lower() in preferred_names:
-            return folder.folder_id, folder.name, folder.account_name
+    requested = (folder_name or "").strip().lower()
+    for preferred_names in ((requested,) if requested else (), ("digests", "digest")):
+        for folder in response.folders:
+            if folder.name.strip().lower() in preferred_names:
+                return folder.folder_id, folder.name, folder.account_name
     return None, None, None
 
 
@@ -1473,7 +1475,9 @@ def apple_set_digest_folder(folder_id: Annotated[str, Field(description="Notes f
 def apple_ensure_digest_folder(folder_name: Annotated[str, Field(description="Name of the digest folder to find or create.")] = "Digests", account_name: Annotated[str | None, Field(description="Notes account to create the folder in. Omit to use the existing digest folder's account or the default notes account.")] = None) -> DigestFolderResponse | AppleErrorResponse:
     try:
         current = _get_preferences()
-        existing_id, existing_name, existing_account = _pick_digest_folder()
+        # Look for the requested name first, so calling this again with a custom
+        # name finds the folder it made instead of making another.
+        existing_id, existing_name, existing_account = _pick_digest_folder(folder_name)
         resolved_account = account_name or existing_account or _default_notes_account_name(current)
         if existing_id:
             stored = _save_preferences(
@@ -1503,23 +1507,34 @@ def apple_ensure_digest_folder(folder_name: Annotated[str, Field(description="Na
         created = notes_create_folder(folder_name=folder_name, account_name=resolved_account)
         if isinstance(created, NotesErrorResponse):
             return _apple_error_response(created.error.error_code, created.error.message, created.error.suggestion)
-        stored = _save_preferences(
-            AssistantPreferences.model_validate(
-                current.model_copy(
-                    update={
-                        "default_digest_folder_id": created.folder.folder_id,
-                        "default_digest_folder_name": created.folder.name,
-                        "default_digest_account_name": created.folder.account_name,
-                    }
-                ).model_dump()
+        warnings: list[str] = []
+        try:
+            stored = _save_preferences(
+                AssistantPreferences.model_validate(
+                    current.model_copy(
+                        update={
+                            "default_digest_folder_id": created.folder.folder_id,
+                            "default_digest_folder_name": created.folder.name,
+                            "default_digest_account_name": created.folder.account_name,
+                        }
+                    ).model_dump()
+                )
             )
-        )
+        except StateStoreError as exc:
+            # The folder exists now. Reporting an error here would have the
+            # caller retry and create it a second time.
+            stored = current
+            warnings.append(
+                f"The folder was created; do not create it again. It was not saved as the default digest folder "
+                f"({exc.error_code}): {exc.message} Repair the preferences file, then call this tool again with the same folder_name."
+            )
         return DigestFolderResponse(
             folder_id=created.folder.folder_id,
             folder_name=created.folder.name,
             account_name=created.folder.account_name,
             created=True,
             preferences=stored,
+            warnings=warnings,
         )
     except StateStoreError as exc:
         return _apple_error_response(exc.error_code, exc.message, exc.suggestion)
@@ -2377,7 +2392,7 @@ def apple_route_or_run_shortcut(
     request: Annotated[str, Field(description="What the user wants done. Used to pick a single matching shortcut when shortcut_name_or_identifier is omitted.")],
     shortcut_name_or_identifier: Annotated[str | None, Field(description="Exact shortcut name or identifier to run. Omit to route from request; ambiguous requests fail without running anything.")] = None,
     input_text: Annotated[str | None, Field(description="Optional text passed to the shortcut as input.")] = None,
-    input_paths: Annotated[list[str] | None, Field(description="Optional absolute file paths passed to the shortcut as input.")] = None,
+    input_paths: Annotated[list[str] | None, Field(description="Optional absolute file paths passed to the shortcut as input. Each must be inside the allowed folders.")] = None,
     dry_run: Annotated[bool, Field(description="Set true to report which shortcut would run without running it.")] = False,
 ) -> ShortcutRouteResponse | AppleErrorResponse:
     shortcut_response = shortcuts_list_shortcuts()

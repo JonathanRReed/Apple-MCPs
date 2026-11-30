@@ -153,7 +153,7 @@
         },
         {
           "name": "APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS",
-          "description": "Comma-separated folders shortcuts_run_shortcut may write output to. Unset uses the Files folders.",
+          "description": "Comma-separated folders shortcuts_run_shortcut may read input files from and write output to. Unset uses the Files folders.",
           "isRequired": false,
           "format": "string"
         },

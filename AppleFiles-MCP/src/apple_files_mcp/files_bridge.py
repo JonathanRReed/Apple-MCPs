@@ -54,18 +54,20 @@ class FilesBridge:
         if not follow_leaf and candidate.name == "..":
             raise FilesBridgeError("INVALID_INPUT", "A mutation path cannot end in '..'.")
         resolved = candidate.resolve(strict=False) if follow_leaf else candidate.parent.resolve(strict=False) / candidate.name
+        # Scope comes first, and the refusal names the path as it was given. Checking
+        # existence first, or echoing the resolved path, would tell a caller whether
+        # a path outside the roots exists and where a link inside them points.
+        if not any(resolved.is_relative_to(root) for root in self.allowed_roots):
+            raise FilesBridgeError(
+                "PATH_NOT_ALLOWED",
+                f"Path is outside the allowed roots: {path}",
+                "Use files_list_allowed_roots to find an allowed base path.",
+            )
         if not allow_missing and not (resolved.exists() or (not follow_leaf and resolved.is_symlink())):
             raise FilesBridgeError("PATH_NOT_FOUND", f"Path does not exist: {resolved}", "Choose an existing file or folder.")
         if allow_missing and not resolved.parent.exists():
             raise FilesBridgeError("PARENT_NOT_FOUND", f"Parent folder does not exist: {resolved.parent}", "Choose a destination inside an existing folder.")
-        for root in self.allowed_roots:
-            if resolved.is_relative_to(root):
-                return resolved
-        raise FilesBridgeError(
-            "PATH_NOT_ALLOWED",
-            f"Path is outside the allowed roots: {resolved}",
-            "Use files_list_allowed_roots to find an allowed base path.",
-        )
+        return resolved
 
     def _entry(self, path: Path) -> FileEntry:
         metadata = path.lstat()

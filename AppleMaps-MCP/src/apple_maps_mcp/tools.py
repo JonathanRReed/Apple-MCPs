@@ -22,6 +22,8 @@ SERVER_INSTRUCTIONS = (
 _TRANSPORT_DESCRIPTION = "Travel mode: driving, walking or transit. Any other value is treated as driving."
 _PLACE_DESCRIPTION = "Place name, address or point of interest, as you would type it into Apple Maps."
 _LINK_ORIGIN_DESCRIPTION = "Optional starting place name or address. Omit to start from the user's current location in Maps."
+# `open` hands the URL to Maps and returns at once; this only bounds a stalled launch.
+_OPEN_TIMEOUT_SECONDS = 15
 _PROMPT_NAME_DESCRIPTION = "Prompt name from maps_list_prompts."
 _PROMPT_ARGUMENTS_DESCRIPTION = "Optional JSON object string of prompt arguments, for example '{\"destination\": \"SFO\"}'."
 
@@ -185,10 +187,16 @@ def maps_open_directions_in_maps(
 ) -> OpenMapsResponse | ErrorResponse:
     try:
         url = _bridge().maps_url(destination=destination, origin=origin, transport=transport)
-        subprocess.run(["open", url], capture_output=True, check=True, text=True)
+        subprocess.run(["open", url], capture_output=True, check=True, text=True, timeout=_OPEN_TIMEOUT_SECONDS)
         return OpenMapsResponse(opened=True, url=url)
     except MapsBridgeError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except subprocess.TimeoutExpired:
+        return _error_response(
+            "OPEN_TIMEOUT",
+            f"The 'open' command did not finish within {_OPEN_TIMEOUT_SECONDS} seconds.",
+            "Maps may still open. Check the Maps app before retrying.",
+        )
     except subprocess.CalledProcessError:
         return _error_response("OPEN_FAILED", "Failed to open Apple Maps.", "Retry the request.")
     except OSError:

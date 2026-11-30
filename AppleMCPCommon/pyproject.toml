@@ -10,12 +10,17 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-keywords = ["mcp", "model-context-protocol", "macos", "apple", "ai-agent", "automation"]
+authors = [
+  { name = "Jonathan R. Reed" },
+]
+keywords = ["mcp", "model-context-protocol", "macos", "apple", "ai-agent", "tool-discovery"]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Environment :: MacOS X",
   "Intended Audience :: Developers",
   "Operating System :: MacOS",
+  "Operating System :: MacOS :: MacOS X",
+  "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
@@ -30,9 +35,11 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/JonathanRReed/Apple-MCPs"
+Documentation = "https://github.com/JonathanRReed/Apple-MCPs/tree/main/AppleMCPCommon#readme"
 Repository = "https://github.com/JonathanRReed/Apple-MCPs"
 Changelog = "https://github.com/JonathanRReed/Apple-MCPs/blob/main/CHANGELOG.md"
 Issues = "https://github.com/JonathanRReed/Apple-MCPs/issues"
+Security = "https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md"
 
 [project.optional-dependencies]
 dev = [

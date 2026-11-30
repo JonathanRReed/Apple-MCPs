@@ -192,7 +192,7 @@ Archive discovery stays within the selected account. An explicit account overrid
 - Contacts needs Contacts access
 - Contacts names on Messages responses need an explicit Contacts tool to run first (it builds the Contacts helper and asks for access); Messages reads never build the helper or ask for access, they report `contact_names_status` instead
 - Notes needs Automation access to Notes
-- Shortcuts usually works without a separate privacy prompt; it writes run output only inside `APPLE_FILES_MCP_ALLOWED_ROOTS` unless `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS` is set
+- Shortcuts usually works without a separate privacy prompt; it reads input files and writes run output only inside `APPLE_FILES_MCP_ALLOWED_ROOTS` unless `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS` is set
 - Messages sends attachments only from inside `APPLE_FILES_MCP_ALLOWED_ROOTS` unless `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` is set
 - Files access is controlled by `APPLE_FILES_MCP_ALLOWED_ROOTS`, not by a macOS privacy prompt
 - System actions may trigger System Events, Accessibility, or automation prompts depending on the host app
@@ -238,12 +238,12 @@ The briefing and triage tools (`apple_generate_daily_briefing`, `apple_generate_
 
 ## Launch Docs
 
-- [Golden Workflows](../docs/launch/golden-workflows.md)
-- [Failure Modes](../docs/launch/failure-modes.md)
-- [Compatibility and Version Pinning](../docs/launch/compatibility.md)
-- [Code Mode](../docs/code-mode.md)
-- [Demo Script](../docs/launch/demo-script.md)
-- [Checklist Template Prompt](../docs/launch/prompts/checklist-template.md)
+- [Golden Workflows](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/golden-workflows.md)
+- [Failure Modes](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/failure-modes.md)
+- [Compatibility and Version Pinning](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/compatibility.md)
+- [Code Mode](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/code-mode.md)
+- [Demo Script](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/demo-script.md)
+- [Checklist Template Prompt](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/prompts/checklist-template.md)
 
 ### Inspector CLI smoke check
 
@@ -340,16 +340,16 @@ bash scripts/inspector_smoke.sh
 
 ## Related Servers
 
-- [Apple Files MCP](../AppleFiles-MCP/README.md)
-- [Apple System MCP](../AppleSystem-MCP/README.md)
-- [Apple Maps MCP](../AppleMaps-MCP/README.md)
-- [Apple Mail MCP](../AppleMail-MCP/README.md)
-- [Apple Calendar](../Apple-Calendar-MCP/README.md)
-- [Apple Reminders MCP](../AppleReminders-MCP/README.md)
-- [Apple Messages MCP](../AppleMessages-MCP/README.md)
-- [Apple Contacts MCP](../AppleContacts-MCP/README.md)
-- [Apple Notes MCP](../AppleNotes-MCP/README.md)
-- [Apple Shortcuts MCP](../AppleShortcuts-MCP/README.md)
+- [Apple Files MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleFiles-MCP/README.md)
+- [Apple System MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleSystem-MCP/README.md)
+- [Apple Maps MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleMaps-MCP/README.md)
+- [Apple Mail MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleMail-MCP/README.md)
+- [Apple Calendar](https://github.com/JonathanRReed/Apple-MCPs/blob/main/Apple-Calendar-MCP/README.md)
+- [Apple Reminders MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleReminders-MCP/README.md)
+- [Apple Messages MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleMessages-MCP/README.md)
+- [Apple Contacts MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleContacts-MCP/README.md)
+- [Apple Notes MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleNotes-MCP/README.md)
+- [Apple Shortcuts MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleShortcuts-MCP/README.md)
 
 ## GUI input
 
@@ -367,6 +367,6 @@ attaching local files to a draft or outgoing message. Attachments are disabled
 when this variable is unset. The same directory restriction applies to the
 standalone Mail server and the unified Apple Tools server.
 
-Select a calendar by its displayed name and source in `calendar_list_calendars`, then pass its returned `calendar_id` unchanged. Re-list calendars after changing Calendar permissions and restarting the MCP server. For full alarm edits, list events with a native calendar ID and use the returned native event ID; existing `applescript::` IDs continue to use automation. See [Selecting calendar and event identifiers](../Apple-Calendar-MCP/README.md#selecting-calendar-and-event-identifiers).
+Select a calendar by its displayed name and source in `calendar_list_calendars`, then pass its returned `calendar_id` unchanged. Re-list calendars after changing Calendar permissions and restarting the MCP server. For full alarm edits, list events with a native calendar ID and use the returned native event ID; existing `applescript::` IDs continue to use automation. See [Selecting calendar and event identifiers](https://github.com/JonathanRReed/Apple-MCPs/blob/main/Apple-Calendar-MCP/README.md#selecting-calendar-and-event-identifiers).
 
-Calendar alarm edits follow the standalone server contract: full editing and combined explicit-alarm/field updates require native EventKit. In the automation fallback, omit alarms for ordinary field edits. Alarm-only initial alerts and empty-list no-ops require every alert collection to be readable and empty. Failed insertion or an interrupted mutation can have an unknown outcome; inspect the event before retrying. See [Calendar alarm support](../Apple-Calendar-MCP/README.md).
+Calendar alarm edits follow the standalone server contract: full editing and combined explicit-alarm/field updates require native EventKit. In the automation fallback, omit alarms for ordinary field edits. Alarm-only initial alerts and empty-list no-ops require every alert collection to be readable and empty. Failed insertion or an interrupted mutation can have an unknown outcome; inspect the event before retrying. See [Calendar alarm support](https://github.com/JonathanRReed/Apple-MCPs/blob/main/Apple-Calendar-MCP/README.md).

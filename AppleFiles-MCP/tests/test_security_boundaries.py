@@ -1,0 +1,307 @@
+"""Security boundaries of the Files server, proven against its real tool registration.
+
+Two kinds of test live here. The mode sweep replaces the Files bridge with a
+recorder and proves no write reaches it. The containment tests use the real
+FilesBridge on folders under tmp_path, with ``subprocess`` replaced by a
+refusing stub, so ``open``, ``xattr`` and ``find`` can never run; they prove a
+refused path leaves the file system as it was.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mcp import Client
+
+from apple_files_mcp import tools
+from apple_files_mcp.config import load_settings
+from apple_files_mcp.files_bridge import FilesBridge
+from apple_files_mcp.permissions import FULL_ACCESS_ACTIONS, MANAGE_ACTIONS, READ_ONLY_ACTIONS, SAFETY_ENV_VAR
+
+UNLISTED_READ_ONLY_TOOLS = {"files_permission_guide", "files_list_prompts", "files_get_prompt", "search_tools", "get_tool_info"}
+WRITE_METHODS = {"create_folder", "move_path", "open_path", "reveal_in_finder", "set_tags", "add_tags", "remove_tags", "delete_path"}
+
+
+class BridgeReached(AssertionError):
+    pass
+
+
+class RecordingBridge:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+
+        def method(*args: Any, **kwargs: Any) -> Any:
+            self.calls.append(name)
+            raise BridgeReached(f"Files bridge reached: {name}")
+
+        return method
+
+
+@pytest.fixture(autouse=True)
+def no_processes(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError(f"a test reached a real process: {args!r}")
+
+    monkeypatch.setattr(subprocess, "run", refuse)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    load_settings.cache_clear()
+    yield
+    load_settings.cache_clear()
+
+
+def _configure(monkeypatch, mode: str) -> None:
+    monkeypatch.setenv("APPLE_FILES_MCP_SAFETY_MODE", mode)
+    load_settings.cache_clear()
+
+
+def _mutating(tool) -> bool:
+    return tool.annotations is None or tool.annotations.read_only_hint is not True
+
+
+def _sweep(monkeypatch) -> tuple[RecordingBridge, dict[str, str]]:
+    bridge = RecordingBridge()
+    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
+    outcomes: dict[str, str] = {}
+
+    async def run() -> None:
+        async with Client(tools.mcp) as client:
+            for tool in (await client.list_tools()).tools:
+                if _mutating(tool):
+                    required = tool.input_schema.get("required", [])
+                    arguments = {name: (["tag"] if name == "tags" else "/x") for name in required}
+                    result = await client.call_tool(tool.name, arguments)
+                    outcomes[tool.name] = json.dumps(result.structured_content, default=str)
+
+    asyncio.run(run())
+    return bridge, outcomes
+
+
+def test_every_registered_tool_is_classified() -> None:
+    registered = {tool.name: tool for tool in asyncio.run(tools.mcp.list_tools())}
+    for name, tool in registered.items():
+        if _mutating(tool):
+            assert name in MANAGE_ACTIONS | FULL_ACCESS_ACTIONS, f"{name} writes but is not gated by apple_files_mcp.permissions"
+        else:
+            assert name in READ_ONLY_ACTIONS | UNLISTED_READ_ONLY_TOOLS, f"{name} is registered but not classified"
+    assert set(registered) >= MANAGE_ACTIONS | FULL_ACCESS_ACTIONS | READ_ONLY_ACTIONS
+
+
+def test_safe_readonly_reaches_no_files_write(monkeypatch) -> None:
+    _configure(monkeypatch, "safe_readonly")
+    bridge, outcomes = _sweep(monkeypatch)
+    assert set(outcomes) == MANAGE_ACTIONS | FULL_ACCESS_ACTIONS
+    assert bridge.calls == []
+    for name, text in outcomes.items():
+        assert "SAFETY_RESTRICTION" in text and SAFETY_ENV_VAR in text, f"{name}: {text[:300]}"
+
+
+def test_safe_manage_reaches_no_delete(monkeypatch) -> None:
+    _configure(monkeypatch, "safe_manage")
+    bridge, outcomes = _sweep(monkeypatch)
+    assert "delete_path" not in bridge.calls
+    assert f"{SAFETY_ENV_VAR}=full_access" in outcomes["files_delete_path"]
+    # Control: every other write does reach the bridge in safe_manage.
+    assert set(bridge.calls) >= WRITE_METHODS - {"delete_path"}
+
+
+def test_full_access_control_reaches_delete(monkeypatch) -> None:
+    _configure(monkeypatch, "full_access")
+    bridge, _ = _sweep(monkeypatch)
+    assert "delete_path" in bridge.calls
+
+
+@pytest.fixture
+def layout(monkeypatch, tmp_path: Path) -> dict[str, Path]:
+    """An allowed root holding links that point out of it, next to a private folder."""
+    root = (tmp_path / "root").resolve()
+    private = (tmp_path / "private").resolve()
+    root.mkdir()
+    private.mkdir()
+    (private / "secret.txt").write_text("private")
+    (root / "inside.txt").write_text("inside")
+    (root / "file-link.txt").symlink_to(private / "secret.txt")
+    (root / "dir-link").symlink_to(private, target_is_directory=True)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(tools, "_bridge", lambda: FilesBridge((root,)))
+    return {"root": root, "private": private, "secret": private / "secret.txt"}
+
+
+def _snapshot(*folders: Path) -> dict[str, tuple[bool, str | None]]:
+    state: dict[str, tuple[bool, str | None]] = {}
+    for folder in folders:
+        for path in [folder, *folder.rglob("*")]:
+            state[str(path)] = (path.is_symlink(), path.read_text() if path.is_file() and not path.is_symlink() else None)
+    return state
+
+
+# Spellings of a path outside the root. "dir-link/secret.txt" goes through a
+# link inside the root whose target is outside it.
+OUTSIDE = {
+    "absolute": lambda root, private: str(private / "secret.txt"),
+    "dotdot": lambda root, private: f"{root}/../private/secret.txt",
+    "file-symlink": lambda root, private: str(root / "file-link.txt"),
+    "directory-symlink": lambda root, private: str(root / "dir-link" / "secret.txt"),
+}
+OUTSIDE_FOLDER = {
+    "absolute": lambda root, private: str(private),
+    "dotdot": lambda root, private: f"{root}/../private",
+    "directory-symlink": lambda root, private: str(root / "dir-link"),
+}
+
+
+def _call(name: str, *args: Any) -> Any:
+    result = getattr(tools, name)(*args)
+    return asyncio.run(result) if asyncio.iscoroutine(result) else result
+
+
+READS = ["files_read_text_file", "files_get_file_info", "files_get_tags"]
+PATH_WRITES = {
+    "files_open_path": lambda path: (path,),
+    "files_reveal_in_finder": lambda path: (path,),
+    "files_set_tags": lambda path: (path, ["Red"]),
+    "files_add_tags": lambda path: (path, ["Red"]),
+    "files_remove_tags": lambda path: (path, ["Red"]),
+}
+
+
+@pytest.mark.parametrize("spelling", sorted(OUTSIDE))
+@pytest.mark.parametrize("operation", READS)
+def test_reads_outside_the_root_are_refused(monkeypatch, layout, operation, spelling) -> None:
+    _configure(monkeypatch, "full_access")
+    result = _call(operation, OUTSIDE[spelling](layout["root"], layout["private"]))
+    assert result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
+    assert not hasattr(result, "text") and not hasattr(result, "tags")
+
+
+@pytest.mark.parametrize("spelling", sorted(OUTSIDE_FOLDER))
+def test_listing_and_search_base_outside_the_root_are_refused(monkeypatch, layout, spelling) -> None:
+    _configure(monkeypatch, "safe_readonly")
+    folder = OUTSIDE_FOLDER[spelling](layout["root"], layout["private"])
+    for result in (tools.files_list_directory(folder), tools.files_search_files("secret", base_path=folder)):
+        assert result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
+
+
+def test_search_does_not_descend_through_a_link_out_of_the_root(monkeypatch, layout) -> None:
+    _configure(monkeypatch, "safe_readonly")
+    result = tools.files_search_files("secret")
+    assert result.ok is True
+    assert all(Path(entry.path).parent == layout["root"] or layout["root"] in Path(entry.path).parents for entry in result.entries)
+    assert "secret.txt" not in {entry.name for entry in result.entries}
+
+
+@pytest.mark.parametrize("spelling", sorted(OUTSIDE))
+@pytest.mark.parametrize("operation", sorted(PATH_WRITES))
+def test_path_writes_outside_the_root_are_refused(monkeypatch, layout, operation, spelling) -> None:
+    _configure(monkeypatch, "full_access")
+    before = _snapshot(layout["root"], layout["private"])
+
+    result = _call(operation, *PATH_WRITES[operation](OUTSIDE[spelling](layout["root"], layout["private"])))
+
+    assert result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
+    assert _snapshot(layout["root"], layout["private"]) == before
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        lambda root, private: str(private / "new"),
+        lambda root, private: f"{root}/../private/new",
+        lambda root, private: str(root / "dir-link" / "new"),
+    ],
+    ids=["absolute", "dotdot", "directory-symlink"],
+)
+def test_create_folder_outside_the_root_is_refused(monkeypatch, layout, target) -> None:
+    _configure(monkeypatch, "full_access")
+    before = _snapshot(layout["root"], layout["private"])
+    result = _call("files_create_folder", target(layout["root"], layout["private"]), None)
+    assert result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
+    assert _snapshot(layout["root"], layout["private"]) == before
+
+
+@pytest.mark.parametrize(
+    ("source", "destination"),
+    [
+        (lambda root, private: str(private / "secret.txt"), lambda root, private: str(root / "taken.txt")),
+        (lambda root, private: f"{root}/../private/secret.txt", lambda root, private: str(root / "taken.txt")),
+        (lambda root, private: str(root / "dir-link" / "secret.txt"), lambda root, private: str(root / "taken.txt")),
+        (lambda root, private: str(root / "inside.txt"), lambda root, private: str(private / "leaked.txt")),
+        (lambda root, private: str(root / "inside.txt"), lambda root, private: f"{root}/../private/leaked.txt"),
+        (lambda root, private: str(root / "inside.txt"), lambda root, private: str(root / "dir-link" / "leaked.txt")),
+        (lambda root, private: str(root), lambda root, private: str(root.parent / "moved-root")),
+        (lambda root, private: f"{root}/", lambda root, private: str(root / "inner")),
+    ],
+    ids=["source-absolute", "source-dotdot", "source-directory-symlink", "destination-absolute", "destination-dotdot", "destination-directory-symlink", "root-itself", "root-trailing-slash"],
+)
+def test_moves_that_leave_or_take_the_root_are_refused(monkeypatch, layout, source, destination) -> None:
+    _configure(monkeypatch, "full_access")
+    before = _snapshot(layout["root"], layout["private"])
+    result = _call("files_move_path", source(layout["root"], layout["private"]), destination(layout["root"], layout["private"]), None)
+    assert result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
+    assert _snapshot(layout["root"], layout["private"]) == before
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        lambda root, private: str(private / "secret.txt"),
+        lambda root, private: f"{root}/../private/secret.txt",
+        lambda root, private: str(root / "dir-link" / "secret.txt"),
+        lambda root, private: str(root),
+        lambda root, private: f"{root}/.",
+    ],
+    ids=["absolute", "dotdot", "directory-symlink", "root-itself", "root-dot"],
+)
+def test_deletes_outside_the_root_or_of_the_root_are_refused(monkeypatch, layout, target) -> None:
+    _configure(monkeypatch, "full_access")
+    before = _snapshot(layout["root"], layout["private"])
+    result = _call("files_delete_path", target(layout["root"], layout["private"]), None)
+    assert result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
+    assert _snapshot(layout["root"], layout["private"]) == before
+
+
+@pytest.mark.parametrize("mode", ["safe_readonly", "safe_manage"])
+def test_delete_inside_the_root_needs_full_access(monkeypatch, layout, mode) -> None:
+    _configure(monkeypatch, mode)
+    result = _call("files_delete_path", str(layout["root"] / "inside.txt"), None)
+    assert result.ok is False and result.error.error_code == "SAFETY_RESTRICTION"
+    assert (layout["root"] / "inside.txt").read_text() == "inside"
+
+
+def test_deleting_a_link_out_of_the_root_removes_only_the_link(monkeypatch, layout) -> None:
+    _configure(monkeypatch, "full_access")
+
+    class Session:
+        async def send_resource_list_changed(self) -> None:
+            return None
+
+    class Context:
+        protocol_version = None
+        request_context = type("RequestContext", (), {"session": Session()})()
+
+    result = _call("files_delete_path", str(layout["root"] / "file-link.txt"), Context())
+    assert result.ok is True
+    assert not (layout["root"] / "file-link.txt").is_symlink()
+    assert layout["secret"].read_text() == "private"
+
+
+def test_outside_paths_do_not_reveal_whether_they_exist(monkeypatch, layout) -> None:
+    _configure(monkeypatch, "safe_readonly")
+    existing = tools.files_get_file_info(str(layout["secret"]))
+    missing = tools.files_get_file_info(str(layout["private"] / "missing.txt"))
+    assert existing.error.error_code == missing.error.error_code == "PATH_NOT_ALLOWED"
+
+
+def test_refusing_a_link_does_not_disclose_its_target(monkeypatch, layout) -> None:
+    _configure(monkeypatch, "safe_readonly")
+    result = tools.files_read_text_file(str(layout["root"] / "file-link.txt"))
+    assert result.error.error_code == "PATH_NOT_ALLOWED"
+    assert str(layout["private"]) not in result.error.message

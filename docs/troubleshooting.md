@@ -15,6 +15,15 @@ Every server exposes diagnostic tools; call them before anything else:
 - `<server>_recheck_permissions` re-probes after you change a setting, so you
   don't need to restart the client.
 
+The `version` in the health output is the version actually running. After an
+upgrade, restart the client and check it: `uvx` can keep serving a cached older
+version until then. To fetch one version, add it to the command, as in
+`uvx apple-tools-mcp@1.1.7`.
+
+`apple_overview` and `apple_detect_defaults` don't open apps or ask for
+permissions, so they report `not_probed` for app data they haven't read. That
+is not a denial. Call the app's own health or read tool to find out.
+
 ## Automation permission prompts (all servers)
 
 The AppleScript-backed servers (Notes, Mail, Messages, and the Calendar
@@ -70,9 +79,17 @@ Security → **Calendars**): Full Access and **Add Only**. Under Add Only the
 native EventKit helper cannot read calendars or events, so the server
 transparently falls back to AppleScript:
 
-- Everything works (list, get, create, update, delete), but calendar ids are
-  calendar **names** and event ids are AppleScript uids rather than EventKit
-  identifiers. Treat ids as opaque and short-lived: list first, then act.
+- Listing, reading and creating events work, and so do updating and deleting
+  events that don't repeat. Calendar ids are calendar **names** and event ids
+  are AppleScript uids rather than EventKit identifiers. Treat ids as opaque
+  and short-lived: list first, then act.
+- A repeating event can't be changed or deleted this way. AppleScript acts on
+  the whole series and can't pick occurrences, so the write returns
+  `UNSUPPORTED_OPERATION` and changes nothing.
+- Replacing or clearing an event's alerts returns `ALARM_EDIT_REQUIRES_NATIVE`.
+- To lift both limits, grant Full Access, restart the client, and list
+  calendars and events again. Ids from before the change still go through
+  AppleScript, so use the newly listed ones.
 - `calendar_access_status` shows the current tier (`can_read_events` /
   `can_write_events`). For full-fidelity ids and faster operations, grant
   Full Access.
@@ -104,6 +121,19 @@ has already started. So a timeout in `mail_send_message`, or in a sending `mail_
 `SEND_STATUS_UNKNOWN`. **Do not retry blindly**: search the account's Sent
 mailbox (`Sent Messages`, or `Sent Items` on Exchange) for the subject first.
 
+Drafts: `DRAFT_SAVE_UNCONFIRMED` means Mail did not confirm it saved a hidden
+draft. Mail can still save it on its next autosave, so check the Drafts mailbox
+for the subject before composing it again.
+
+Known problem in 1.1.7 and later: with `APPLE_MAIL_MCP_VISIBLE_DRAFTS=false`,
+replying to a message that is itself in the Drafts mailbox has hung Mail on
+macOS 27.0.1 and 27.2.1, and Mail had to be force quit
+([#110](https://github.com/JonathanRReed/Apple-MCPs/issues/110)). Until that
+is fixed, leave the setting at `true` if you reply to drafts.
+
+If a message id stops resolving, the message has probably moved. Search again
+and use the id from the new result instead of editing the old one.
+
 ## Common error codes
 
 | Code | Meaning | What to do |
@@ -118,6 +148,9 @@ mailbox (`Sent Messages`, or `Sent Items` on Exchange) for the subject first.
 | `PATH_NOT_ALLOWED` | A Files, Shortcuts or Messages path is outside the allowed folders, or is an allowed root itself (for Files moves and deletes, also a folder that contains one) | Follow the `suggestion`. Shortcuts and Messages name the folders and the setting to change, then restart the client. For Files, call `files_list_allowed_roots`, or change `APPLE_FILES_MCP_ALLOWED_ROOTS` and restart the client. A root itself can't be moved or deleted, so act on the items inside it |
 | `UNDO_FAILED` | `apple_undo_action` ran but the app reported nothing changed | Check whether the item still exists, then undo it in the app |
 | `CALENDAR_NOT_FOUND` / `EVENT_NOT_FOUND` | Id did not resolve | List calendars/events first — ids change shape under Add Only access |
+| `UNSUPPORTED_OPERATION` (Calendar) | The event repeats and the write went through AppleScript, or a `scope` was passed without Full Access; nothing changed | Grant Full Access to Calendars, restart the client, list the events again and retry with the new `event_id` |
+| `RECURRING_EVENT_SCOPE_REQUIRED` | A write to a repeating event didn't say which occurrences; nothing changed | Ask the user: this occurrence, this and following, or the whole series. Then call again with `scope` |
+| `OPEN_TIMEOUT` (Maps) | The `open` command didn't return in 15 seconds | Check the Maps app before retrying |
 | `WRITE_BLOCKED` / `SAFETY_RESTRICTION` / `SAFETY_POLICY_BLOCK` | The server's safety mode does not allow this tool | The error's `suggestion` names the setting and value. Ask the user, change it in the client's `env` block (Claude Desktop: Settings > Extensions > the extension > Configure), then restart the client |
 | `*_BLOCKED` (calendar, list, account, folder) | The target is outside a configured allowlist | The `suggestion` names the allowlist setting; use an allowed target or ask the user to change the setting |
 

@@ -10,16 +10,24 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-keywords = ["mcp", "model-context-protocol", "macos", "apple", "ai-agent", "automation"]
+authors = [
+  { name = "Jonathan R. Reed" },
+]
+keywords = ["mcp", "mcp-server", "model-context-protocol", "macos", "apple", "ai-agent", "claude", "automation", "imessage", "apple-messages", "sms"]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Environment :: MacOS X",
   "Intended Audience :: Developers",
+  "Intended Audience :: End Users/Desktop",
   "Operating System :: MacOS",
+  "Operating System :: MacOS :: MacOS X",
+  "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Topic :: Communications :: Chat",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
   "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
@@ -30,9 +38,11 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/JonathanRReed/Apple-MCPs"
+Documentation = "https://github.com/JonathanRReed/Apple-MCPs/tree/main/AppleMessages-MCP#readme"
 Repository = "https://github.com/JonathanRReed/Apple-MCPs"
 Changelog = "https://github.com/JonathanRReed/Apple-MCPs/blob/main/CHANGELOG.md"
 Issues = "https://github.com/JonathanRReed/Apple-MCPs/issues"
+Security = "https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md"
 
 [project.scripts]
 apple-messages-mcp = "apple_messages_mcp.tools:main"

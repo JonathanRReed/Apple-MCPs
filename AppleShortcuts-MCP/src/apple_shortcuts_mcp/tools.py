@@ -257,7 +257,7 @@ def shortcuts_run_shortcut(
     shortcut_name_or_identifier: Annotated[str, Field(description=_SHORTCUT_DESCRIPTION)],
     input_paths: Annotated[
         list[str] | None,
-        Field(description="Optional absolute paths of files to pass to the shortcut as input, in order."),
+        Field(description="Optional absolute paths of files to pass to the shortcut as input, in order. Each must be inside the allowed folders."),
     ] = None,
     output_path: Annotated[
         str | None,

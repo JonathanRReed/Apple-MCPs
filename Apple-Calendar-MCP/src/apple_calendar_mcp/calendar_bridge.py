@@ -38,7 +38,7 @@ def _scope_request(scope: str | None, occurrence_start_iso: str | None) -> dict[
 def _automation_scope_error() -> CalendarBridgeError:
     return CalendarBridgeError(
         "UNSUPPORTED_OPERATION",
-        "Choosing which occurrences of a repeating event to change needs native EventKit access; Calendar automation cannot do it.",
+        "This event repeats, and choosing which occurrences to change needs native EventKit access; Calendar automation cannot do it. Nothing was changed.",
         "Grant full Calendar access, list the events again, and retry with the returned native event_id.",
     )
 
@@ -987,6 +987,16 @@ function eventRepeats(evt) {
   catch (_) { return null; }
 }
 
+// Automation writes to the whole series and cannot pick occurrences, so it
+// must not write to an event known to repeat, whether or not the caller named
+// a scope: an unscoped write would change or delete every occurrence without
+// the user choosing that. A scoped write is also refused when Calendar can't
+// say whether the event repeats.
+function refusesRepeatingWrite(evt, scoped) {
+  const repeats = eventRepeats(evt);
+  return repeats === true || (scoped && repeats !== false);
+}
+
 function eventRecord(cal, evt) {
   const startDate = evt.startDate();
   const endDate = evt.endDate();
@@ -1120,7 +1130,7 @@ function run(argv) {
   if (!found) {
     return JSON.stringify({__error__: "EVENT_NOT_FOUND"});
   }
-  if (fields.scoped && eventRepeats(found.event) !== false) {
+  if (refusesRepeatingWrite(found.event, fields.scoped)) {
     return JSON.stringify({__error__: "RECURRING_SCOPE_NEEDS_NATIVE"});
   }
   let cal = found.calendar;
@@ -1190,7 +1200,7 @@ function run(argv) {
   if (!found) {
     return JSON.stringify({__error__: "EVENT_NOT_FOUND"});
   }
-  if (argv[1] === "scoped" && eventRepeats(found.event) !== false) {
+  if (refusesRepeatingWrite(found.event, argv[1] === "scoped")) {
     return JSON.stringify({__error__: "RECURRING_SCOPE_NEEDS_NATIVE"});
   }
   found.event.delete();

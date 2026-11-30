@@ -1,9 +1,34 @@
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import tempfile
 from pathlib import Path
 
 from apple_agent_mcp.models import AssistantActionRecord, AssistantPreferences
+
+
+def _write_private(path: Path, text: str, encoding: str = "utf-8") -> None:
+    """Replace a state file with one that only its owner can read.
+
+    Preferences and the action history can hold recipients, titles and message
+    text, so they must not be readable by other accounts on the same Mac. The
+    new content goes into a private temporary file that then takes the old
+    file's place in one step. A file an earlier version left readable, or one
+    another account owns, never receives it, and a crash can't leave half a file.
+    """
+    # A link the user pointed somewhere else is kept; the file it names is replaced.
+    target = path.resolve() if path.is_symlink() else path
+    descriptor, temporary = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding=encoding) as handle:
+            handle.write(text)
+        os.replace(temporary, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
 
 
 class StateStoreError(Exception):
@@ -50,10 +75,7 @@ def load_preferences(path: Path) -> AssistantPreferences:
 def save_preferences(path: Path, preferences: AssistantPreferences) -> AssistantPreferences:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(preferences.model_dump(), indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
+        _write_private(path, json.dumps(preferences.model_dump(), indent=2, sort_keys=True) + "\n")
     except OSError as exc:
         raise StateStoreError(
             "STATE_WRITE_FAILED",
@@ -106,10 +128,7 @@ def load_action_history(path: Path) -> list[AssistantActionRecord]:
 def save_action_history(path: Path, actions: list[AssistantActionRecord]) -> list[AssistantActionRecord]:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps([action.model_dump() for action in actions], indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
+        _write_private(path, json.dumps([action.model_dump() for action in actions], indent=2, sort_keys=True) + "\n")
     except (OSError, TypeError, ValueError, RecursionError) as exc:
         raise StateStoreError(
             "STATE_WRITE_FAILED",

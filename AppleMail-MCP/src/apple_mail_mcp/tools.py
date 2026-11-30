@@ -34,7 +34,7 @@ from apple_mail_mcp.models import (
 from apple_mail_mcp.permissions import SAFETY_ENV_VAR, SafetyPolicyError, ensure_tool_allowed
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.runtime import notify_resources_changed, python_log_level, require_loopback_host
-from apple_mcp_common.safety import how_to_set, safety_mode_warning, untrusted_content_note
+from apple_mcp_common.safety import how_to_set, safety_block_suggestion, safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
 
 LOGGER = logging.getLogger("apple_mail_mcp")
@@ -349,6 +349,22 @@ def mail_mark_message_tool(
     return result
 
 
+def _ensure_not_outbox(settings: Settings, target_mailbox: str) -> None:
+    """Refuse a move into Outbox in a mode that sends no mail.
+
+    Outbox is where Mail holds messages waiting to go out, so a draft moved
+    there may be sent. Whether Mail does send it has not been tested against
+    the app, and the mailbox is matched by its English name only.
+    """
+    if settings.safety_profile == SafetyProfile.FULL_ACCESS or target_mailbox.strip().casefold() != "outbox":
+        return
+    raise SafetyPolicyError(
+        f"Moving a message into Outbox is blocked because {SAFETY_ENV_VAR} is '{settings.safety_profile.value}': "
+        "Mail may send what is placed there, and this mode sends no mail.",
+        safety_block_suggestion(SAFETY_ENV_VAR, SafetyProfile.FULL_ACCESS.value, settings.safety_profile.value),
+    )
+
+
 def mail_move_message_tool(
     bridge: AppleMailBridge,
     settings: Settings,
@@ -357,6 +373,7 @@ def mail_move_message_tool(
     target_account: str | None = None,
 ) -> MoveRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_move_message")
+    _ensure_not_outbox(settings, target_mailbox)
     result = bridge.move_message(
         message_id=message_id,
         target_mailbox=target_mailbox,

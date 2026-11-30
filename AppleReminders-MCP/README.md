@@ -115,4 +115,4 @@ claude mcp add --transport stdio --scope user apple-reminders -- uvx apple-mcp-r
 
 ## Related
 
-- [Apple-Tools-MCP](../Apple-Tools-MCP/README.md)
+- [Apple-Tools-MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/Apple-Tools-MCP/README.md)

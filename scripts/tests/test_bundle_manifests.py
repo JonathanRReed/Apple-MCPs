@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import importlib
 import json
+import os
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from apple_mcp_common.safety import SAFETY_MODES, SAFETY_SETTING_TITLES
 
@@ -68,9 +71,50 @@ SUGGESTION_TITLES = {
     "AppleReminders-MCP/src/apple_reminders_mcp/permissions.py": ["Allowed reminder lists"],
     "AppleNotes-MCP/src/apple_notes_mcp/permissions.py": ["Allowed Notes accounts", "Allowed Notes folders"],
     "AppleSystem-MCP/src/apple_system_mcp/config.py": ["Apps that accept GUI input"],
-    "AppleShortcuts-MCP/src/apple_shortcuts_mcp/shortcuts_bridge.py": ["Folders Shortcuts may write to"],
+    "AppleShortcuts-MCP/src/apple_shortcuts_mcp/shortcuts_bridge.py": ["Folders Shortcuts may use"],
     "AppleMessages-MCP/src/apple_messages_mcp/messages_automation_bridge.py": ["Folders Messages may send files from"],
 }
+
+
+# Env var -> (settings module, Settings attribute) the code reads it into.
+CODE_SETTINGS = {
+    "APPLE_MAIL_MCP_SAFETY_PROFILE": ("apple_mail_mcp.config", "safety_profile"),
+    "APPLE_CALENDAR_MCP_SAFETY_MODE": ("apple_calendar_mcp.config", "safety_mode"),
+    "APPLE_REMINDERS_MCP_SAFETY_MODE": ("apple_reminders_mcp.config", "safety_mode"),
+    "APPLE_FILES_MCP_SAFETY_MODE": ("apple_files_mcp.config", "safety_mode"),
+    "APPLE_SYSTEM_MCP_SAFETY_MODE": ("apple_system_mcp.config", "safety_mode"),
+    "APPLE_CONTACTS_MCP_SAFETY_MODE": ("apple_contacts_mcp.config", "safety_mode"),
+    "APPLE_NOTES_MCP_SAFETY_MODE": ("apple_notes_mcp.config", "safety_mode"),
+    "APPLE_MESSAGES_MCP_SAFETY_MODE": ("apple_messages_mcp.config", "safety_mode"),
+    "APPLE_SHORTCUTS_MCP_SAFETY_MODE": ("apple_shortcuts_mcp.config", "safety_mode"),
+    "APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT": ("apple_mail_mcp.config", "allowed_attachment_root"),
+    "APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS": ("apple_shortcuts_mcp.config", "allowed_roots"),
+    "APPLE_MESSAGES_MCP_ALLOWED_ROOTS": ("apple_messages_mcp.config", "allowed_roots"),
+    "APPLE_CALENDAR_MCP_ALLOWED_CALENDARS": ("apple_calendar_mcp.config", "allowed_calendars"),
+    "APPLE_CALENDAR_MCP_WRITE_ALLOWED_CALENDARS": ("apple_calendar_mcp.config", "write_allowed_calendars"),
+    "APPLE_REMINDERS_MCP_ALLOWED_LISTS": ("apple_reminders_mcp.config", "allowed_lists"),
+    "APPLE_NOTES_MCP_ALLOWED_ACCOUNTS": ("apple_notes_mcp.config", "allowed_accounts"),
+    "APPLE_NOTES_MCP_ALLOWED_FOLDERS": ("apple_notes_mcp.config", "allowed_folders"),
+    "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS": ("apple_system_mcp.config", "gui_allowed_apps"),
+}
+
+
+def _code_setting(name: str, value: str | None) -> object:
+    """Read what a server's load_settings() makes of ``name`` (None = unset), with no other APPLE_ variable set."""
+    module_name, attribute = CODE_SETTINGS[name]
+    config = importlib.import_module(module_name)
+    environ = {key: val for key, val in os.environ.items() if not key.startswith("APPLE_")}
+    environ["HOME"] = "/nonexistent/apple-mcp-test-home"  # default folders are looked up under HOME
+    if value is not None:
+        environ[name] = value
+    with mock.patch.dict(os.environ, environ, clear=True):
+        clear = getattr(config.load_settings, "cache_clear", lambda: None)
+        clear()
+        try:
+            result = getattr(config.load_settings(), attribute)
+        finally:
+            clear()
+    return getattr(result, "value", result)
 
 
 def _load(path: Path) -> dict:
@@ -148,6 +192,27 @@ class BundleManifestTests(unittest.TestCase):
                     self.assertIn(spec["default"], SAFETY_MODES)
                     for mode in SAFETY_MODES:
                         self.assertIn(mode, spec["description"])
+
+    def test_safety_defaults_match_the_code_except_mail(self) -> None:
+        # The one documented difference: bundles have always shipped Mail as
+        # full_access, while uvx and pip installs default to safe_manage.
+        exceptions = {"APPLE_MAIL_MCP_SAFETY_PROFILE": ("full_access", "safe_manage")}
+        checked = set()
+        for path in MANIFESTS:
+            resolved = _substituted(_load(path))
+            for name in set(resolved) & set(SAFETY_SETTING_TITLES):
+                code_default = _code_setting(name, None)
+                expected = exceptions.get(name, (code_default, code_default))
+                self.assertEqual((resolved[name], code_default), expected, f"{path}: {name}")
+                checked.add(name)
+        self.assertEqual(checked, set(SAFETY_SETTING_TITLES))
+
+    def test_blank_settings_behave_like_unset_in_the_code(self) -> None:
+        # Bundles pass "" for settings the user left empty; BLANK_MEANS_UNSET
+        # promises that is the same as not setting them at all.
+        self.assertEqual(set(CODE_SETTINGS) - set(SAFETY_SETTING_TITLES), BLANK_MEANS_UNSET)
+        for name in BLANK_MEANS_UNSET:
+            self.assertEqual(_code_setting(name, ""), _code_setting(name, None), name)
 
     def test_titles_quoted_in_suggestions_exist_in_manifests(self) -> None:
         titles = {spec["title"] for path in MANIFESTS for spec in _load(path).get("user_config", {}).values()}

@@ -31,12 +31,16 @@ def _default_roots() -> tuple[Path, ...]:
     return tuple(existing or [home / "Downloads"])
 
 
-def _parse_roots(value: str | None) -> tuple[Path, ...]:
+def _parse_roots(*values: str | None) -> tuple[Path, ...]:
     # Attachments are sent only from inside these folders. With no Messages
     # setting it follows the Files server's allowed roots, then the same
     # defaults, so the unified server keeps one set of allowed folders.
-    roots = tuple(Path(raw.strip()).expanduser() for raw in (value or "").split(",") if raw.strip())
-    return roots or _default_roots()
+    # A value with no folder in it, such as spaces or a lone comma, counts as unset.
+    for value in values:
+        roots = tuple(Path(raw.strip()).expanduser() for raw in (value or "").split(",") if raw.strip())
+        if roots:
+            return roots
+    return _default_roots()
 
 
 @lru_cache(maxsize=1)
@@ -47,12 +51,10 @@ def load_settings() -> Settings:
 
     return Settings(
         server_name="Apple Messages MCP",
-        version="1.1.7",
+        version="1.1.8",
         safety_mode=cast(SafetyMode, raw_safety_mode),
         db_path=Path(os.environ.get("APPLE_MESSAGES_MCP_DB_PATH", str(Path.home() / "Library" / "Messages" / "chat.db"))).expanduser(),
         log_level=os.environ.get("APPLE_MESSAGES_MCP_LOG_LEVEL", "INFO").strip().upper() or "INFO",
         transport=os.environ.get("APPLE_MESSAGES_MCP_TRANSPORT", "stdio").strip().lower() or "stdio",
-        allowed_roots=_parse_roots(
-            os.environ.get("APPLE_MESSAGES_MCP_ALLOWED_ROOTS") or os.environ.get("APPLE_FILES_MCP_ALLOWED_ROOTS")
-        ),
+        allowed_roots=_parse_roots(os.environ.get("APPLE_MESSAGES_MCP_ALLOWED_ROOTS"), os.environ.get("APPLE_FILES_MCP_ALLOWED_ROOTS")),
     )

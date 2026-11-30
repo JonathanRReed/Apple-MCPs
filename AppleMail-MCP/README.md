@@ -167,7 +167,7 @@ Restart the MCP client after upgrading. A fix merged on GitHub is not available 
 
 ## Related
 
-- [Apple-Tools-MCP](../Apple-Tools-MCP/README.md)
+- [Apple-Tools-MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/Apple-Tools-MCP/README.md)
 
 ## Attachment access
 

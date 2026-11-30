@@ -37,6 +37,38 @@ def test_maps_build_maps_link(monkeypatch):
     assert result.url.startswith("https://maps.apple.com/")
 
 
+def test_open_directions_bounds_the_open_command(monkeypatch):
+    # Every other subprocess here has a deadline; this one could hold the tool call open forever.
+    import subprocess
+
+    calls: list[dict[str, object]] = []
+
+    def stalled_open(command, **kwargs):
+        calls.append({"command": command, **kwargs})
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
+    monkeypatch.setattr(tools.subprocess, "run", stalled_open)
+
+    result = tools.maps_open_directions_in_maps("Coffee Shop")
+
+    assert calls[0]["command"] == ["open", "https://maps.apple.com/?daddr=Coffee+Shop"]
+    assert calls[0]["timeout"] == tools._OPEN_TIMEOUT_SECONDS
+    assert result.ok is False
+    assert result.error.error_code == "OPEN_TIMEOUT"
+    assert "before retrying" in result.error.suggestion
+
+
+def test_open_directions_reports_success(monkeypatch):
+    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
+    monkeypatch.setattr(tools.subprocess, "run", lambda command, **kwargs: None)
+
+    result = tools.maps_open_directions_in_maps("Coffee Shop")
+
+    assert result.opened is True
+    assert result.url == "https://maps.apple.com/?daddr=Coffee+Shop"
+
+
 def test_maps_status_resource(monkeypatch):
     monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
     payload = tools.maps_status_resource()

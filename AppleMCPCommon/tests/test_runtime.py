@@ -16,9 +16,19 @@ import pytest
 from apple_mcp_common.runtime import notify_resource_updated, notify_resources_changed, require_loopback_host
 
 
-@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "127.42.0.9", "::1"])
-def test_require_loopback_host_accepts_local_addresses(host: str) -> None:
-    assert require_loopback_host(host) == host
+@pytest.mark.parametrize(
+    ("host", "served_as"),
+    [
+        ("localhost", "localhost"),
+        (" Localhost ", "localhost"),
+        ("127.0.0.1", "127.0.0.1"),
+        ("127.42.0.9", "127.42.0.9"),
+        ("::1", "::1"),
+        ("0:0:0:0:0:0:0:1", "::1"),
+    ],
+)
+def test_require_loopback_host_accepts_and_normalizes_local_addresses(host: str, served_as: str) -> None:
+    assert require_loopback_host(host) == served_as
 
 
 @pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.2", "example.com", ""])

@@ -183,6 +183,7 @@ class DigestFolderResponse(BaseModel):
     account_name: str | None = None
     created: bool = False
     preferences: AssistantPreferences
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ShortcutRouteResponse(BaseModel):

@@ -126,11 +126,11 @@ Literal control characters and complex emoji returned by Contacts are decoded on
 
 ## Related
 
-- [Apple-Tools-MCP](../Apple-Tools-MCP/README.md)
+- [Apple-Tools-MCP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/Apple-Tools-MCP/README.md)
 
 ### Native Contacts access
 
-Contacts uses `CNContactStore` by default, so reads and writes do not wait for Contacts.app. First use compiles the packaged Swift helper with Xcode Command Line Tools and caches a signed application bundle, **Apple Contacts MCP Helper**, under `~/.apple-mcps/build`. Set `APPLE_CONTACTS_MCP_HELPER_BUILD_DIR` to choose another build directory. If the app running the MCP server already has Contacts access, it is used. Otherwise macOS asks whether Apple Contacts MCP Helper may access Contacts. See [Calendar, Reminders and Contacts: who macOS asks about](../docs/troubleshooting.md#calendar-reminders-and-contacts-who-macos-asks-about).
+Contacts uses `CNContactStore` by default, so reads and writes do not wait for Contacts.app. First use compiles the packaged Swift helper with Xcode Command Line Tools and caches a signed application bundle, **Apple Contacts MCP Helper**, under `~/.apple-mcps/build`. Set `APPLE_CONTACTS_MCP_HELPER_BUILD_DIR` to choose another build directory. If the app running the MCP server already has Contacts access, it is used. Otherwise macOS asks whether Apple Contacts MCP Helper may access Contacts. See [Calendar, Reminders and Contacts: who macOS asks about](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/troubleshooting.md#calendar-reminders-and-contacts-who-macos-asks-about).
 
 Set `APPLE_CONTACTS_MCP_BACKEND=applescript` to use the previous backend. The native backend returns first and last names directly and preserves phone/email update semantics: omit a collection to keep it, or pass `[]` to clear it. Contact notes require a separate macOS entitlement; a nonempty `note` is rejected before a native write. The AppleScript backend remains available for notes.
 

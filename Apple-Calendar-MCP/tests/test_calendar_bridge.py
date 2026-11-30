@@ -2236,11 +2236,10 @@ def _automation_bridge(monkeypatch, *, recurring: bool) -> tuple[CalendarBridge,
         raise CalendarBridgeError("PERMISSION_DENIED", "no access")
 
     def fake_run_jxa(script: str, *args: str, timeout: int | None = None) -> dict[str, object]:
-        # Mirrors the scripts' guard: a scoped write to a repeating event stops before mutating.
+        # Mirrors the scripts' guard: a write to a repeating event stops before mutating.
         deleting = ".delete()" in script
-        scoped = args[1] == "scoped" if deleting else json.loads(args[1])["scoped"]
-        assert "eventRepeats(found.event) !== false" in script
-        if scoped and recurring:
+        assert "refusesRepeatingWrite(found.event, " in script
+        if recurring:
             return {"__error__": "RECURRING_SCOPE_NEEDS_NATIVE"}
         mutations.append("delete" if deleting else "update")
         return {"deleted": True} if deleting else dict(_EVENT_PAYLOAD)
@@ -2271,6 +2270,116 @@ def test_automation_cannot_apply_a_recurring_scope(monkeypatch) -> None:
         with pytest.raises(CalendarBridgeError) as error:
             bridge.update_event(event_id, title="Sync", scope="series")
         assert error.value.error_code == "UNSUPPORTED_OPERATION"
+    assert mutations == []
+
+
+def test_automation_refuses_an_unscoped_write_to_a_repeating_event(monkeypatch) -> None:
+    # Automation acts on the whole series. Without this refusal an agent asked to
+    # cancel one meeting deleted every occurrence, and nobody was asked.
+    bridge, mutations = _automation_bridge(monkeypatch, recurring=True)
+
+    for event_id in ("series-1", "applescript::v2::token"):
+        with pytest.raises(CalendarBridgeError) as error:
+            bridge.delete_event(event_id)
+        assert error.value.error_code == "UNSUPPORTED_OPERATION"
+        assert "Nothing was changed" in error.value.message
+        with pytest.raises(CalendarBridgeError) as error:
+            bridge.update_event(event_id, title="Sync")
+        assert error.value.error_code == "UNSUPPORTED_OPERATION"
+    assert mutations == []
+
+
+def _run_jxa_write_in_node(script: str, *args: str, recurrence: str) -> dict[str, object]:
+    """Run a generated automation write against the stub event; report what it did to the event."""
+    node = shutil.which("node")
+    if node is None:  # pragma: no cover - depends on the developer machine
+        pytest.skip("node is required to execute the generated JXA script")
+
+    harness = (
+        _JXA_CALENDAR_STUB
+        + f"STUB_EVENT.recurrence = {recurrence};\n"
+        + "STUB_EVENT.delete = function () { STUB_EVENT._deleted = true; };\n"
+        + script
+        + "\nconst result = JSON.parse(run(process.argv.slice(2)));\n"
+        + "console.log(JSON.stringify({result: result, deleted: STUB_EVENT._deleted === true, title: STUB_EVENT._summary}));\n"
+    )
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as handle:
+        handle.write(harness)
+        harness_path = handle.name
+    completed = subprocess.run([node, harness_path, *args], capture_output=True, text=True, check=False)
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout.strip())
+
+
+_REPEATS = 'function () { return "FREQ=WEEKLY;INTERVAL=1"; }'
+_DOES_NOT_REPEAT = 'function () { return ""; }'
+_CANNOT_SAY = 'function () { throw new Error("recurrence is not readable"); }'
+
+
+def _generated_automation_scripts(monkeypatch) -> dict[str, str]:
+    bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
+    scripts: dict[str, str] = {}
+
+    def fake_run_jxa(script: str, *args: str, timeout: int | None = None) -> dict[str, object]:
+        scripts["delete" if "found.event.delete()" in script else "update"] = script
+        return {"deleted": True, **_EVENT_PAYLOAD}
+
+    monkeypatch.setattr(bridge, "_run_jxa", fake_run_jxa)
+    bridge._fallback_delete_event("event-1")
+    bridge._fallback_update_event(
+        "event-1", title="Renamed", calendar_id=None, start_iso=None, end_iso=None, notes=None, location=None, all_day=None,
+    )
+    return scripts
+
+
+@pytest.mark.parametrize("scoped", [False, True])
+def test_generated_automation_scripts_leave_a_repeating_event_untouched(monkeypatch, scoped: bool) -> None:
+    # Executes the real generated scripts, so the guard itself is under test and
+    # not a Python copy of it.
+    scripts = _generated_automation_scripts(monkeypatch)
+    fields = json.dumps({"scoped": scoped, "title": "Renamed", "calendar_id": None, "start": None, "end": None,
+                         "notes": None, "location": None, "all_day": None, "alarms": None})
+
+    deleted = _run_jxa_write_in_node(scripts["delete"], "event-1", "scoped" if scoped else "", recurrence=_REPEATS)
+    assert deleted == {"result": {"__error__": "RECURRING_SCOPE_NEEDS_NATIVE"}, "deleted": False, "title": "Standup"}
+
+    updated = _run_jxa_write_in_node(scripts["update"], "event-1", fields, recurrence=_REPEATS)
+    assert updated == {"result": {"__error__": "RECURRING_SCOPE_NEEDS_NATIVE"}, "deleted": False, "title": "Standup"}
+
+
+def test_generated_automation_scripts_still_write_events_that_do_not_repeat(monkeypatch) -> None:
+    scripts = _generated_automation_scripts(monkeypatch)
+    fields = json.dumps({"scoped": False, "title": "Renamed", "calendar_id": None, "start": None, "end": None,
+                         "notes": None, "location": None, "all_day": None, "alarms": None})
+
+    # An event Calendar can't describe is still writable when no scope was asked
+    # for; refusing it would break ordinary edits on setups that never report recurrence.
+    for recurrence in (_DOES_NOT_REPEAT, _CANNOT_SAY):
+        updated = _run_jxa_write_in_node(scripts["update"], "event-1", fields, recurrence=recurrence)
+        assert updated["title"] == "Renamed"
+        assert updated["result"]["title"] == "Renamed"
+        deleted = _run_jxa_write_in_node(scripts["delete"], "event-1", "", recurrence=recurrence)
+        assert deleted["result"] == {"deleted": True}
+        assert deleted["deleted"] is True
+
+
+def test_generated_automation_scripts_refuse_a_scope_when_recurrence_is_unknown(monkeypatch) -> None:
+    scripts = _generated_automation_scripts(monkeypatch)
+
+    deleted = _run_jxa_write_in_node(scripts["delete"], "event-1", "scoped", recurrence=_CANNOT_SAY)
+    assert deleted == {"result": {"__error__": "RECURRING_SCOPE_NEEDS_NATIVE"}, "deleted": False, "title": "Standup"}
+
+
+def test_recurrence_change_is_not_dropped_when_the_native_helper_falls_back(monkeypatch) -> None:
+    # Automation can't write a recurrence rule. The fallback used to run without
+    # it and report the update as done.
+    bridge, mutations = _automation_bridge(monkeypatch, recurring=False)
+
+    with pytest.raises(CalendarBridgeError) as error:
+        bridge.update_event("event-1", title="Sync", recurrence={"frequency": "weekly", "interval": 1})
+
+    assert error.value.error_code == "UNSUPPORTED_OPERATION"
+    assert "automation cannot apply recurrence" in error.value.message
     assert mutations == []
 
 

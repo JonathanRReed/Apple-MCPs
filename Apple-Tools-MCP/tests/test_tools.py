@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import sysconfig
@@ -13,7 +14,7 @@ from mcp.server.mcpserver import MCPServer
 from apple_agent_mcp import state, tools
 from apple_agent_mcp.config import load_settings
 from apple_agent_mcp.conformance import enable_conformance_mode
-from apple_agent_mcp.state import StateStoreError
+from apple_agent_mcp.state import StateStoreError, save_action_history
 from apple_contacts_mcp.models import (
     ContactDetail,
     ContactMethod,
@@ -749,6 +750,171 @@ def test_apple_ensure_digest_folder_creates_and_persists(monkeypatch, tmp_path) 
     assert result.ok is True
     assert result.created is True
     assert result.preferences.default_digest_folder_id == "digest-1"
+
+
+def _stub_notes_folders(monkeypatch, tmp_path) -> list[str]:
+    """Notes with one account and no folders; returns the names of folders created through the tool."""
+    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
+    load_settings.cache_clear()
+    created: list[str] = []
+
+    def list_folders(limit=100, offset=0):
+        folders = [SimpleNamespace(folder_id=f"folder-{index}", name=name, account_name="iCloud") for index, name in enumerate(created)]
+        return SimpleNamespace(ok=True, folders=folders)
+
+    def create_folder(folder_name, account_name, parent_folder_id=None):
+        created.append(folder_name)
+        folder = SimpleNamespace(folder_id=f"folder-{len(created) - 1}", name=folder_name, account_name=account_name)
+        return SimpleNamespace(ok=True, folder=folder)
+
+    monkeypatch.setattr(tools, "notes_list_folders", list_folders)
+    monkeypatch.setattr(tools, "notes_list_accounts", lambda: SimpleNamespace(ok=True, accounts=[SimpleNamespace(name="iCloud", upgraded=True)]))
+    monkeypatch.setattr(tools, "notes_create_folder", create_folder)
+    return created
+
+
+def test_ensure_digest_folder_finds_the_custom_folder_it_created(monkeypatch, tmp_path) -> None:
+    # "Ensure" has to be safe to call twice. It used to look only for folders
+    # named Digests or Digest, so a second call with a custom name made a second folder.
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+
+    first = tools.apple_ensure_digest_folder(folder_name="Weekly Briefs")
+    second = tools.apple_ensure_digest_folder(folder_name="weekly briefs ")
+
+    assert created == ["Weekly Briefs"]
+    assert (first.created, second.created) == (True, False)
+    assert second.folder_id == first.folder_id
+    assert second.warnings == []
+
+
+def test_ensure_digest_folder_does_not_adopt_a_same_named_folder_in_another_account(monkeypatch, tmp_path) -> None:
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: SimpleNamespace(
+        ok=True, folders=[SimpleNamespace(folder_id="icloud-work", name="Work", account_name="iCloud")]))
+
+    result = tools.apple_ensure_digest_folder(folder_name="Work", account_name="On My Mac")
+
+    assert created == ["Work"]
+    assert (result.created, result.account_name) == (True, "On My Mac")
+    assert result.preferences.default_digest_account_name == "On My Mac"
+
+
+@pytest.mark.parametrize("folder_name", ["Digests", "Reports"])
+def test_ensure_digest_folder_does_not_fall_back_to_a_digests_folder_in_another_account(monkeypatch, tmp_path, folder_name) -> None:
+    # Notes meant for one account must not be routed into another account's folder.
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: SimpleNamespace(
+        ok=True, folders=[SimpleNamespace(folder_id="icloud-digests", name="Digests", account_name="iCloud")]))
+
+    result = tools.apple_ensure_digest_folder(folder_name=folder_name, account_name="On My Mac")
+
+    assert created == [folder_name]
+    assert (result.created, result.account_name) == (True, "On My Mac")
+
+
+def test_ensure_digest_folder_still_adopts_an_existing_digests_folder_when_no_account_is_named(monkeypatch, tmp_path) -> None:
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: SimpleNamespace(
+        ok=True, folders=[SimpleNamespace(folder_id="icloud-digests", name="Digests", account_name="iCloud")]))
+
+    result = tools.apple_ensure_digest_folder(folder_name="Reports")
+
+    assert created == []
+    assert (result.created, result.folder_id) == (False, "icloud-digests")
+
+
+def test_ensure_digest_folder_finds_a_folder_past_the_first_page(monkeypatch, tmp_path) -> None:
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+    library = [SimpleNamespace(folder_id=f"f-{index}", name=f"Folder {index}", account_name="iCloud") for index in range(150)]
+    library.append(SimpleNamespace(folder_id="briefs", name="Weekly Briefs", account_name="iCloud"))
+    monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: SimpleNamespace(ok=True, folders=library[offset:offset + limit]))
+
+    result = tools.apple_ensure_digest_folder(folder_name="Weekly Briefs")
+
+    assert created == []
+    assert (result.created, result.folder_id) == (False, "briefs")
+
+
+def test_state_files_are_readable_only_by_their_owner(monkeypatch, tmp_path) -> None:
+    # Preferences and action history can hold recipients, titles and message text.
+    prefs = tmp_path / "prefs.json"
+    history = tmp_path / "actions.json"
+    history.write_text("[]", encoding="utf-8")
+    history.chmod(0o644)  # a file left by an earlier version
+    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(prefs))
+    load_settings.cache_clear()
+
+    with history.open(encoding="utf-8") as already_open:
+        tools.apple_update_preferences(default_archive_mailbox="Archive")
+        tools._record_action("create_reminder", "Created reminder 'Call Sam'.", undo_supported=False)
+        # Whoever had the old readable file open does not get the new content.
+        assert already_open.read() == "[]"
+
+    assert prefs.stat().st_mode & 0o777 == 0o600
+    assert history.stat().st_mode & 0o777 == 0o600
+    assert tools.apple_list_recent_actions().count == 1
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["actions.json", "prefs.json"]
+
+
+def test_a_failed_state_write_leaves_the_old_file_and_no_temporary_file(monkeypatch, tmp_path) -> None:
+    history = tmp_path / "actions.json"
+    history.write_text("[]", encoding="utf-8")
+
+    def cannot_replace(source, destination):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", cannot_replace)
+
+    with pytest.raises(StateStoreError) as error:
+        save_action_history(history, [])
+
+    assert error.value.error_code == "STATE_WRITE_FAILED"
+    assert history.read_text(encoding="utf-8") == "[]"
+    assert [item.name for item in tmp_path.iterdir()] == ["actions.json"]
+
+
+def test_a_linked_state_file_keeps_its_link(tmp_path) -> None:
+    real = tmp_path / "elsewhere" / "actions.json"
+    real.parent.mkdir()
+    real.write_text("[]", encoding="utf-8")
+    link = tmp_path / "actions.json"
+    link.symlink_to(real)
+
+    save_action_history(link, [])
+
+    assert link.is_symlink()
+    assert real.read_text(encoding="utf-8") == "[]\n"
+    assert real.stat().st_mode & 0o777 == 0o600
+
+
+def test_ensure_digest_folder_reports_the_folder_when_preferences_cannot_be_saved(monkeypatch, tmp_path) -> None:
+    # The folder is made before the preference is saved. A failed save used to
+    # come back as an error, which an agent answers by creating the folder again.
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+
+    save_preferences = tools._save_preferences
+
+    def cannot_save(preferences):
+        raise StateStoreError("STATE_WRITE_FAILED", "Could not write preferences.json.", "Check the file's permissions.")
+
+    monkeypatch.setattr(tools, "_save_preferences", cannot_save)
+
+    result = tools.apple_ensure_digest_folder(folder_name="Weekly Briefs")
+
+    assert result.ok is True
+    assert result.created is True
+    assert result.folder_id == "folder-0"
+    assert result.preferences.default_digest_folder_id is None
+    assert len(result.warnings) == 1
+    assert "do not create it again" in result.warnings[0]
+    assert "STATE_WRITE_FAILED" in result.warnings[0]
+
+    # The retry the warning asks for, once the file is fixed, creates nothing new.
+    monkeypatch.setattr(tools, "_save_preferences", save_preferences)
+    retry = tools.apple_ensure_digest_folder(folder_name="Weekly Briefs")
+    assert (retry.created, retry.folder_id, retry.warnings) == (False, "folder-0", [])
+    assert retry.preferences.default_digest_folder_id == "folder-0"
+    assert created == ["Weekly Briefs"]
 
 
 def test_apple_route_or_run_shortcut_runs_single_match(monkeypatch) -> None:

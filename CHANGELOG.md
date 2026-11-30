@@ -6,6 +6,37 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+## [1.1.8] - 2026-11-30
+
+### Upgrade notes
+Most setups keep working unchanged. No default changed in this release.
+- **Shortcuts: `input_paths` must now be inside the allowed folders**, as `output_path` already had to be. These are `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS`, or `APPLE_FILES_MCP_ALLOWED_ROOTS` when that is unset, or Desktop, Documents, Downloads and iCloud Drive. An input file from anywhere else, such as `~/Pictures` or an external drive, now returns `PATH_NOT_ALLOWED`, and its `suggestion` names the folders and the setting. To keep using another folder, add it to that setting (Claude Desktop extensions: "Folders Shortcuts may use", which was called "Folders Shortcuts may write to"), then restart the client. Setting it replaces the Files folders for Shortcuts, so list every folder you need.
+- **Calendar without Full Access: a repeating event can no longer be changed or deleted.** This only affects writes that go through Calendar automation, which happens under "Add Only" access or with an older `applescript::` event id. Such a write acted on the whole series without asking. It now returns `UNSUPPORTED_OPERATION` and changes nothing. Grant Full Access to Calendars, restart the client, list the events again and use the new `event_id`. Events that don't repeat are unaffected.
+- **Mail below `full_access`: a move into a mailbox named `Outbox` is refused.** Mail may send what is placed there. Nothing else about moving or archiving changes.
+- Files: a path outside the allowed folders now always returns `PATH_NOT_ALLOWED`. A path that was outside and also missing used to return `PATH_NOT_FOUND`.
+
+### Fixed
+- Calendar: an update or delete of a repeating event through Calendar automation, with no `scope`, no longer goes through to the whole series. The README said such a write changes nothing and that the user chooses which occurrences are affected, and that held only with native EventKit access. An agent asked to cancel one meeting could delete every occurrence. Found while reviewing the fix for #79.
+- Calendar: `calendar_update_event` with a `recurrence` no longer reports success when the native helper failed and the update fell back to automation, which can't write a recurrence rule. It returns `UNSUPPORTED_OPERATION` and changes nothing.
+- Apple-Tools: `apple_ensure_digest_folder` with a custom `folder_name` no longer creates a second folder when called again. It looked only for folders named Digests or Digest. It now finds the folder it made, inside `account_name` when one is given, and looks past the first 100 folders.
+- Apple-Tools: `apple_ensure_digest_folder` no longer returns an error after it has created the folder. If the preference can't be saved, it reports the folder with `created: true` and a `warnings` entry that says not to create it again. An agent that saw the error retried and made a duplicate.
+- Maps: `maps_open_directions_in_maps` no longer waits forever if the `open` command stalls. It returns `OPEN_TIMEOUT` after 15 seconds.
+- Shortcuts and Messages: a path that can't be resolved, such as one with a NUL byte, returns `INVALID_INPUT` instead of an unhandled error. A roots setting that is only spaces is treated as blank and falls back to the Files folders.
+
+### Security
+- Shortcuts: `shortcuts_run_shortcut` now passes a shortcut only input files inside the allowed folders and returns `PATH_NOT_ALLOWED` otherwise. Before, in the default `full_access` mode, an agent could hand any file the server's user can read, such as `~/.ssh/id_ed25519`, to a shortcut that shares or uploads its input, including an agent steered by a message it had read. The path is resolved, so `..` and symbolic links cannot leave the folders. This also applies to `apple_route_or_run_shortcut` in Apple-Tools-MCP.
+- Streamable HTTP, which is off by default: the `Host` and `Origin` checks are now on for every loopback host. The MCP SDK turns them on only when the host is exactly `127.0.0.1`, `localhost` or `::1`, so a server set to another loopback spelling or address, such as `Localhost` or `127.0.0.2`, bound locally but accepted requests with a foreign `Host` or `Origin`, which is what DNS rebinding needs. Those hosts still work and are now protected.
+- Mail: in `safe_readonly` and `safe_manage`, `mail_move_message` and `mail_archive_thread` refuse a target mailbox named `Outbox`. Composing a draft and moving it there could get around the block on sending. Whether Mail sends a message moved there was not tested against the app, and the check matches the English name only.
+- Files: a refused path no longer tells the caller whether it exists outside the allowed folders, or where a link inside them points. The scope check now runs before the existence check, the refusal names the path as it was given, and a folder listing is no longer ordered by what its links point to. The same change applies to the refusals from Shortcuts `output_path` and Messages attachments.
+- Apple-Tools: `preferences.json` and `actions.json` in `~/.apple-tools-mcp` are now readable only by your account. They were created with the default permissions, which on most Macs let other accounts on the same machine read them, and the action history can hold recipients, titles and message text. Existing files are fixed the next time they are written.
+- Tests: every server with a safety mode now has `tests/test_security_boundaries.py`. Each reads the server's real tool list, so an unclassified tool fails, and checks that a blocked call never reaches the app bridge. They cover every mode, every allowlist, path escapes through `..` and symbolic links, the unified server's workflow and undo tools, and the HTTP `Host` and `Origin` checks.
+
+### Documentation
+- `SECURITY.md` is now the security model: what each safety mode allows per app, what each allowlist limits, what the server can't prevent, how releases are built, and how the claims are tested. It states that Messages, Notes and Shortcuts default to `full_access`, that the Claude Desktop bundles default Mail to `full_access`, and gives a read-only config.
+- Troubleshooting: added the Calendar limits under "Add Only" access, `DRAFT_SAVE_UNCONFIRMED`, how to check which version is running, and a known problem in 1.1.7 and later where replying to a message in the Drafts mailbox with `APPLE_MAIL_MCP_VISIBLE_DRAFTS=false` can hang Mail (#110, reported by @MVMcris). Keep that setting at `true` if you reply to drafts.
+- PyPI: each package page now has working links (relative links pointed at pypi.org), app-specific keywords and classifiers, an author, and Documentation and Security links.
+- `llms-install.md`: install steps for an agent setting the server up on a user's behalf, with the access question first.
+
 ## [1.1.7] - 2026-11-14
 
 ### Upgrade notes

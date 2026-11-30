@@ -2370,6 +2370,19 @@ def test_generated_automation_scripts_refuse_a_scope_when_recurrence_is_unknown(
     assert deleted == {"result": {"__error__": "RECURRING_SCOPE_NEEDS_NATIVE"}, "deleted": False, "title": "Standup"}
 
 
+def test_recurrence_change_is_not_dropped_when_the_native_helper_falls_back(monkeypatch) -> None:
+    # Automation can't write a recurrence rule. The fallback used to run without
+    # it and report the update as done.
+    bridge, mutations = _automation_bridge(monkeypatch, recurring=False)
+
+    with pytest.raises(CalendarBridgeError) as error:
+        bridge.update_event("event-1", title="Sync", recurrence={"frequency": "weekly", "interval": 1})
+
+    assert error.value.error_code == "UNSUPPORTED_OPERATION"
+    assert "Nothing was changed" in error.value.message
+    assert mutations == []
+
+
 def test_listed_events_say_whether_they_repeat(monkeypatch) -> None:
     bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
 

@@ -61,7 +61,7 @@ def load_settings() -> Settings:
 
     return Settings(
         server_name="Apple Shortcuts MCP",
-        version="1.1.7",
+        version="1.1.8",
         safety_mode=cast(SafetyMode, raw_safety_mode),
         log_level=os.environ.get("APPLE_SHORTCUTS_MCP_LOG_LEVEL", "INFO").strip().upper() or "INFO",
         transport=os.environ.get("APPLE_SHORTCUTS_MCP_TRANSPORT", "stdio").strip() or "stdio",
@@ -71,6 +71,6 @@ def load_settings() -> Settings:
         command_timeout_seconds=_parse_int(os.environ.get("APPLE_SHORTCUTS_MCP_COMMAND_TIMEOUT_SECONDS"), 300),
         scripts_root=root_dir,
         allowed_roots=_parse_roots(
-            os.environ.get("APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS") or os.environ.get("APPLE_FILES_MCP_ALLOWED_ROOTS")
+            os.environ.get("APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS", "").strip() or os.environ.get("APPLE_FILES_MCP_ALLOWED_ROOTS")
         ),
     )

@@ -677,16 +677,38 @@ def _pick_default_notes_folder() -> tuple[str | None, str | None, str | None]:
     return chosen.folder_id, chosen.name, chosen.account_name
 
 
-def _pick_digest_folder(folder_name: str | None = None) -> tuple[str | None, str | None, str | None]:
-    """Find the digest folder: the one asked for by name, else one named Digests or Digest."""
-    response = notes_list_folders(limit=100, offset=0)
-    if isinstance(response, NotesErrorResponse):
-        return None, None, None
+_FOLDER_PAGE_SIZE = 100
+_FOLDER_PAGE_LIMIT = 20
+
+
+def _all_notes_folders() -> list[Any]:
+    """Every Notes folder, read a page at a time so a large library isn't cut off at the first page."""
+    folders: list[Any] = []
+    for page in range(_FOLDER_PAGE_LIMIT):
+        response = notes_list_folders(limit=_FOLDER_PAGE_SIZE, offset=page * _FOLDER_PAGE_SIZE)
+        if isinstance(response, NotesErrorResponse):
+            break
+        folders.extend(response.folders)
+        if len(response.folders) < _FOLDER_PAGE_SIZE:
+            break
+    return folders
+
+
+def _pick_digest_folder(folder_name: str | None = None, account_name: str | None = None) -> tuple[str | None, str | None, str | None]:
+    """Find the digest folder: the one asked for by name, else one named Digests or Digest.
+
+    A requested name is matched only inside ``account_name`` when one is given,
+    so a folder with the same name in another account is not adopted.
+    """
+    folders = _all_notes_folders()
     requested = (folder_name or "").strip().lower()
-    for preferred_names in ((requested,) if requested else (), ("digests", "digest")):
-        for folder in response.folders:
-            if folder.name.strip().lower() in preferred_names:
+    if requested:
+        for folder in folders:
+            if folder.name.strip().lower() == requested and account_name in (None, folder.account_name):
                 return folder.folder_id, folder.name, folder.account_name
+    for folder in folders:
+        if folder.name.strip().lower() in ("digests", "digest"):
+            return folder.folder_id, folder.name, folder.account_name
     return None, None, None
 
 
@@ -1477,7 +1499,7 @@ def apple_ensure_digest_folder(folder_name: Annotated[str, Field(description="Na
         current = _get_preferences()
         # Look for the requested name first, so calling this again with a custom
         # name finds the folder it made instead of making another.
-        existing_id, existing_name, existing_account = _pick_digest_folder(folder_name)
+        existing_id, existing_name, existing_account = _pick_digest_folder(folder_name, account_name)
         resolved_account = account_name or existing_account or _default_notes_account_name(current)
         if existing_id:
             stored = _save_preferences(

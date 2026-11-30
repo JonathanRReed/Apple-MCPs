@@ -153,8 +153,10 @@ class FilesBridge:
         directory = self._ensure_allowed(path)
         if not directory.is_dir():
             raise FilesBridgeError("NOT_A_DIRECTORY", f"Path is not a directory: {directory}", "Choose a folder path.")
-        entries = sorted(directory.iterdir(), key=lambda item: (not item.is_dir(), item.name.lower()))
-        return [self._entry(item) for item in entries]
+        # Sorted on what each entry reports about itself. Following a link here
+        # would order it by whether its target, possibly outside the roots, is a folder.
+        entries = [self._entry(item) for item in directory.iterdir()]
+        return sorted(entries, key=lambda entry: (not entry.is_directory, entry.name.lower()))
 
     def search_files(self, query: str, base_path: str | None = None, limit: int = 25) -> list[FileEntry]:
         needle = query.strip().lower()

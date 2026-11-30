@@ -23,6 +23,11 @@ def test_allowed_roots_follow_shortcuts_then_files_setting(monkeypatch, tmp_path
     load_settings.cache_clear()
     assert load_settings().allowed_roots == (tmp_path / "files",)
 
+    # A setting that is only spaces is blank, not a reason to drop the Files folders.
+    monkeypatch.setenv("APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS", "  ")
+    load_settings.cache_clear()
+    assert load_settings().allowed_roots == (tmp_path / "files",)
+
     monkeypatch.setenv("APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS", f"{tmp_path / 'a'},{tmp_path / 'b'}")
     load_settings.cache_clear()
     assert load_settings().allowed_roots == (tmp_path / "a", tmp_path / "b")

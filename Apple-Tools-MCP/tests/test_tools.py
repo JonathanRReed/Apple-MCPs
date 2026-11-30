@@ -786,6 +786,47 @@ def test_ensure_digest_folder_finds_the_custom_folder_it_created(monkeypatch, tm
     assert second.warnings == []
 
 
+def test_ensure_digest_folder_does_not_adopt_a_same_named_folder_in_another_account(monkeypatch, tmp_path) -> None:
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: SimpleNamespace(
+        ok=True, folders=[SimpleNamespace(folder_id="icloud-work", name="Work", account_name="iCloud")]))
+
+    result = tools.apple_ensure_digest_folder(folder_name="Work", account_name="On My Mac")
+
+    assert created == ["Work"]
+    assert (result.created, result.account_name) == (True, "On My Mac")
+    assert result.preferences.default_digest_account_name == "On My Mac"
+
+
+def test_ensure_digest_folder_finds_a_folder_past_the_first_page(monkeypatch, tmp_path) -> None:
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+    library = [SimpleNamespace(folder_id=f"f-{index}", name=f"Folder {index}", account_name="iCloud") for index in range(150)]
+    library.append(SimpleNamespace(folder_id="briefs", name="Weekly Briefs", account_name="iCloud"))
+    monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: SimpleNamespace(ok=True, folders=library[offset:offset + limit]))
+
+    result = tools.apple_ensure_digest_folder(folder_name="Weekly Briefs")
+
+    assert created == []
+    assert (result.created, result.folder_id) == (False, "briefs")
+
+
+def test_state_files_are_readable_only_by_their_owner(monkeypatch, tmp_path) -> None:
+    # Preferences and action history can hold recipients, titles and message text.
+    prefs = tmp_path / "prefs.json"
+    history = tmp_path / "actions.json"
+    history.write_text("[]", encoding="utf-8")
+    history.chmod(0o644)  # a file left by an earlier version
+    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(prefs))
+    load_settings.cache_clear()
+
+    tools.apple_update_preferences(default_archive_mailbox="Archive")
+    tools._record_action("create_reminder", "Created reminder 'Call Sam'.", undo_supported=False)
+
+    assert prefs.stat().st_mode & 0o777 == 0o600
+    assert history.stat().st_mode & 0o777 == 0o600
+    assert tools.apple_list_recent_actions().count == 1
+
+
 def test_ensure_digest_folder_reports_the_folder_when_preferences_cannot_be_saved(monkeypatch, tmp_path) -> None:
     # The folder is made before the preference is saved. A failed save used to
     # come back as an error, which an agent answers by creating the folder again.

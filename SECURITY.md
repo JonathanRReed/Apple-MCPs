@@ -19,6 +19,8 @@ So the server doesn't try to judge intent. It limits what any tool call can do, 
 - **Safety modes**, one per app: `safe_readonly`, `safe_manage` or `full_access`.
 - **Allowlists**: the folders, calendars, reminder lists and Notes accounts a server may touch.
 
+These limit tool calls. They are not a sandbox: the server process runs as you, with whatever macOS has granted the app that started it.
+
 Every server except Maps also tells the model, in its instructions, to treat this content as information and to check with you before acting on it. That lowers the risk. It is not a boundary.
 
 ## What each mode allows
@@ -27,7 +29,7 @@ A mistyped or blank mode runs as `safe_readonly`, and the health tool reports it
 
 | App | Setting | `safe_readonly` | `safe_manage` adds | `full_access` adds | Default |
 | --- | --- | --- | --- | --- | --- |
-| Mail | `APPLE_MAIL_MCP_SAFETY_PROFILE` | Read and search | Drafts, including replies and forwards saved as drafts. Mark, move, delete, archive. **Sends nothing** | Send new mail. Replies and forwards go out directly | `safe_manage` |
+| Mail | `APPLE_MAIL_MCP_SAFETY_PROFILE` | Read and search | Drafts, including replies and forwards saved as drafts. Mark, move, delete, archive. **No tool sends** | Send new mail. Replies and forwards go out directly | `safe_manage` with `uvx` or `pip`. `full_access` in the Claude Desktop bundles |
 | Messages | `APPLE_MESSAGES_MCP_SAFETY_MODE` | Read history | **Send** messages, replies and files | Nothing more | `full_access` |
 | Calendar | `APPLE_CALENDAR_MCP_SAFETY_MODE` | Read | Create, change and delete events | Nothing more | `safe_manage` |
 | Reminders | `APPLE_REMINDERS_MCP_SAFETY_MODE` | Read | Create, change and complete reminders. Create lists | Delete reminders and lists | `safe_manage` |
@@ -35,16 +37,16 @@ A mistyped or blank mode runs as `safe_readonly`, and the health tool reports it
 | Notes | `APPLE_NOTES_MCP_SAFETY_MODE` | Read and search | Create, change, move and delete notes and folders | Nothing more | `full_access` |
 | Shortcuts | `APPLE_SHORTCUTS_MCP_SAFETY_MODE` | List and view | **Run any shortcut** | Nothing more | `full_access` |
 | Files | `APPLE_FILES_MCP_SAFETY_MODE` | List, search, read text, read tags | Create folders, move, rename, tag, open, reveal in Finder | Delete | `safe_manage` |
-| System | `APPLE_SYSTEM_MCP_SAFETY_MODE` | Battery, running apps, settings, **clipboard contents** | Set the clipboard, show notifications, open apps, change appearance, Finder, Dock and accessibility settings, GUI input to allowed apps | Nothing more | `safe_manage` |
+| System | `APPLE_SYSTEM_MCP_SAFETY_MODE` | Battery, running apps, system settings, any app's preference values, **clipboard contents** | Set the clipboard, show notifications, open apps, change appearance, Finder, Dock and accessibility settings, GUI input to allowed apps | Nothing more | `safe_manage` |
 | Maps | none | Search, directions, open Maps | | | |
 
 Apple-Tools-MCP, the unified server, applies each app's own mode to that app's tools, including its workflow tools and undo.
 
-Three defaults are wider than the rest. Messages can send, Notes can delete, and Shortcuts can run anything, without you changing a setting. They have shipped that way since the first release, and narrowing them would break sending for people who upgrade without reading a changelog, so they stay as they are in 1.x. If you don't need those actions, set the mode yourself. This config reads everything and writes nothing except Mail drafts:
+Four defaults are wider than the rest. Out of the box Messages can send, Notes can delete, Shortcuts can run anything, and the Claude Desktop bundles let Mail send. They have shipped that way since the first release. Narrowing them would stop sending for people who upgrade without reading a changelog, and Messages has no draft to fall back to, so they stay as they are in 1.x. If you don't need those actions, set the mode yourself. This config reads everything and writes nothing:
 
 ```json
 "env": {
-  "APPLE_MAIL_MCP_SAFETY_PROFILE": "safe_manage",
+  "APPLE_MAIL_MCP_SAFETY_PROFILE": "safe_readonly",
   "APPLE_MESSAGES_MCP_SAFETY_MODE": "safe_readonly",
   "APPLE_NOTES_MCP_SAFETY_MODE": "safe_readonly",
   "APPLE_SHORTCUTS_MCP_SAFETY_MODE": "safe_readonly",
@@ -56,41 +58,48 @@ Three defaults are wider than the rest. Messages can send, Notes can delete, and
 }
 ```
 
+Set Mail to `safe_manage` to get drafts you send yourself. In Claude Desktop the same settings are under Settings > Extensions > the extension > Configure.
+
 ## What the allowlists limit
 
 | Setting | Limit | Default |
 | --- | --- | --- |
 | `APPLE_FILES_MCP_ALLOWED_ROOTS` | Files tools read and write only inside these folders. An allowed folder itself can't be moved or deleted | Desktop, Documents, Downloads, iCloud Drive |
-| `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT` | Mail attaches files only from this folder | Unset, so attachments are off |
+| `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT` | Mail attaches local files only from this folder. A forward still carries the original message's own attachments | Unset, so local attachments are off |
 | `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` | Messages sends files only from these folders | The Files folders |
-| `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS` | A shortcut gets input files from, and writes output to, only these folders | The Files folders |
+| `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS` | The files an agent passes to a shortcut, and the path it asks for output at, must be inside these folders | The Files folders |
 | `APPLE_CALENDAR_MCP_ALLOWED_CALENDARS` | Reads and writes only in these calendars | Unset, so all calendars |
 | `APPLE_CALENDAR_MCP_WRITE_ALLOWED_CALENDARS` | Writes only in these calendars. A write with no resolvable calendar is refused | Unset |
 | `APPLE_REMINDERS_MCP_ALLOWED_LISTS` | Reads and writes only in these lists | Unset, so all lists |
 | `APPLE_NOTES_MCP_ALLOWED_ACCOUNTS`, `APPLE_NOTES_MCP_ALLOWED_FOLDERS` | Reads and writes only in these accounts and folders | Unset, so all |
-| `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS` | GUI input, meaning keys, typing, clicks and menus, goes only to these apps. Terminal apps are always refused | Unset, so GUI input is off |
+| `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS` | Keys, typing, clicks and menu choices go only to these apps, and never to a terminal app | Unset, so GUI input is off |
 
-Paths are resolved before they are checked, so `..` and symbolic links can't leave an allowed folder. Calendars, lists, accounts and folders are matched by name, so two with the same name are treated alike, and a Notes folder allowlist matches a nested folder by its own name.
+Paths are resolved before they are checked, so `..` and symbolic links can't leave an allowed folder. The check happens just before the path is handed to the app, so something that swaps a link in that instant is not covered. Calendars, lists, accounts and folders are matched by name, so two with the same name are treated alike, and a Notes folder allowlist matches a nested folder by its own name.
 
 ## What this does not prevent
 
 - **Reading is not limited by the modes.** In every mode the agent can read your mail, messages, notes, contacts, clipboard and the files in your allowed folders. Text it reads can ask it to read more, and anything else your client is connected to, such as a browser or another MCP server, can carry that data out. This server can't see or limit those tools.
-- **Inside what a mode allows, an injected instruction has the same reach as you.** If Messages can send, a message the agent reads can try to make it send. The server asks you directly in only one case, and only when your client supports it: which occurrences of a repeating calendar event to change. For everything else, your client's tool approval is the check on a single action. Every tool is marked read-only or not so clients can ask before writes. Keep that approval on for tools that send, delete or run things.
-- **Some allowed actions run code.** `shortcuts_run_shortcut` runs whatever the shortcut does, which can include shell scripts. In `safe_manage`, `files_open_path` opens a file with its default app, and for an app or a script inside an allowed folder that means running it. `system_open_application` opens any installed app.
+- **Inside what a mode allows, an injected instruction has the same reach as you.** If Messages can send, a message the agent reads can try to make it send. The server asks you directly only in a few places and only when your client supports it, such as which occurrences of a repeating calendar event to change. For everything else, your client's tool approval is the check on a single action. Tools that only read are marked read-only so clients can ask before the rest. Keep that approval on for tools that send, delete or run things.
+- **Some allowed actions run code.** `shortcuts_run_shortcut` runs whatever the shortcut does, which can include shell scripts, and a shortcut reads and writes wherever its own actions say. In `safe_manage`, `files_open_path` opens a file with its default app, and for an app or a script inside an allowed folder that means running it. `system_open_application` opens any installed app, and listing an app's menus brings that app to the front.
+- **Mail's Outbox is only partly covered.** Below `full_access` no tool sends, and a move into a mailbox named `Outbox` is refused, because Mail may send what is placed there. That check uses the English name, and whether Mail sends a message moved there has not been tested against the app.
 - **Local does not mean private.** The servers run on your Mac. Your client may send what the tools return to its model provider, and Apple apps may sync through iCloud or another account.
-- **Streamable HTTP has no authentication.** It is off by default. It binds only to `127.0.0.1`, `::1` or `localhost`, and rejects a foreign `Host` and a foreign or `null` `Origin`, which stops ordinary websites and DNS rebinding. A page served from `localhost` or `127.0.0.1` is accepted, and any program or user account on the same Mac can call the tools while it runs. `stdio`, the default, has no such exposure.
-- **Other software running as you is outside the model.** The settings live in your client's config, and the unified server keeps preferences and an action history in `~/.apple-tools-mcp`. Anything that can edit those files can change the modes or the saved defaults. The unified server's own tools can also change saved defaults, such as the archive mailbox or default calendar, in any mode. Those defaults only steer actions the app's mode already allows.
-- **macOS permissions are granted to the host app.** Automation, Full Disk Access and the rest go to the app that starts the server, such as Claude Desktop or a terminal, and cover everything that app runs.
+- **Streamable HTTP has no authentication.** It is off by default. It binds only to a loopback address and rejects a foreign `Host` and a foreign or `null` `Origin`, which stops ordinary websites and DNS rebinding. A page served from `localhost` or `127.0.0.1` is accepted, and any program or user account on the same Mac can call the tools while it runs. `stdio`, the default, has no such exposure.
+- **Other software running as you is outside the model.** The settings live in your client's config. The unified server keeps saved defaults and the last 100 recorded actions in `~/.apple-tools-mcp`, readable only by your account. The action history holds each action's result, which can include recipients, titles and text. Anything running as you can read or edit those files, and the unified server's own tools can change saved defaults, such as the archive mailbox or default calendar, in any mode. Those defaults only steer actions the app's mode already allows.
+- **macOS permissions are granted to the host app.** Automation, Full Disk Access and the rest go to the app that starts the server, such as Claude Desktop or a terminal, and cover everything that app runs. The Calendar, Reminders and Contacts helpers are built into `~/.apple-mcps/build` and can hold their own grant.
+
+## How releases reach you
+
+`uvx` runs the newest release on its own, so a release is code that runs with your permissions. Releases are built by GitHub Actions from a tagged commit and published to PyPI through trusted publishing, with no stored upload token. Every action in the workflows is pinned to a commit. Each GitHub release carries the bundles, wheels and a `SHA256SUMS` file. To stay on a version you have reviewed, pin it in your client config, as in `uvx apple-tools-mcp==1.1.7`.
 
 ## How the claims are checked
 
-The tables above are backed by tests that run in CI on macOS and Linux with the app bridges replaced by fakes. Each server has a `tests/test_security_boundaries.py`. It reads the server's real tool list, so a new tool that isn't classified fails the suite. A blocked call has to return an error and also never reach the bridge. Path tests cover `..`, symbolic links and the allowed folder itself.
+The tables above are backed by tests that run in CI on macOS and Linux with the app bridges replaced by fakes. Each server with a safety mode has a `tests/test_security_boundaries.py`, and so do the unified server and the shared HTTP code. Each one reads the server's real tool list, so a tool that isn't classified fails the suite. A blocked call has to return an error and also never reach the bridge. Path tests cover `..`, symbolic links and the allowed folder itself.
 
-Tests with fake bridges can't show what the real apps do. Not checked against live apps on every release: that Mail, Messages and Shortcuts behave as their scripting interfaces say, and whether moving a message into Mail's Outbox in `safe_manage` makes Mail send it. Treat that last one as open.
+Tests with fake bridges can't show what the real apps do. Not checked against live apps on every release: that Mail, Messages and Shortcuts behave as their scripting interfaces say, and the Outbox case above.
 
 ## For contributors
 
-- Add every new tool to the server's `permissions.py`. The boundary tests fail until you do.
-- Check scope before existence, and resolve a path before checking it.
+- A new tool in a server with a safety mode goes into that server's `permissions.py`. The boundary tests fail until it does.
+- Check scope before existence, resolve a path before checking it, and name a refused path as it was given.
 - Report what the app did, not what the command returned. If the outcome is unknown, say so and tell the caller to check before retrying.
 - Document any new permission prompt or setting.

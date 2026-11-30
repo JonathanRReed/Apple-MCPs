@@ -168,8 +168,15 @@ class ShortcutsBridge:
             "count": len(shortcuts),
         }
 
+    @staticmethod
+    def _resolve(path: str, what: str) -> Path:
+        try:
+            return Path(path).expanduser().resolve(strict=False)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ShortcutsBridgeError("INVALID_INPUT", f"Could not resolve the {what} path: {path!r}", "Provide an absolute path.") from exc
+
     def _ensure_input_allowed(self, path: str) -> Path:
-        resolved = Path(path).expanduser().resolve(strict=False)
+        resolved = self._resolve(path, "input")
         if any(resolved.is_relative_to(root) for root in self.allowed_roots):
             return resolved
         roots = ", ".join(str(root) for root in self.allowed_roots)
@@ -180,7 +187,7 @@ class ShortcutsBridge:
         )
 
     def _ensure_output_allowed(self, path: str) -> Path:
-        resolved = Path(path).expanduser().resolve(strict=False)
+        resolved = self._resolve(path, "output")
         for root in self.allowed_roots:
             # Strictly inside: the output is a file, so a root itself is not a target.
             if resolved != root and resolved.is_relative_to(root):
@@ -188,7 +195,8 @@ class ShortcutsBridge:
         roots = ", ".join(str(root) for root in self.allowed_roots)
         raise ShortcutsBridgeError(
             "PATH_NOT_ALLOWED",
-            f"Output path is outside the allowed folders: {resolved}",
+            # Named as given: the resolved path would show where a link inside a folder points.
+            f"Output path is outside the allowed folders: {path}",
             f"Write the output inside one of these folders: {roots}. Set APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS (in Claude Desktop: \"Folders Shortcuts may use\") to change them.",
         )
 

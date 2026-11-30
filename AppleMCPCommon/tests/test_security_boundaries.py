@@ -50,15 +50,26 @@ def test_loopback_origin_is_accepted(origin) -> None:
     assert _post("127.0.0.1", {"host": "127.0.0.1:8000", "origin": origin}) == 200
 
 
-@pytest.mark.parametrize("host_setting", ["0:0:0:0:0:0:0:1", "Localhost", " localhost "])
-def test_every_accepted_spelling_of_a_loopback_host_refuses_a_foreign_host(host_setting) -> None:
-    # The SDK turns on Host and Origin checks only for the exact strings
-    # 127.0.0.1, localhost and ::1, so another spelling used to serve unprotected.
+@pytest.mark.parametrize("host_setting", ["127.0.0.2", "127.42.0.9", "0:0:0:0:0:0:0:1", "Localhost", " localhost "])
+def test_every_accepted_loopback_host_refuses_a_foreign_host_and_origin(host_setting) -> None:
+    # The SDK turns on Host and Origin checks by itself only for the exact strings
+    # 127.0.0.1, localhost and ::1, so any other accepted host used to serve unprotected.
     assert _post(host_setting, {"host": "attacker.example"}) == 421
     assert _post(host_setting, {"host": "127.0.0.1:8000", "origin": "http://attacker.example"}) == 403
+    assert _post(host_setting, {"host": "127.0.0.1:8000", "origin": "null"}) == 403
 
 
-@pytest.mark.parametrize("host_setting", ["127.0.0.2", "127.42.0.9", "::ffff:127.0.0.1"])
-def test_other_loopback_addresses_are_refused_instead_of_served_unprotected(host_setting) -> None:
-    with pytest.raises(ValueError, match="::1 or localhost"):
-        require_loopback_host(host_setting)
+def test_a_server_bound_to_another_loopback_address_still_answers_its_own_clients() -> None:
+    assert _post("127.0.0.2", {"host": "127.0.0.2:8000"}) == 200
+    assert _post("127.0.0.2", {"host": "127.0.0.2:8000", "origin": "http://127.0.0.2:8000"}) == 200
+    assert _post("127.0.0.2", {"host": "127.0.0.1:8000", "origin": "http://localhost:3000"}) == 200
+
+
+def test_an_explicit_transport_security_setting_is_left_alone() -> None:
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    settings = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=["only.example:*"])
+    app = AppleMCPServer("test").streamable_http_app(host="127.0.0.1", json_response=True, transport_security=settings)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        response = client.post("/mcp", json=INITIALIZE, headers={"accept": "application/json, text/event-stream", "host": "127.0.0.1:8000"})
+    assert response.status_code == 421

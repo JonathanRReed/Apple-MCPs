@@ -443,6 +443,21 @@ def test_attachment_outside_the_allowed_folders_is_refused(attachment_folders, s
     assert str(root) in raised.value.suggestion and 'APPLE_MESSAGES_MCP_ALLOWED_ROOTS' in raised.value.suggestion
 
 
+def test_refusing_a_link_does_not_say_where_it_points(attachment_folders):
+    root, outside = attachment_folders
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        MessagesAutomationBridge((root,)).send_attachment('+61400000000', str(root / 'link.txt'))
+    assert str(root / 'link.txt') in raised.value.message
+    assert str(outside) not in raised.value.message
+
+
+def test_an_unusable_attachment_path_is_an_input_error(attachment_folders):
+    root, _ = attachment_folders
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        MessagesAutomationBridge((root,)).send_attachment('+61400000000', str(root / 'a\x00b'))
+    assert raised.value.error_code == 'INVALID_INPUT'
+
+
 def test_attachment_is_refused_when_no_folders_are_allowed(attachment_folders):
     _, outside = attachment_folders
     with pytest.raises(MessagesAutomationBridgeError) as raised:

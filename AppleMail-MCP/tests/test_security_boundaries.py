@@ -20,7 +20,7 @@ from mcp import Client
 from apple_mail_mcp import tools
 from apple_mail_mcp.config import Settings
 from apple_mail_mcp.models import MessageRecord, SafetyProfile
-from apple_mail_mcp.permissions import _ALLOWED_TOOLS, SAFETY_ENV_VAR
+from apple_mail_mcp.permissions import _ALLOWED_TOOLS, SAFETY_ENV_VAR, SafetyPolicyError
 
 # Bridge methods that only read. Everything else on the bridge changes Mail.
 READ_METHODS = {"list_mailboxes", "search_messages", "get_message"}
@@ -174,6 +174,44 @@ def test_safe_manage_sends_nothing() -> None:
     # reply, forward and reply-latest each reach Mail, and only as drafts.
     assert len(send_calls) == 3, send_calls
     assert all(kwargs["send"] is False for _, kwargs in send_calls), send_calls
+
+
+@pytest.mark.parametrize("profile", [SafetyProfile.SAFE_READONLY, SafetyProfile.SAFE_MANAGE])
+@pytest.mark.parametrize("mailbox", ["Outbox", "outbox", " OUTBOX "])
+def test_moving_a_message_into_outbox_is_refused_in_a_mode_that_sends_nothing(profile, mailbox) -> None:
+    # Outbox is where Mail holds mail waiting to go out. A draft moved there
+    # could leave, so compose-then-move must not get around the send block.
+    bridge = RecordingBridge()
+    settings = Settings(safety_profile=profile)
+
+    with pytest.raises(SafetyPolicyError) as blocked:
+        tools.mail_move_message_tool(bridge, settings, message_id="1", target_mailbox=mailbox)
+    assert "APPLE_MAIL_MCP_SAFETY_PROFILE" in blocked.value.message
+    with pytest.raises(SafetyPolicyError):
+        tools.mail_archive_thread_tool(bridge, settings, message_id="1", archive_mailbox=mailbox)
+
+    assert bridge.writes() == []
+
+
+def test_outbox_refusal_reaches_the_client_with_the_setting_to_change() -> None:
+    bridge = RecordingBridge()
+    server = tools.create_server(settings=Settings(safety_profile=SafetyProfile.SAFE_MANAGE), bridge=bridge)
+
+    async def run() -> str:
+        async with Client(server) as client:
+            return _text(await client.call_tool("mail_move_message", {"message_id": "1", "target_mailbox": "Outbox"}))
+
+    text = asyncio.run(run())
+    assert "Outbox" in text and "full_access" in text and "Mail safety mode" in text
+    assert bridge.writes() == []
+
+
+def test_other_mailboxes_and_full_access_still_move() -> None:
+    for profile, mailbox in ((SafetyProfile.SAFE_MANAGE, "Archive"), (SafetyProfile.SAFE_MANAGE, "Outbox Receipts"), (SafetyProfile.FULL_ACCESS, "Outbox")):
+        bridge = RecordingBridge()
+        with pytest.raises(BridgeReached):
+            tools.mail_move_message_tool(bridge, Settings(safety_profile=profile), message_id="1", target_mailbox=mailbox)
+        assert [name for name, _ in bridge.writes()] == ["move_message"]
 
 
 def test_full_access_control_reaches_every_write() -> None:

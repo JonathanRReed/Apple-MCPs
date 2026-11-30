@@ -47,12 +47,12 @@ def load_settings() -> Settings:
 
     return Settings(
         server_name="Apple Messages MCP",
-        version="1.1.7",
+        version="1.1.8",
         safety_mode=cast(SafetyMode, raw_safety_mode),
         db_path=Path(os.environ.get("APPLE_MESSAGES_MCP_DB_PATH", str(Path.home() / "Library" / "Messages" / "chat.db"))).expanduser(),
         log_level=os.environ.get("APPLE_MESSAGES_MCP_LOG_LEVEL", "INFO").strip().upper() or "INFO",
         transport=os.environ.get("APPLE_MESSAGES_MCP_TRANSPORT", "stdio").strip().lower() or "stdio",
         allowed_roots=_parse_roots(
-            os.environ.get("APPLE_MESSAGES_MCP_ALLOWED_ROOTS") or os.environ.get("APPLE_FILES_MCP_ALLOWED_ROOTS")
+            os.environ.get("APPLE_MESSAGES_MCP_ALLOWED_ROOTS", "").strip() or os.environ.get("APPLE_FILES_MCP_ALLOWED_ROOTS")
         ),
     )

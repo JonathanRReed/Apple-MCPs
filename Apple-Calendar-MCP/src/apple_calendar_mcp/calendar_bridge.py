@@ -473,6 +473,13 @@ class CalendarBridge:
         except CalendarBridgeError as exc:
             if not self._should_use_fallback(exc, event_id):
                 raise
+            if recurrence is not None:
+                # Automation can't write a recurrence rule. Falling back without
+                # it would report success for a change that was never made.
+                raise CalendarBridgeError(
+                    "UNSUPPORTED_OPERATION", "Automation cannot apply recurrence. Nothing was changed.",
+                    "Grant full Calendar access, list the events again, and retry with the returned native event_id.",
+                ) from exc
             payload = self._fallback_update_event(
                 event_id,
                 title=title,

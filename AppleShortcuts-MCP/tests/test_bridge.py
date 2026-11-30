@@ -141,6 +141,38 @@ def test_run_shortcut_refuses_input_outside_allowed_folders(monkeypatch, tmp_pat
     assert "APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS" in error.value.suggestion
     # The refusal names the path as given, not where a link points.
     assert path in error.value.message
+    if escape == "link":
+        assert str(private) not in error.value.message
+    assert captured == []
+
+
+def test_refused_output_link_does_not_say_where_it_points(monkeypatch, tmp_path) -> None:
+    root = tmp_path / "allowed"
+    private = tmp_path / "private"
+    root.mkdir()
+    private.mkdir()
+    (root / "link").symlink_to(private)
+    captured: list[list[str]] = []
+    bridge = _bridge_with_root(monkeypatch, root, captured)
+
+    with pytest.raises(ShortcutsBridgeError) as error:
+        bridge.run_shortcut("Open Trunk", output_path=str(root / "link" / "out.txt"))
+
+    assert error.value.error_code == "PATH_NOT_ALLOWED"
+    assert str(private) not in error.value.message
+    assert captured == []
+
+
+@pytest.mark.parametrize("argument", ["input_paths", "output_path"])
+def test_an_unusable_path_is_an_input_error_before_the_cli(monkeypatch, tmp_path, argument) -> None:
+    captured: list[list[str]] = []
+    bridge = _bridge_with_root(monkeypatch, tmp_path, captured)
+    bad = str(tmp_path / "a\x00b")
+
+    with pytest.raises(ShortcutsBridgeError) as error:
+        bridge.run_shortcut("Open Trunk", **{argument: [bad] if argument == "input_paths" else bad})
+
+    assert error.value.error_code == "INVALID_INPUT"
     assert captured == []
 
 

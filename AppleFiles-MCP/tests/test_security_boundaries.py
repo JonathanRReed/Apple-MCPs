@@ -305,3 +305,21 @@ def test_refusing_a_link_does_not_disclose_its_target(monkeypatch, layout) -> No
     result = tools.files_read_text_file(str(layout["root"] / "file-link.txt"))
     assert result.error.error_code == "PATH_NOT_ALLOWED"
     assert str(layout["private"]) not in result.error.message
+
+
+def test_listing_order_does_not_depend_on_where_a_link_points(tmp_path) -> None:
+    # A link to a folder outside the roots used to sort among the folders, so the
+    # order of a listing told a caller whether that outside path was a folder.
+    root = tmp_path / "root"
+    private = tmp_path / "private"
+    (root / "zeta").mkdir(parents=True)
+    private.mkdir()
+    (root / "notes.txt").write_text("x")
+    (root / "alpha-link").symlink_to(private)
+
+    bridge = FilesBridge((root,))
+    with_target = [entry.name for entry in bridge.list_directory(str(root))]
+    private.rmdir()
+    without_target = [entry.name for entry in bridge.list_directory(str(root))]
+
+    assert with_target == without_target == ["zeta", "alpha-link", "notes.txt"]

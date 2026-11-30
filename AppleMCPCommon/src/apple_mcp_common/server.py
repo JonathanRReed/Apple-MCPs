@@ -3,7 +3,11 @@ from __future__ import annotations
 from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, InputRequiredResult
+from starlette.applications import Starlette
+
+from apple_mcp_common.runtime import loopback_transport_security
 
 
 def flag_failed_tool_result(result: CallToolResult, *, wrapped: bool) -> CallToolResult:
@@ -27,7 +31,16 @@ def flag_failed_tool_result(result: CallToolResult, *, wrapped: bool) -> CallToo
 
 
 class AppleMCPServer(MCPServer[Any]):
-    """MCPServer whose ``ok: false`` tool results are reported with ``isError: true``."""
+    """MCPServer whose ``ok: false`` tool results are reported with ``isError: true``.
+
+    Its Streamable HTTP app also checks Host and Origin for every loopback host,
+    not only the three spellings the SDK protects by default.
+    """
+
+    def streamable_http_app(self, *, transport_security: TransportSecuritySettings | None = None, host: str = "127.0.0.1", **kwargs: Any) -> Starlette:
+        if transport_security is None:
+            transport_security = loopback_transport_security(host)
+        return super().streamable_http_app(transport_security=transport_security, host=host, **kwargs)
 
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None

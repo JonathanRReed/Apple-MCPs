@@ -292,14 +292,15 @@ class MessagesAutomationBridge:
         # `..` and symbolic links cannot leave them.
         try:
             resolved = Path(path).expanduser().resolve(strict=False)
-        except (OSError, RuntimeError) as exc:
-            raise MessagesAutomationBridgeError("INVALID_INPUT", f"Could not resolve the attachment path: {path}", "Provide an absolute path to a file.") from exc
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise MessagesAutomationBridgeError("INVALID_INPUT", f"Could not resolve the attachment path: {path!r}", "Provide an absolute path to a file.") from exc
         roots = tuple(root.resolve(strict=False) for root in self.allowed_roots)
         if not any(resolved != root and resolved.is_relative_to(root) for root in roots):
             folders = ", ".join(str(root) for root in roots)
             raise MessagesAutomationBridgeError(
                 "PATH_NOT_ALLOWED",
-                f"Attachment is outside the allowed folders: {resolved}",
+                # Named as given: the resolved path would show where a link inside a folder points.
+                f"Attachment is outside the allowed folders: {path}",
                 f"Send a file inside one of these folders: {folders}. Set APPLE_MESSAGES_MCP_ALLOWED_ROOTS (in Claude Desktop: \"Folders Messages may send files from\") to change them.",
             )
         try:

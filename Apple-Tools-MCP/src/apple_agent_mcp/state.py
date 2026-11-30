@@ -1,9 +1,23 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from apple_agent_mcp.models import AssistantActionRecord, AssistantPreferences
+
+
+def _write_private(path: Path, text: str, encoding: str = "utf-8") -> None:
+    """Write a state file that only its owner can read.
+
+    Preferences and the action history can hold recipients, titles and message
+    text, so they must not be readable by other accounts on the same Mac.
+    """
+    # Created private; chmod covers a file an earlier version left readable.
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding=encoding) as handle:
+        handle.write(text)
+    path.chmod(0o600)
 
 
 class StateStoreError(Exception):
@@ -50,10 +64,7 @@ def load_preferences(path: Path) -> AssistantPreferences:
 def save_preferences(path: Path, preferences: AssistantPreferences) -> AssistantPreferences:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(preferences.model_dump(), indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
+        _write_private(path, json.dumps(preferences.model_dump(), indent=2, sort_keys=True) + "\n")
     except OSError as exc:
         raise StateStoreError(
             "STATE_WRITE_FAILED",
@@ -106,10 +117,7 @@ def load_action_history(path: Path) -> list[AssistantActionRecord]:
 def save_action_history(path: Path, actions: list[AssistantActionRecord]) -> list[AssistantActionRecord]:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps([action.model_dump() for action in actions], indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
+        _write_private(path, json.dumps([action.model_dump() for action in actions], indent=2, sort_keys=True) + "\n")
     except (OSError, TypeError, ValueError, RecursionError) as exc:
         raise StateStoreError(
             "STATE_WRITE_FAILED",

@@ -69,7 +69,7 @@ def test_safety_block_explains_an_invalid_value(monkeypatch):
 
 @pytest.mark.parametrize(
     ("messages_roots", "files_roots", "expected"),
-    (("/m/one, /m/two", "/f", ("/m/one", "/m/two")), ("", "/f", ("/f",)), (None, "/f", ("/f",))),
+    (("/m/one, /m/two", "/f", ("/m/one", "/m/two")), ("", "/f", ("/f",)), ("  ", "/f", ("/f",)), (None, "/f", ("/f",))),
 )
 def test_allowed_roots_prefer_messages_then_files(monkeypatch, messages_roots, files_roots, expected):
     monkeypatch.delenv("APPLE_MESSAGES_MCP_ALLOWED_ROOTS", raising=False)

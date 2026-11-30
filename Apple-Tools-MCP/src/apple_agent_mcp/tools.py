@@ -697,18 +697,15 @@ def _all_notes_folders() -> list[Any]:
 def _pick_digest_folder(folder_name: str | None = None, account_name: str | None = None) -> tuple[str | None, str | None, str | None]:
     """Find the digest folder: the one asked for by name, else one named Digests or Digest.
 
-    A requested name is matched only inside ``account_name`` when one is given,
-    so a folder with the same name in another account is not adopted.
+    With ``account_name`` only that account's folders are considered, so a
+    folder in another account is never adopted for it.
     """
-    folders = _all_notes_folders()
+    folders = [folder for folder in _all_notes_folders() if account_name in (None, folder.account_name)]
     requested = (folder_name or "").strip().lower()
-    if requested:
+    for names in ((requested,) if requested else (), ("digests", "digest")):
         for folder in folders:
-            if folder.name.strip().lower() == requested and account_name in (None, folder.account_name):
+            if folder.name.strip().lower() in names:
                 return folder.folder_id, folder.name, folder.account_name
-    for folder in folders:
-        if folder.name.strip().lower() in ("digests", "digest"):
-            return folder.folder_id, folder.name, folder.account_name
     return None, None, None
 
 

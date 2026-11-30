@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import sysconfig
@@ -798,6 +799,30 @@ def test_ensure_digest_folder_does_not_adopt_a_same_named_folder_in_another_acco
     assert result.preferences.default_digest_account_name == "On My Mac"
 
 
+@pytest.mark.parametrize("folder_name", ["Digests", "Reports"])
+def test_ensure_digest_folder_does_not_fall_back_to_a_digests_folder_in_another_account(monkeypatch, tmp_path, folder_name) -> None:
+    # Notes meant for one account must not be routed into another account's folder.
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: SimpleNamespace(
+        ok=True, folders=[SimpleNamespace(folder_id="icloud-digests", name="Digests", account_name="iCloud")]))
+
+    result = tools.apple_ensure_digest_folder(folder_name=folder_name, account_name="On My Mac")
+
+    assert created == [folder_name]
+    assert (result.created, result.account_name) == (True, "On My Mac")
+
+
+def test_ensure_digest_folder_still_adopts_an_existing_digests_folder_when_no_account_is_named(monkeypatch, tmp_path) -> None:
+    created = _stub_notes_folders(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: SimpleNamespace(
+        ok=True, folders=[SimpleNamespace(folder_id="icloud-digests", name="Digests", account_name="iCloud")]))
+
+    result = tools.apple_ensure_digest_folder(folder_name="Reports")
+
+    assert created == []
+    assert (result.created, result.folder_id) == (False, "icloud-digests")
+
+
 def test_ensure_digest_folder_finds_a_folder_past_the_first_page(monkeypatch, tmp_path) -> None:
     created = _stub_notes_folders(monkeypatch, tmp_path)
     library = [SimpleNamespace(folder_id=f"f-{index}", name=f"Folder {index}", account_name="iCloud") for index in range(150)]
@@ -816,6 +841,15 @@ def test_state_files_are_readable_only_by_their_owner(monkeypatch, tmp_path) -> 
     history = tmp_path / "actions.json"
     history.write_text("[]", encoding="utf-8")
     history.chmod(0o644)  # a file left by an earlier version
+    modes_at_write: list[int] = []
+    real_open = os.open
+
+    def recording_open(path, flags, mode=0o777, **kwargs):
+        if str(path) == str(history):
+            modes_at_write.append(history.stat().st_mode & 0o777)
+        return real_open(path, flags, mode, **kwargs)
+
+    monkeypatch.setattr(os, "open", recording_open)
     monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(prefs))
     load_settings.cache_clear()
 
@@ -824,6 +858,8 @@ def test_state_files_are_readable_only_by_their_owner(monkeypatch, tmp_path) -> 
 
     assert prefs.stat().st_mode & 0o777 == 0o600
     assert history.stat().st_mode & 0o777 == 0o600
+    # The old file was closed to others before the new content went into it.
+    assert modes_at_write == [0o600]
     assert tools.apple_list_recent_actions().count == 1
 
 

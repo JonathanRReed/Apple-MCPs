@@ -63,6 +63,10 @@ def test_a_server_bound_to_another_loopback_address_still_answers_its_own_client
     assert _post("127.0.0.2", {"host": "127.0.0.2:8000"}) == 200
     assert _post("127.0.0.2", {"host": "127.0.0.2:8000", "origin": "http://127.0.0.2:8000"}) == 200
     assert _post("127.0.0.2", {"host": "127.0.0.1:8000", "origin": "http://localhost:3000"}) == 200
+    # On port 80 a client sends the host with no port.
+    assert _post("127.0.0.2", {"host": "127.0.0.2", "origin": "http://127.0.0.2"}) == 200
+    assert _post("127.0.0.2", {"host": "127.0.0.20"}) == 421
+    assert _post("127.0.0.1", {"host": "127.0.0.1.attacker.example"}) == 421
 
 
 def test_an_explicit_transport_security_setting_is_left_alone() -> None:

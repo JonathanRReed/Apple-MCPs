@@ -18,7 +18,7 @@ Every server exposes diagnostic tools; call them before anything else:
 The `version` in the health output is the version actually running. After an
 upgrade, restart the client and check it: `uvx` can keep serving a cached older
 version until then. To fetch one version, add it to the command, as in
-`uvx apple-tools-mcp@1.1.7`.
+`uvx apple-tools-mcp@1.1.8`.
 
 `apple_overview` and `apple_detect_defaults` don't open apps or ask for
 permissions, so they report `not_probed` for app data they haven't read. That
@@ -87,6 +87,8 @@ transparently falls back to AppleScript:
   the whole series and can't pick occurrences, so the write returns
   `UNSUPPORTED_OPERATION` and changes nothing.
 - Replacing or clearing an event's alerts returns `ALARM_EDIT_REQUIRES_NATIVE`.
+- A `recurrence` passed to `calendar_create_event` is not applied. The event
+  is created once, and the result shows `recurring: false`.
 - To lift both limits, grant Full Access, restart the client, and list
   calendars and events again. Ids from before the change still go through
   AppleScript, so use the newly listed ones.

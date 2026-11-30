@@ -2379,7 +2379,7 @@ def test_recurrence_change_is_not_dropped_when_the_native_helper_falls_back(monk
         bridge.update_event("event-1", title="Sync", recurrence={"frequency": "weekly", "interval": 1})
 
     assert error.value.error_code == "UNSUPPORTED_OPERATION"
-    assert "Nothing was changed" in error.value.message
+    assert "automation cannot apply recurrence" in error.value.message
     assert mutations == []
 
 

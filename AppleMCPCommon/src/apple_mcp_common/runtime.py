@@ -55,8 +55,9 @@ def loopback_transport_security(host: str) -> TransportSecuritySettings:
         names.append(own)
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
-        allowed_hosts=[f"{name}:*" for name in names],
-        allowed_origins=[f"http://{name}:*" for name in names],
+        # With and without a port: a client on port 80 sends the bare name.
+        allowed_hosts=[entry for name in names for entry in (name, f"{name}:*")],
+        allowed_origins=[entry for name in names for entry in (f"http://{name}", f"http://{name}:*")],
     )
 
 

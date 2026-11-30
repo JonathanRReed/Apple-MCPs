@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -13,11 +14,14 @@ def _write_private(path: Path, text: str, encoding: str = "utf-8") -> None:
     Preferences and the action history can hold recipients, titles and message
     text, so they must not be readable by other accounts on the same Mac.
     """
-    # Created private; chmod covers a file an earlier version left readable.
+    # A new file is created private. A file an earlier version left readable is
+    # closed first, so the new content is never written while others can read it.
+    # A file this account doesn't own can't be changed; it is still written.
+    with contextlib.suppress(OSError):
+        path.chmod(0o600)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w", encoding=encoding) as handle:
         handle.write(text)
-    path.chmod(0o600)
 
 
 class StateStoreError(Exception):

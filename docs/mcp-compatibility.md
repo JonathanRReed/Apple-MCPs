@@ -1,13 +1,15 @@
-# MCP compatibility for 1.1.7
+# MCP compatibility for 1.1.8
 
-Reviewed November 14, 2026 against the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28), still the latest stable revision, and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0), still the latest SDK release.
+Reviewed November 30, 2026 against the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28), still the latest stable revision, and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0), still the latest SDK release.
 
 The suite uses the official Python SDK and requires `mcp>=2.3.0,<3`.
 Resource notifications use the SDK's subscription methods for modern protocols and its session notification methods for legacy protocols. A wire test verifies both legacy resource-update and list-change messages. All servers
-report version 1.1.7 and expose JSON Schema inputs and structured outputs.
+report version 1.1.8 and expose JSON Schema inputs and structured outputs.
 Streamable HTTP preserves sessions for legacy clients so their GET notification
 streams remain available. MCP 2026-07-28 requests still use the SDK's
-self-contained stateless request path. HTTP remains restricted to loopback addresses.
+self-contained stateless request path. HTTP remains restricted to loopback addresses,
+and from 1.1.8 the `Host` and `Origin` checks are on for every loopback host, not only
+the three spellings the SDK protects by default.
 Remote access would require a separate authentication and deployment design.
 
 Calendar asks the user which occurrences of a repeating event to change through
@@ -37,8 +39,7 @@ current and legacy modes. It validates tool discovery, input/output schemas,
 structured results, missing-tool errors, and reported versions. The same checks
 run against unpacked bundles through each manifest's launch command with
 `python scripts/bundle_smoke.py` after building the bundles. All 22 runs of each
-passed for 1.1.7, which changes two bundle setting descriptions and no bundle setting. For 1.1.7, the unified server's `start.sh` was started with no `uv` on the PATH, from
-a clean venv, and answered `initialize` and `tools/list` with 184 tools. The other servers' `start.sh` scripts were checked this way for 1.1.6 and not again.
+passed for 1.1.8, which renames one bundle setting title ("Folders Shortcuts may use"), changes its description, and changes no bundle setting or default. The `start.sh` check with no `uv` on the PATH was run for 1.1.7 (unified server) and 1.1.6 (the others) and not repeated; 1.1.8 does not change the start scripts.
 
 CI runs current and legacy conformance separately, plus protocol and Inspector
 checks. MCPB packaging uses `@anthropic-ai/mcpb@2.1.2` and Inspector uses
@@ -50,17 +51,21 @@ records validate with `mcp-publisher` 1.8.9.
 
 ## Security review
 
-Checked on November 14, 2026 for 1.1.7:
+Checked on November 30, 2026 for 1.1.8:
 
 - All 38 third-party Python packages in the lockfile, including development
-  tools, and the Inspector, MCPB and conformance tools were looked up by exact
-  version in the OSV database. None has a known vulnerability.
+  tools, were looked up by exact version in the OSV database. None has a known
+  vulnerability. The Inspector, MCPB and conformance tools were last looked up
+  for 1.1.7 and their versions have not changed.
 - Every published advisory for the Python SDK is fixed in 2.2.0 or earlier,
   below the `mcp>=2.3.0` floor all packages require.
-- The Mail server was started on Streamable HTTP and probed with curl. It
+- For 1.1.7 the Mail server was started on Streamable HTTP and probed with curl. It
   listened on `127.0.0.1` only, answered a request with a foreign `Host` header
   with 421 and one with a foreign or `null` `Origin` with 403, accepted
-  `localhost` and `127.0.0.1` origins, and refused a 6 MB body with 413. The SDK closes idle sessions after
+  `localhost` and `127.0.0.1` origins, and refused a 6 MB body with 413. For 1.1.8
+  the `Host` and `Origin` responses are checked by tests that build the same app
+  in process, for `127.0.0.1`, `localhost`, `::1`, `127.0.0.2`, `127.42.0.9` and
+  other spellings of them; the curl probe was not repeated. The SDK closes idle sessions after
   30 minutes. HTTP has no authentication, so other programs and user accounts on
   the same Mac can call it; `stdio` is the default.
 - Both GitHub workflows pass `zizmor` 1.32.0 with no findings at low severity
@@ -72,7 +77,21 @@ these servers. The next specification release is planned for March 30, 2027.
 
 ## Upgrade check
 
-1.1.7 changes how Mail saves and hides drafts. The 12 published 1.1.6 packages
+1.1.8 narrows several tool calls and changes no default. The 12 published 1.1.7
+packages were installed from PyPI into a clean virtual environment, then
+upgraded in place to the 1.1.8 wheels. Across all 11 servers (369 tools), tools,
+input and output schemas, annotations, prompts and resources were compared over
+stdio in both protocol modes. The only differences were the reported version;
+the `input_paths` description on `shortcuts_run_shortcut` and
+`apple_route_or_run_shortcut`; and an optional `warnings` output field on
+`apple_ensure_digest_folder`, `apple_set_digest_folder` and
+`apple_detect_digest_folder`. No tool, parameter or output field was removed,
+renamed or retyped, and no server's `instructions` changed. Imported from the
+installed 1.1.8 wheels with the app bridges unreachable, `run_shortcut` returned
+`PATH_NOT_ALLOWED` for an input file outside the allowed folders, a Mail move to
+Outbox in `safe_manage` was refused, and a non-loopback HTTP host was refused.
+
+For 1.1.7, which changed how Mail saves and hides drafts, the 12 published 1.1.6 packages
 were installed from PyPI into a clean virtual environment, then upgraded in
 place to the 1.1.7 wheels. Across all 11 servers (369 tools), tools, input and
 output schemas, annotations, prompts, resources and instructions were compared
@@ -117,6 +136,14 @@ was removed, renamed or retyped.
 
 ## Client and native-app checks
 
+Nothing was run against the real apps for 1.1.8. Its changes are refusals and
+state handling that happen before an app is reached, and each is covered by a
+test with the app bridge replaced. The Calendar automation guard was run as the
+real generated script under Node against a stand-in for Calendar, which shows
+the script stops before writing but not what Calendar itself reports for a
+repeating event. Two things stay untested against live apps: whether Mail sends
+a message moved into Outbox, and the Mail hang in issue #110.
+
 For 1.1.7, only Mail changed among the native-app integrations. On macOS 27.2
 with Mail 16, in `safe_manage`, `mail_compose_draft` (with and without
 `from_account`), `mail_reply_message` and `mail_forward_message` were run
@@ -145,7 +172,7 @@ and any attachment, and nothing reached Sent or the Outbox. In `full_access`, a
 reply and a forward with a `body` were sent between two test accounts and
 arrived with their text, the original and the attachment.
 
-The other checks were run for 1.1.4 and not repeated for 1.1.5, 1.1.6 or 1.1.7. On macOS 27, dedicated test data exercised Notes folder and note operations,
+The other checks were run for 1.1.4 and not repeated for 1.1.5, 1.1.6, 1.1.7 or 1.1.8. On macOS 27, dedicated test data exercised Notes folder and note operations,
 Reminders list and reminder operations, and Calendar event creation, reads,
 updates and deletion. All test records and containers were removed and the
 removal was verified. Repeating Calendar events were exercised in a throwaway
@@ -165,8 +192,8 @@ Mail attachments require `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT`. Paths must
 resolve to regular files inside that directory; traversal, escaping symlinks,
 and attachment transport separators are rejected. See the Mail README for setup.
 
-Every domain package requires `apple-mcp-common>=1.1.7,<2`. The unified package
-also requires each domain package at `>=1.1.7,<2`, so an upgrade brings in the
+Every domain package requires `apple-mcp-common>=1.1.8,<2`. The unified package
+also requires each domain package at `>=1.1.8,<2`, so an upgrade brings in the
 fixes together. Publishing checks validate these floors, all version fields, and
 the complete distribution and bundle set. Release metadata records the exact
 bundle hashes uploaded to GitHub.
@@ -174,4 +201,4 @@ bundle hashes uploaded to GitHub.
 The native Calendar and Reminders helpers are rebuilt when their source changes,
 and macOS ties a helper's privacy grant to that build. Where the helper itself
 holds Calendar or Reminders access, macOS asks once more after an upgrade that
-changes the helper, as 1.1.4 did. 1.1.5, 1.1.6 and 1.1.7 do not change the helpers.
+changes the helper, as 1.1.4 did. 1.1.5, 1.1.6, 1.1.7 and 1.1.8 do not change the helpers.

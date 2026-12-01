@@ -93,6 +93,50 @@ def test_native_resolver_rejects_missing_and_ambiguous_targets(compiled_script, 
     assert error in result.stderr
 
 
+def test_read_settles_a_duplicate_mailbox_name_by_message_id_but_mutations_do_not():
+    """An account can hold two mailboxes with one name (a nested second INBOX).
+
+    Reading resolves it through the unique message id; move and delete keep refusing.
+    """
+    def code_of(name):
+        return "\n".join(line.split("--", 1)[0] for line in (SCRIPTS / name).read_text().splitlines())
+
+    read = code_of("get_message.applescript")
+    assert "my mailboxHoldingMessage((get every mailbox of sourceAccount whose name is mailboxName), numericMessageId)" in read
+    assert "(get every message of candidateMailbox whose id is numericMessageId)" in read
+    for name in ("delete_message.applescript", "move_message.applescript"):
+        mutation = code_of(name)
+        assert "mailboxHoldingMessage" not in mutation
+        assert '"MAILBOX_NOT_FOUND", "MAILBOX_AMBIGUOUS")' in mutation
+
+
+@pytest.fixture(scope="module")
+def compiled_get_message(tmp_path_factory):
+    if sys.platform != "darwin":
+        pytest.skip("AppleScript compilation and execution require macOS")
+    destination = tmp_path_factory.mktemp("mail-read-script") / "get_message.scpt"
+    # Compile only. Do not execute the script's run handler or access user mail.
+    result = subprocess.run(
+        ["osacompile", "-o", str(destination), str(SCRIPTS / "get_message.applescript")],
+        capture_output=True, text=True, timeout=45, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return destination
+
+
+def test_read_resolver_returns_the_only_mailbox_without_asking_mail(compiled_get_message):
+    # One match returns before the handler talks to Mail, so this stays a pure check.
+    result = run_pure_handler(compiled_get_message, 'return subjectScript\'s mailboxHoldingMessage({"Only"}, 42)')
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "Only"
+
+
+def test_read_resolver_reports_a_missing_mailbox(compiled_get_message):
+    result = run_pure_handler(compiled_get_message, "return subjectScript's mailboxHoldingMessage({}, 42)")
+    assert result.returncode != 0
+    assert "MAILBOX_NOT_FOUND" in result.stderr
+
+
 def test_native_message_id_is_parsed_without_rounding(compiled_script):
     result = run_pure_handler(compiled_script, "return subjectScript's parseMessageID(item 2 of argv)", "12345")
     assert result.returncode == 0, result.stderr

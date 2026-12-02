@@ -72,6 +72,46 @@ on requireSingleMatch(matchedItems, missingCode, ambiguousCode)
     return contents of item 1 of matchedItems
 end requireSingleMatch
 
+-- One account can hold several mailboxes with the same name, for example a second
+-- "INBOX" nested under an imported folder set. For a read that is no reason to
+-- refuse: Mail's numeric message id is unique across the whole store, so the one
+-- mailbox that holds this id is the mailbox that was meant, not a guess. Mutations
+-- (move, delete) keep refusing an ambiguous name.
+on mailboxHoldingMessage(matchedMailboxes, numericMessageId)
+    if (count of matchedMailboxes) is 0 then error "MAILBOX_NOT_FOUND"
+    if (count of matchedMailboxes) is 1 then return contents of item 1 of matchedMailboxes
+    set holders to {}
+    set failureMessage to missing value
+    set failureNumber to 0
+    repeat with candidateIndex from 1 to (count of matchedMailboxes)
+        set candidateMailbox to contents of item candidateIndex of matchedMailboxes
+        try
+            if my mailboxHoldsMessage(candidateMailbox, numericMessageId) then
+                set end of holders to candidateMailbox
+            end if
+        on error errorMessage number errorNumber
+            -- A mailbox Mail could not answer for is not proof the message is
+            -- missing. Keep the error and report it if no mailbox holds the id.
+            if errorNumber is not in {-1728, -1719} then
+                set failureMessage to errorMessage
+                set failureNumber to errorNumber
+            end if
+        end try
+    end repeat
+    if (count of holders) is 1 then return item 1 of holders
+    if (count of holders) is not 0 then error "MAILBOX_AMBIGUOUS"
+    if failureMessage is not missing value then error failureMessage number failureNumber
+    error "MESSAGE_NOT_FOUND"
+end mailboxHoldingMessage
+
+-- The resolver's only question to Mail, in its own handler so the tests can
+-- answer it without Mail.
+on mailboxHoldsMessage(candidateMailbox, numericMessageId)
+    tell application "Mail"
+        return (count of (get every message of candidateMailbox whose id is numericMessageId)) > 0
+    end tell
+end mailboxHoldsMessage
+
 on run argv
     set accountName to item 1 of argv
     set mailboxName to item 2 of argv
@@ -84,9 +124,10 @@ on run argv
 
     tell application "Mail"
         -- Resolve concrete Mail objects instead of retaining repeat-loop item
-        -- references (issue #23). Refuse duplicate names rather than guessing.
+        -- references (issue #23). Refuse a duplicate account name rather than guessing;
+        -- a duplicate mailbox name is settled by the message id (mailboxHoldingMessage).
         set sourceAccount to my requireSingleMatch((get every account whose name is accountName), "ACCOUNT_NOT_FOUND", "ACCOUNT_AMBIGUOUS")
-        set sourceMailbox to my requireSingleMatch((get every mailbox of sourceAccount whose name is mailboxName), "MAILBOX_NOT_FOUND", "MAILBOX_AMBIGUOUS")
+        set sourceMailbox to my mailboxHoldingMessage((get every mailbox of sourceAccount whose name is mailboxName), numericMessageId)
 
         -- Use the ID from search, scoped to its original account and mailbox.
         -- Mail's "message id" is a separate property; use a numeric-id filter.

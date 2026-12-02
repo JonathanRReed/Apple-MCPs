@@ -144,6 +144,14 @@ def resolve_among_duplicates(compiled_get_message, mailboxes, answer):
     `mailboxHoldsMessage` is the resolver's only call into Mail. The child script
     replaces it, so nothing here launches or reads Mail.
     """
+    # Stop before running anything if the stub would not cover every path to
+    # Mail: the handler it replaces must exist under this name, and the resolver
+    # must not talk to Mail on its own.
+    source = (SCRIPTS / "get_message.applescript").read_text()
+    resolver = source[source.index("on mailboxHoldingMessage("):source.index("end mailboxHoldingMessage")]
+    assert "on mailboxHoldsMessage(candidateMailbox, numericMessageId)" in source
+    assert "my mailboxHoldsMessage(candidateMailbox, numericMessageId)" in resolver
+    assert "application" not in resolver
     return run_pure_handler(compiled_get_message, f'''script stubbedMail
         property parent : subjectScript
         on mailboxHoldsMessage(candidateMailbox, numericMessageId)

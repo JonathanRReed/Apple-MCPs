@@ -7,7 +7,7 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 ## [Unreleased]
 
 ### Fixed
-- Mail: `mail_get_message` no longer fails with `MAILBOX_AMBIGUOUS` when the message's account has two mailboxes with the same name, such as a second `INBOX` under an imported folder set. Search listed such a message but it could not be opened. The read now uses the mailbox that holds the message's ID. Moving and deleting are unchanged and still refuse an ambiguous mailbox name.
+- Mail: `mail_get_message` no longer fails with `MAILBOX_AMBIGUOUS` when the message's account has two mailboxes with the same name, such as a second `INBOX` under an imported folder set. Search listed such a message but it could not be opened. The read now uses the one mailbox of that name that holds the message's ID, and `mail_get_thread` opens its anchor message the same way. If Mail can't answer for one of those mailboxes and none of the others holds the message, the read returns Mail's error instead of `MESSAGE_NOT_FOUND`. Marking, moving, deleting, replying and forwarding are unchanged and still refuse an ambiguous mailbox name. This also applies to the same tools in Apple-Tools-MCP. (#113, thanks @jakevis)
 
 ## [1.1.8] - 2026-11-30
 

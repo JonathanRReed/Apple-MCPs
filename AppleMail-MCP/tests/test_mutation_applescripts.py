@@ -96,7 +96,8 @@ def test_native_resolver_rejects_missing_and_ambiguous_targets(compiled_script, 
 def test_read_settles_a_duplicate_mailbox_name_by_message_id_but_mutations_do_not():
     """An account can hold two mailboxes with one name (a nested second INBOX).
 
-    Reading resolves it through the unique message id; move and delete keep refusing.
+    Reading resolves it through the unique message id; every script that changes
+    mail or opens a reply or forward keeps refusing.
     """
     def code_of(name):
         return "\n".join(line.split("--", 1)[0] for line in (SCRIPTS / name).read_text().splitlines())
@@ -104,7 +105,7 @@ def test_read_settles_a_duplicate_mailbox_name_by_message_id_but_mutations_do_no
     read = code_of("get_message.applescript")
     assert "my mailboxHoldingMessage((get every mailbox of sourceAccount whose name is mailboxName), numericMessageId)" in read
     assert "(get every message of candidateMailbox whose id is numericMessageId)" in read
-    for name in ("delete_message.applescript", "move_message.applescript"):
+    for name in (set(LOOKUP_SCRIPTS) - {"get_message.applescript"}):
         mutation = code_of(name)
         assert "mailboxHoldingMessage" not in mutation
         assert '"MAILBOX_NOT_FOUND", "MAILBOX_AMBIGUOUS")' in mutation
@@ -135,6 +136,79 @@ def test_read_resolver_reports_a_missing_mailbox(compiled_get_message):
     result = run_pure_handler(compiled_get_message, "return subjectScript's mailboxHoldingMessage({}, 42)")
     assert result.returncode != 0
     assert "MAILBOX_NOT_FOUND" in result.stderr
+
+
+def resolve_among_duplicates(compiled_get_message, mailboxes, answer):
+    """Run the real resolver over same-named mailboxes with Mail's answer stubbed.
+
+    `mailboxHoldsMessage` is the resolver's only call into Mail. The child script
+    replaces it, so nothing here launches or reads Mail.
+    """
+    return run_pure_handler(compiled_get_message, f'''script stubbedMail
+        property parent : subjectScript
+        on mailboxHoldsMessage(candidateMailbox, numericMessageId)
+            if numericMessageId is not 42 then error "the resolver passed the wrong id"
+            {answer}
+        end mailboxHoldsMessage
+    end script
+    return stubbedMail's mailboxHoldingMessage({mailboxes}, 42)''')
+
+
+TWO_INBOXES = '{"INBOX (real)", "INBOX (imported)"}'
+
+
+def test_read_resolver_picks_the_one_duplicate_mailbox_that_holds_the_id(compiled_get_message):
+    result = resolve_among_duplicates(compiled_get_message, TWO_INBOXES, 'return candidateMailbox is "INBOX (imported)"')
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "INBOX (imported)"
+
+
+def test_read_resolver_reports_message_not_found_when_no_duplicate_holds_the_id(compiled_get_message):
+    result = resolve_among_duplicates(compiled_get_message, TWO_INBOXES, "return false")
+    assert result.returncode != 0
+    assert "MESSAGE_NOT_FOUND" in result.stderr
+
+
+def test_read_resolver_still_refuses_when_two_duplicates_hold_the_id(compiled_get_message):
+    result = resolve_among_duplicates(compiled_get_message, TWO_INBOXES, "return true")
+    assert result.returncode != 0
+    assert "MAILBOX_AMBIGUOUS" in result.stderr
+
+
+def test_read_resolver_does_not_call_a_mail_failure_message_not_found(compiled_get_message):
+    # A timeout on one mailbox says nothing about where the message is.
+    result = resolve_among_duplicates(
+        compiled_get_message,
+        TWO_INBOXES,
+        'if candidateMailbox is "INBOX (real)" then error "Mail got an error: AppleEvent timed out." number -1712\n'
+        "            return false",
+    )
+    assert result.returncode != 0
+    assert "(-1712)" in result.stderr
+    assert "MESSAGE_NOT_FOUND" not in result.stderr
+
+
+def test_read_resolver_uses_the_holder_even_if_another_duplicate_failed(compiled_get_message):
+    result = resolve_among_duplicates(
+        compiled_get_message,
+        TWO_INBOXES,
+        'if candidateMailbox is "INBOX (real)" then error "Mail got an error: AppleEvent timed out." number -1712\n'
+        "            return true",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "INBOX (imported)"
+
+
+def test_read_resolver_treats_a_mailbox_without_the_message_as_not_holding_it(compiled_get_message):
+    # -1728 is Mail's "can't get that object": this mailbox has no such message.
+    result = resolve_among_duplicates(
+        compiled_get_message,
+        TWO_INBOXES,
+        'if candidateMailbox is "INBOX (real)" then error "Mail got an error: no such message." number -1728\n'
+        "            return true",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "INBOX (imported)"
 
 
 def test_native_message_id_is_parsed_without_rounding(compiled_script):

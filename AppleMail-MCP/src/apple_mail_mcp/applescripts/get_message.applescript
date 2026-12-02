@@ -81,20 +81,36 @@ on mailboxHoldingMessage(matchedMailboxes, numericMessageId)
     if (count of matchedMailboxes) is 0 then error "MAILBOX_NOT_FOUND"
     if (count of matchedMailboxes) is 1 then return contents of item 1 of matchedMailboxes
     set holders to {}
-    tell application "Mail"
-        repeat with candidateIndex from 1 to (count of matchedMailboxes)
-            set candidateMailbox to contents of item candidateIndex of matchedMailboxes
-            try
-                if (count of (get every message of candidateMailbox whose id is numericMessageId)) > 0 then
-                    set end of holders to candidateMailbox
-                end if
-            end try
-        end repeat
-    end tell
-    if (count of holders) is 0 then error "MESSAGE_NOT_FOUND"
-    if (count of holders) is not 1 then error "MAILBOX_AMBIGUOUS"
-    return item 1 of holders
+    set failureMessage to missing value
+    set failureNumber to 0
+    repeat with candidateIndex from 1 to (count of matchedMailboxes)
+        set candidateMailbox to contents of item candidateIndex of matchedMailboxes
+        try
+            if my mailboxHoldsMessage(candidateMailbox, numericMessageId) then
+                set end of holders to candidateMailbox
+            end if
+        on error errorMessage number errorNumber
+            -- A mailbox Mail could not answer for is not proof the message is
+            -- missing. Keep the error and report it if no mailbox holds the id.
+            if errorNumber is not in {-1728, -1719} then
+                set failureMessage to errorMessage
+                set failureNumber to errorNumber
+            end if
+        end try
+    end repeat
+    if (count of holders) is 1 then return item 1 of holders
+    if (count of holders) is not 0 then error "MAILBOX_AMBIGUOUS"
+    if failureMessage is not missing value then error failureMessage number failureNumber
+    error "MESSAGE_NOT_FOUND"
 end mailboxHoldingMessage
+
+-- The resolver's only question to Mail, in its own handler so the tests can
+-- answer it without Mail.
+on mailboxHoldsMessage(candidateMailbox, numericMessageId)
+    tell application "Mail"
+        return (count of (get every message of candidateMailbox whose id is numericMessageId)) > 0
+    end tell
+end mailboxHoldsMessage
 
 on run argv
     set accountName to item 1 of argv

@@ -27,8 +27,8 @@ class MailScriptTimeoutError(MailBridgeError):
 class MailDraftsSourceError(MailBridgeError):
     """A hidden reply or forward draft was asked for on a message that is itself in Drafts.
 
-    That combination has hung Mail (issue #110), and which Mail call blocks is
-    not known. So it is refused here, before any script runs.
+    The reply has hung Mail (issue #110), and which Mail call blocks is not
+    known. So both are refused here, before any script runs.
     """
 
     def __init__(self, message: str, suggestion: str) -> None:

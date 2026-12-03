@@ -31,8 +31,8 @@ def _mailboxes(*names: str) -> str:
     return "".join(f"Personal\x1f{name}\x1e" for name in names)
 
 
-def _found(mailbox: str, subject: str = SUBJECT, apple_id: str = "7") -> str:
-    return "\x1f".join(["Personal", mailbox, apple_id, subject, "me@example.com", "date", "true", ""]) + "\x1e"
+def _found(mailbox: str, subject: str = SUBJECT, apple_id: str = "7", account: str = "Personal") -> str:
+    return "\x1f".join([account, mailbox, apple_id, subject, "me@example.com", "date", "true", ""]) + "\x1e"
 
 
 def _run(monkeypatch, stdout_for, wait_seconds: float = 30.0) -> tuple[int, list[str], list[str]]:
@@ -82,7 +82,7 @@ def test_a_pass_prints_exactly_the_documented_lines(monkeypatch) -> None:
         "4. Hidden reply to that draft: refused with DRAFT_SOURCE_UNSUPPORTED in 0.0s",
         "5. Hidden forward to that draft: refused with DRAFT_SOURCE_UNSUPPORTED in 0.0s",
         "6. Mail still answers: 3 mailboxes in 0.0s",
-        "7. Drafts holds the test draft and no reply or forward to it",
+        "7. That mailbox still holds the test draft and no reply or forward to it",
         "PASS",
         f"Delete the draft '{SUBJECT}' from Drafts by hand. Mail keeps it loaded until Mail next quits.",
     ]
@@ -190,7 +190,7 @@ def test_a_final_search_that_fails_is_never_a_pass(monkeypatch) -> None:
 
     assert code == INCONCLUSIVE
     assert lines[4] == "4. Hidden reply to that draft: refused with DRAFT_SOURCE_UNSUPPORTED in 0.0s"
-    assert lines[7].startswith("7. INCONCLUSIVE: could not confirm that Drafts holds no reply or forward, because the search failed (")
+    assert lines[7].startswith("7. INCONCLUSIVE: could not confirm that there is no reply or forward, because the search failed (")
     assert "PASS" not in lines
     assert "private.example" not in " ".join(lines)
     assert lines[-1].startswith(f"Delete the draft '{SUBJECT}'")
@@ -207,8 +207,45 @@ def test_a_final_search_that_no_longer_finds_the_test_draft_is_never_a_pass(monk
     code, lines, _scripts = _run(monkeypatch, stdout_for)
 
     assert code == INCONCLUSIVE
-    assert lines[7] == "7. INCONCLUSIVE: could not confirm that Drafts holds no reply or forward, because the search no longer finds the test draft"
+    assert lines[7] == "7. INCONCLUSIVE: could not confirm that there is no reply or forward, because the search no longer finds the test draft in that mailbox"
     assert "PASS" not in lines
+
+
+def test_a_final_search_that_skipped_the_test_drafts_mailbox_is_never_a_pass(monkeypatch) -> None:
+    # Two accounts have a Drafts mailbox. The search script skips a mailbox
+    # Mail cannot read without reporting it, so the last search can come back
+    # with rows from the other account only. That is not "none found".
+    def stdout_for(script, args, scripts):
+        if script == "list_mailboxes.applescript":
+            return _mailboxes("INBOX", "Drafts") + "Work\x1fDrafts\x1e"
+        if script == "compose_draft.applescript":
+            return "99\x1ffalse\x1f\x1e"
+        if scripts.count("search_messages.applescript") == 1:
+            return _found("Drafts")
+        return _found("Drafts", account="Work", apple_id="3")
+
+    code, lines, _scripts = _run(monkeypatch, stdout_for)
+
+    assert code == INCONCLUSIVE
+    assert lines[7] == "7. INCONCLUSIVE: could not confirm that there is no reply or forward, because the search no longer finds the test draft in that mailbox"
+    assert "PASS" not in lines
+
+
+def test_a_test_draft_left_visible_is_inconclusive_and_the_reply_is_not_tried(monkeypatch) -> None:
+    def stdout_for(script, args, scripts):
+        if script == "list_mailboxes.applescript":
+            return _mailboxes("INBOX", "Drafts")
+        if script == "compose_draft.applescript":
+            return "99\x1ftrue\x1f\x1e"
+        raise AssertionError(f"{script} must not run")
+
+    code, lines, scripts = _run(monkeypatch, stdout_for)
+
+    assert code == INCONCLUSIVE
+    assert scripts == ["list_mailboxes.applescript", "compose_draft.applescript"]
+    assert lines[2] == "INCONCLUSIVE: Mail left the test draft's window open, so this is not the hidden case and the reply was not tried."
+    assert lines[3] == f"   Close that window, then delete the draft '{SUBJECT}' from Drafts by hand."
+    assert "PASS" not in lines and not any("Created a hidden draft" in line for line in lines)
 
 
 def test_a_version_that_would_not_refuse_never_tries_the_reply(monkeypatch) -> None:

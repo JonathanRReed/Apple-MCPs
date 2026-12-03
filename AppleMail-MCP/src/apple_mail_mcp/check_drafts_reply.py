@@ -77,7 +77,13 @@ def run_check(
     if isinstance(draft, ErrorResponse):
         out(f"FAIL: could not create the test draft ({draft.error_code}). Check Drafts for '{token}' and delete it if it is there.")
         return FAIL
-    out(f"2. Created a hidden draft with the subject {token} (visible: {str(draft.visible).lower()})")
+    if draft.visible:
+        # The report was about a source draft that Mail holds hidden. A window
+        # left open is a different case, so nothing more is tried.
+        out("INCONCLUSIVE: Mail left the test draft's window open, so this is not the hidden case and the reply was not tried.")
+        out(f"   Close that window, then delete the draft '{token}' from Drafts by hand.")
+        return INCONCLUSIVE
+    out(f"2. Created a hidden draft with the subject {token} (visible: false)")
 
     def find() -> tuple[list[MessageSummary], str | None]:
         """Messages in Drafts with the test subject in theirs, and the first search error if any."""
@@ -106,7 +112,8 @@ def run_check(
         out(f"   {cleanup}")
         return INCONCLUSIVE
     source = rows[0]
-    out(f"3. Found it in the mailbox '{decode_message_id(source.message_id)[1]}'")
+    home = decode_message_id(source.message_id)[:2]
+    out(f"3. Found it in the mailbox '{home[1]}'")
 
     verdict = PASS
     attempts = (
@@ -139,18 +146,21 @@ def run_check(
 
     # Mail can re-save a loaded draft, so only a message with another subject
     # ("Re: ..." or "Fwd: ...") counts as a reply or forward that got through.
-    # A search that failed, or that no longer finds the test draft, proves nothing.
+    # The search skips a mailbox Mail cannot read and says nothing about it,
+    # so "none found" is only believed for the mailbox that holds the test
+    # draft, and only when the search still returns the test draft from it.
     rows, problem = find()
     extras = [row for row in rows if row.subject.strip() != token]
+    still_there = any(decode_message_id(row.message_id)[:2] == home for row in rows)
     if extras:
         out(f"7. FAIL: Drafts holds {len(extras)} reply or forward to the test draft")
         verdict = FAIL
-    elif problem or not rows:
-        reason = f"the search failed ({problem})" if problem else "the search no longer finds the test draft"
-        out(f"7. INCONCLUSIVE: could not confirm that Drafts holds no reply or forward, because {reason}")
+    elif problem or not still_there:
+        reason = f"the search failed ({problem})" if problem else "the search no longer finds the test draft in that mailbox"
+        out(f"7. INCONCLUSIVE: could not confirm that there is no reply or forward, because {reason}")
         verdict = verdict or INCONCLUSIVE
     else:
-        out("7. Drafts holds the test draft and no reply or forward to it")
+        out("7. That mailbox still holds the test draft and no reply or forward to it")
 
     if verdict == PASS:
         out("PASS")

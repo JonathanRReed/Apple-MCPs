@@ -158,8 +158,10 @@ What this does and does not cover:
   so a hidden reply to a draft does not work yet.
 - It applies when the reply or forward would be saved as a draft (any Mail
   safety mode below `full_access`), drafts are hidden, and the message id
-  names a Drafts mailbox. The server tells by the mailbox name alone:
-  `Drafts` or `Draft`, or the name mail providers give it in German, French, Spanish, Italian, Portuguese, Dutch, Swedish, Norwegian, Danish, Finnish, Russian, Japanese, Chinese or Korean (`Entwürfe`, `Brouillons`, `Borradores` and so on), on its own or under `[Gmail]/`, `[Google Mail]/`, `INBOX/` or `INBOX.`, in any letter case.
+  names a Drafts mailbox. The server tells by the mailbox name alone. These
+  names count: `Drafts`, `Draft`, `Entwürfe`, `Brouillons`, `Borradores`, `Bozze`, `Rascunhos`, `Concepten`, `Utkast`, `Kladder`, `Luonnokset`, `Черновики`, `下書き`, `草稿` or `임시보관함`.
+  Each counts on its own or under `[Gmail]/`, `[Google Mail]/`, `INBOX/` or
+  `INBOX.`, in any letter case, with spaces around it ignored.
 - A Drafts mailbox with any other name is not recognised and behaves as it
   did in 1.1.9. If yours has another name, keep the setting at `true` when you
   reply to drafts, and report the name in #110.
@@ -178,8 +180,8 @@ What this does and does not cover:
 
 To check it on your Mac, run this in Terminal. It creates one hidden draft
 with no recipients and sends nothing. Before it tries the reply it confirms
-that this version will refuse it, and it stops if not, so it can't cause the
-hang:
+that this version will refuse it, and it skips the reply if not, so it can't
+cause the hang:
 
 ```bash
 uvx --from 'apple-mcp-mail>=1.1.10' python -m apple_mail_mcp.check_drafts_reply
@@ -195,17 +197,20 @@ apple-mcp-mail 1.1.10, safe_manage, drafts hidden. Nothing is sent.
 4. Hidden reply to that draft: refused with DRAFT_SOURCE_UNSUPPORTED in 0.0s
 5. Hidden forward to that draft: refused with DRAFT_SOURCE_UNSUPPORTED in 0.0s
 6. Mail still answers: 14 mailboxes in 0.4s
-7. Drafts holds the test draft and no reply or forward to it
+7. That mailbox still holds the test draft and no reply or forward to it
 PASS
 Delete the draft 'apple-mcp-110-check-0a1b2c3d' from Drafts by hand. Mail keeps it loaded until Mail next quits.
 ```
 
-The command exits with 0 on `PASS`, 1 when a line says `FAIL` (after the
-step number, if it has one), and 2 when a line says `INCONCLUSIVE`.
-`INCONCLUSIVE` means the check could not tell: no mailbox has a name it
-recognises as Drafts, the test draft never showed up there, or a search
-failed. Only the first of those happens before the test draft is created, so
-read the last line: it says whether there is a draft to delete. The output
+The command exits with 0 on `PASS` and 1 when any line says `FAIL` (after
+the step number, if it has one). Otherwise it exits with 2, and a line says
+`INCONCLUSIVE`. That means the check could not tell: no mailbox has a name it
+recognises as Drafts, Mail left the test draft's window open, the test draft
+never showed up in Drafts, or a search failed. Only the first of those
+happens before the test draft is created, so read the last line: it says
+whether there is a draft to delete. Step 7 covers the mailbox that holds the
+test draft. The search skips a mailbox Mail can't read, so step 7 says
+nothing about a Drafts mailbox in another account. The output
 has counts, error codes and the name of the Drafts mailbox, and no account
 names or addresses. Look it over before you paste it anywhere all the same.
 In a checkout, run

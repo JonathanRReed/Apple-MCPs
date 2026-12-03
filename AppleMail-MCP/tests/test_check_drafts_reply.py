@@ -231,6 +231,29 @@ def test_a_final_search_that_skipped_the_test_drafts_mailbox_is_never_a_pass(mon
     assert "PASS" not in lines
 
 
+def test_two_mailboxes_with_the_drafts_name_in_one_account_are_never_a_pass(monkeypatch) -> None:
+    # The account has two folders named Drafts. A row from one looks the same
+    # as a row from the other, so a search that skipped the test draft's
+    # folder cannot be told from one that did not.
+    def stdout_for(script, args, scripts):
+        if script == "list_mailboxes.applescript":
+            return _mailboxes("INBOX", "Drafts", "drafts")
+        if script == "compose_draft.applescript":
+            return "99\x1ffalse\x1f\x1e"
+        if scripts.count("search_messages.applescript") == 1:
+            return _found("Drafts")
+        return _found("Drafts", apple_id="8")
+
+    code, lines, _scripts = _run(monkeypatch, stdout_for)
+
+    assert code == INCONCLUSIVE
+    assert lines[4] == "4. Hidden reply to that draft: refused with DRAFT_SOURCE_UNSUPPORTED in 0.0s"
+    assert lines[7] == (
+        "7. INCONCLUSIVE: could not confirm that there is no reply or forward, because that account has more than one mailbox with that name and the search cannot tell them apart"
+    )
+    assert "PASS" not in lines
+
+
 def test_a_test_draft_left_visible_is_inconclusive_and_the_reply_is_not_tried(monkeypatch) -> None:
     def stdout_for(script, args, scripts):
         if script == "list_mailboxes.applescript":
@@ -331,4 +354,4 @@ def test_the_check_refuses_to_run_off_macos(monkeypatch, capsys) -> None:
     monkeypatch.setattr(check_drafts_reply, "run_check", lambda *args, **kwargs: pytest.fail("must not run"))
 
     assert check_drafts_reply.main([]) == INCONCLUSIVE
-    assert "needs macOS" in capsys.readouterr().out
+    assert capsys.readouterr().out == "INCONCLUSIVE: this check needs macOS and Mail.\n"

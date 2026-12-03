@@ -149,14 +149,22 @@ def run_check(
     # The search skips a mailbox Mail cannot read and says nothing about it,
     # so "none found" is only believed for the mailbox that holds the test
     # draft, and only when the search still returns the test draft from it.
+    # An account with two mailboxes of that name gives rows that cannot be
+    # told apart, so nothing is claimed there either.
     rows, problem = find()
     extras = [row for row in rows if row.subject.strip() != token]
     still_there = any(decode_message_id(row.message_id)[:2] == home for row in rows)
+    same_name = sum((mailbox.account.casefold(), mailbox.name.casefold()) == (home[0].casefold(), home[1].casefold()) for mailbox in listed.mailboxes)
     if extras:
         out(f"7. FAIL: Drafts holds {len(extras)} reply or forward to the test draft")
         verdict = FAIL
-    elif problem or not still_there:
-        reason = f"the search failed ({problem})" if problem else "the search no longer finds the test draft in that mailbox"
+    elif problem or not still_there or same_name > 1:
+        if problem:
+            reason = f"the search failed ({problem})"
+        elif not still_there:
+            reason = "the search no longer finds the test draft in that mailbox"
+        else:
+            reason = "that account has more than one mailbox with that name and the search cannot tell them apart"
         out(f"7. INCONCLUSIVE: could not confirm that there is no reply or forward, because {reason}")
         verdict = verdict or INCONCLUSIVE
     else:
@@ -176,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--wait", type=float, default=30.0, help="Seconds to wait for the draft to appear in Drafts (default 30).")
     args = parser.parse_args(argv)
     if sys.platform != "darwin":
-        print("This check needs macOS and Mail.")
+        print("INCONCLUSIVE: this check needs macOS and Mail.")
         return INCONCLUSIVE
     return run_check(AppleMailBridge(), wait_seconds=args.wait)
 

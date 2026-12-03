@@ -206,11 +206,13 @@ The command exits with 0 on `PASS` and 1 when any line says `FAIL` (after
 the step number, if it has one). Otherwise it exits with 2, and a line says
 `INCONCLUSIVE`. That means the check could not tell: no mailbox has a name it
 recognises as Drafts, Mail left the test draft's window open, the test draft
-never showed up in Drafts, or a search failed. Only the first of those
-happens before the test draft is created, so read the last line: it says
-whether there is a draft to delete. Step 7 covers the mailbox that holds the
-test draft. The search skips a mailbox Mail can't read, so step 7 says
-nothing about a Drafts mailbox in another account. The output
+never showed up in Drafts, a search failed, the last search no longer
+returned the test draft, or the account has two mailboxes with the Drafts
+name. Only the first of those happens before the test draft is created, so
+read the last line: it says whether there is a draft to delete. Step 7 covers
+the mailbox that holds the test draft. The search skips a mailbox Mail can't
+read, so step 7 says nothing about a Drafts mailbox in another account. The
+output
 has counts, error codes and the name of the Drafts mailbox, and no account
 names or addresses. Look it over before you paste it anywhere all the same.
 In a checkout, run

@@ -1,6 +1,6 @@
 """Manual check for issue #110, run against real Mail by a person.
 
-    uvx --from apple-mcp-mail python -m apple_mail_mcp.check_drafts_reply
+    uvx --from 'apple-mcp-mail>=1.1.10' python -m apple_mail_mcp.check_drafts_reply
 
 With drafts hidden, a reply saved as a draft to a message that is itself in
 the Drafts mailbox hung Mail. Since 1.1.10 the server refuses that reply, and
@@ -8,9 +8,13 @@ the matching forward, before anything is sent to Mail. This check shows the
 refusal on a real Drafts mailbox and that Mail still answers afterwards.
 
 It creates one hidden draft with no recipients and a made-up subject, and it
-never sends mail: it runs in safe_manage, where nothing is sent. It never
-tries the reply unless this version will refuse it, so it cannot cause the
-hang. It prints mailbox names and counts, never account names or addresses.
+never sends mail: it runs in safe_manage, where nothing is sent. Before each
+attempt it confirms for itself that the call will be refused, and it does not
+make the call otherwise, so it cannot cause the hang.
+
+It prints counts, error codes and the name of a mailbox it recognises as
+Drafts. It does not print other mailbox names, account names, addresses or
+Mail's own error text. Look the output over before you share it anyway.
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ from collections.abc import Callable
 from uuid import uuid4
 
 from apple_mail_mcp.config import Settings
-from apple_mail_mcp.mail_bridge import AppleMailBridge, decode_message_id, is_drafts_mailbox
+from apple_mail_mcp.mail_bridge import AppleMailBridge, MailDraftsSourceError, decode_message_id, is_drafts_mailbox, refuse_hidden_draft_from_drafts
 from apple_mail_mcp.models import ErrorResponse, MessageSummary, SafetyProfile
 from apple_mail_mcp.tools import (
     mail_compose_draft,
@@ -36,6 +40,15 @@ REFUSAL_CODE = "DRAFT_SOURCE_UNSUPPORTED"
 PASS, FAIL, INCONCLUSIVE = 0, 1, 2
 
 
+def _will_be_refused(message_id: str, action: str) -> bool:
+    """Ask the guard directly, without calling the tool that would reach Mail."""
+    try:
+        refuse_hidden_draft_from_drafts(message_id, action, send=False, visible=False)
+    except MailDraftsSourceError:
+        return True
+    return False
+
+
 def run_check(
     bridge: AppleMailBridge,
     wait_seconds: float = 30.0,
@@ -46,51 +59,54 @@ def run_check(
 ) -> int:
     settings = Settings(safety_profile=SafetyProfile.SAFE_MANAGE, visible_drafts=False)
     token = subject or f"apple-mcp-110-check-{uuid4().hex[:8]}"
+    cleanup = f"Delete the draft '{token}' from Drafts by hand. Mail keeps it loaded until Mail next quits."
     out(f"apple-mcp-mail {settings.version}, safe_manage, drafts hidden. Nothing is sent.")
 
     listed = mail_list_mailboxes(bridge=bridge)
     if isinstance(listed, ErrorResponse):
-        out(f"FAIL: Mail did not list its mailboxes: {listed.message}")
+        out(f"FAIL: Mail did not list its mailboxes ({listed.error_code}). Nothing was created.")
         return FAIL
-    names = sorted({mailbox.name for mailbox in listed.mailboxes})
-    drafts_names = [name for name in names if is_drafts_mailbox(name)]
+    drafts_names = sorted({mailbox.name for mailbox in listed.mailboxes if is_drafts_mailbox(mailbox.name)})
     out(f"1. Mail answers: {listed.count} mailboxes. Recognised as Drafts: {', '.join(drafts_names) or 'none'}")
     if not drafts_names:
         out("INCONCLUSIVE: no mailbox here has a name this version recognises as Drafts, so it would not refuse the reply.")
-        out("   Nothing was created. Please report these mailbox names, with anything private removed:")
-        out("   " + ", ".join(names))
+        out("   Nothing was created. Please report the name of the mailbox your drafts go to.")
         return INCONCLUSIVE
 
     draft = mail_compose_draft(to=[], subject=token, body="Made by the issue 110 check. Safe to delete.", bridge=bridge, settings=settings)
     if isinstance(draft, ErrorResponse):
-        out(f"FAIL: could not create the test draft: {draft.error_code}: {draft.message}")
+        out(f"FAIL: could not create the test draft ({draft.error_code}). Check Drafts for '{token}' and delete it if it is there.")
         return FAIL
     out(f"2. Created a hidden draft with the subject {token} (visible: {str(draft.visible).lower()})")
 
-    def find() -> list[MessageSummary]:
+    def find() -> tuple[list[MessageSummary], str | None]:
+        """Messages in Drafts with the test subject in theirs, and the first search error if any."""
         found: list[MessageSummary] = []
+        problem: str | None = None
         for name in drafts_names:
             result = mail_search_messages(query=token, mailbox=name, bridge=bridge, settings=settings)
-            if not isinstance(result, ErrorResponse):
+            if isinstance(result, ErrorResponse):
+                problem = problem or result.error_code
+            else:
                 found.extend(row for row in result.results if token in row.subject)
-        return found
+        return found, problem
 
     deadline = clock() + wait_seconds
-    rows = find()
-    while not rows and clock() < deadline:
+    rows, problem = find()
+    while not rows and not problem and clock() < deadline:
         sleep(2.0)
-        rows = find()
+        rows, problem = find()
+    if problem:
+        out(f"INCONCLUSIVE: searching Drafts failed ({problem}), so the reply was not tried.")
+        out(f"   {cleanup}")
+        return INCONCLUSIVE
     if not rows:
         out(f"INCONCLUSIVE: the draft did not show up in {', '.join(drafts_names)} within {wait_seconds:g}s, so the reply was not tried.")
         out("   If your drafts go to a mailbox with another name, please report that name.")
-        out(f"   Delete the draft '{token}' by hand.")
+        out(f"   {cleanup}")
         return INCONCLUSIVE
     source = rows[0]
-    mailbox = decode_message_id(source.message_id)[1]
-    out(f"3. Found it in the mailbox '{mailbox}'")
-    if not is_drafts_mailbox(mailbox):
-        out("INCONCLUSIVE: that mailbox name is not recognised as Drafts, so the reply was not tried.")
-        return INCONCLUSIVE
+    out(f"3. Found it in the mailbox '{decode_message_id(source.message_id)[1]}'")
 
     verdict = PASS
     attempts = (
@@ -98,6 +114,10 @@ def run_check(
         ("forward", lambda: mail_forward_message(source.message_id, ["nobody@example.invalid"], bridge=bridge, settings=settings)),
     )
     for step, (action, attempt) in enumerate(attempts, start=4):
+        if not _will_be_refused(source.message_id, action):
+            out(f"{step}. FAIL: this version would not refuse a hidden {action} to that draft, so it was not tried")
+            verdict = FAIL
+            continue
         started = clock()
         result = attempt()
         elapsed = clock() - started
@@ -112,22 +132,29 @@ def run_check(
     listed = mail_list_mailboxes(bridge=bridge)
     elapsed = clock() - started
     if isinstance(listed, ErrorResponse):
-        out(f"6. FAIL: Mail stopped answering afterwards: {listed.message}")
+        out(f"6. FAIL: Mail stopped answering afterwards ({listed.error_code})")
+        out(cleanup)
         return FAIL
     out(f"6. Mail still answers: {listed.count} mailboxes in {elapsed:.1f}s")
 
     # Mail can re-save a loaded draft, so only a message with another subject
     # ("Re: ..." or "Fwd: ...") counts as a reply or forward that got through.
-    extras = [row for row in find() if row.subject.strip() != token]
-    if not extras:
-        out("7. Drafts holds no reply or forward to the test draft")
-    else:
+    # A search that failed, or that no longer finds the test draft, proves nothing.
+    rows, problem = find()
+    extras = [row for row in rows if row.subject.strip() != token]
+    if extras:
         out(f"7. FAIL: Drafts holds {len(extras)} reply or forward to the test draft")
         verdict = FAIL
+    elif problem or not rows:
+        reason = f"the search failed ({problem})" if problem else "the search no longer finds the test draft"
+        out(f"7. INCONCLUSIVE: could not confirm that Drafts holds no reply or forward, because {reason}")
+        verdict = verdict or INCONCLUSIVE
+    else:
+        out("7. Drafts holds the test draft and no reply or forward to it")
 
     if verdict == PASS:
         out("PASS")
-    out(f"Delete the draft '{token}' from Drafts by hand. Mail keeps it loaded until Mail next quits.")
+    out(cleanup)
     return verdict
 
 

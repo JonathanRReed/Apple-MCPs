@@ -139,27 +139,35 @@ and use the id from the new result instead of editing the old one.
 
 ### Replying to a message in Drafts with drafts hidden
 
-In 1.1.7 through 1.1.9, with `APPLE_MAIL_MCP_VISIBLE_DRAFTS=false`, a reply
-saved as a draft to a message that is itself in the Drafts mailbox hung Mail
-on macOS 27.0.1 and 27.2.1, and Mail had to be force quit
-([#110](https://github.com/JonathanRReed/Apple-MCPs/issues/110)).
+With `APPLE_MAIL_MCP_VISIBLE_DRAFTS=false`, a reply saved as a draft to a
+message that is itself in the Drafts mailbox hung Mail, and Mail had to be
+force quit ([#110](https://github.com/JonathanRReed/Apple-MCPs/issues/110)).
+That was reported on 1.1.7, on macOS 27.0.1 and 27.2.1. 1.1.8 and 1.1.9 use
+the same Mail scripts, so assume they do it too.
 
-Since 1.1.10 the server refuses that reply, and the matching forward, with
-`DRAFT_SOURCE_UNSUPPORTED`. The refusal happens before anything is sent to
-Mail, so Mail can't hang on it. Reply to the received message instead, or
-write the text as a new draft with `mail_compose_draft`.
+Since 1.1.10 the server refuses that reply with `DRAFT_SOURCE_UNSUPPORTED`.
+The refusal happens before anything is sent to Mail, so Mail can't hang on
+it. A forward of such a message is refused the same way. No forward has been
+seen to hang; it takes the same steps in Mail, so it is refused as a
+precaution. Reply to or forward the received message instead, or write the
+text as a new draft with `mail_compose_draft`.
 
 What this does and does not cover:
 
 - It is a refusal, not a repair. Which Mail call blocked is still not known,
   so a hidden reply to a draft does not work yet.
 - It applies when the reply or forward would be saved as a draft (any Mail
-  safety mode below `full_access`), drafts are hidden, and the message is in a
-  mailbox named `Drafts`, `[Gmail]/Drafts`, `[Google Mail]/Drafts`,
-  `INBOX/Drafts` or `INBOX.Drafts`, in any letter case.
+  safety mode below `full_access`), drafts are hidden, and the message id
+  names a Drafts mailbox. The server tells by the mailbox name alone:
+  `Drafts` or `Draft`, or the name mail providers give it in German, French, Spanish, Italian, Portuguese, Dutch, Swedish, Norwegian, Danish, Finnish, Russian, Japanese, Chinese or Korean (`Entwürfe`, `Brouillons`, `Borradores` and so on), on its own or under `[Gmail]/`, `[Google Mail]/`, `INBOX/` or `INBOX.`, in any letter case.
 - A Drafts mailbox with any other name is not recognised and behaves as it
   did in 1.1.9. If yours has another name, keep the setting at `true` when you
   reply to drafts, and report the name in #110.
+- A draft found through another mailbox is not recognised either. Gmail lists
+  drafts in `[Gmail]/All Mail` too, and a message id from there names All
+  Mail, so the reply is not refused. Use ids from Inbox searches for replies.
+- A folder of your own with one of those names, such as `Draft`, is treated
+  as Drafts. Rename it, or keep the setting at `true`, to reply from it.
 - With the setting at `true` the reply is not refused and its window stays
   open. Nobody has confirmed that this works for a message in Drafts on 1.1.7
   or later. One untested possibility is that the draft you reply to is still
@@ -169,8 +177,9 @@ What this does and does not cover:
   against real Mail by the maintainer. #110 stays open until someone has.
 
 To check it on your Mac, run this in Terminal. It creates one hidden draft
-with no recipients and sends nothing. It only tries the reply when this
-version will refuse it, so it can't cause the hang:
+with no recipients and sends nothing. Before it tries the reply it confirms
+that this version will refuse it, and it stops if not, so it can't cause the
+hang:
 
 ```bash
 uvx --from 'apple-mcp-mail>=1.1.10' python -m apple_mail_mcp.check_drafts_reply
@@ -186,14 +195,20 @@ apple-mcp-mail 1.1.10, safe_manage, drafts hidden. Nothing is sent.
 4. Hidden reply to that draft: refused with DRAFT_SOURCE_UNSUPPORTED in 0.0s
 5. Hidden forward to that draft: refused with DRAFT_SOURCE_UNSUPPORTED in 0.0s
 6. Mail still answers: 14 mailboxes in 0.4s
-7. Drafts holds no reply or forward to the test draft
+7. Drafts holds the test draft and no reply or forward to it
 PASS
 Delete the draft 'apple-mcp-110-check-0a1b2c3d' from Drafts by hand. Mail keeps it loaded until Mail next quits.
 ```
 
-The command exits with 0 on `PASS`, 1 on a line that starts with `FAIL`, and 2
-on `INCONCLUSIVE`, which means it could not find a Drafts mailbox it
-recognises and tried nothing. In a checkout, run
+The command exits with 0 on `PASS`, 1 when a line says `FAIL` (after the
+step number, if it has one), and 2 when a line says `INCONCLUSIVE`.
+`INCONCLUSIVE` means the check could not tell: no mailbox has a name it
+recognises as Drafts, the test draft never showed up there, or a search
+failed. Only the first of those happens before the test draft is created, so
+read the last line: it says whether there is a draft to delete. The output
+has counts, error codes and the name of the Drafts mailbox, and no account
+names or addresses. Look it over before you paste it anywhere all the same.
+In a checkout, run
 `uv run --project AppleMail-MCP python -m apple_mail_mcp.check_drafts_reply`.
 
 ## Common error codes
@@ -205,7 +220,7 @@ recognises and tried nothing. In a checkout, run
 | `HELPER_TIMEOUT` | The native Contacts helper passed its deadline | Answer any open macOS permission prompt, then retry; verify state before retrying a mutation |
 | `NOTE_CREATE_STATUS_UNKNOWN` | Create timed out and could not be verified | Check the target folder for the title before creating again |
 | `SEND_STATUS_UNKNOWN` | A Mail send, reply or forward timed out; it may have gone out | Check the account's Sent mailbox before sending again |
-| `DRAFT_SOURCE_UNSUPPORTED` | A hidden Mail reply or forward draft was asked for on a message that is itself in Drafts. That has hung Mail, so nothing was sent to Mail | Reply to the received message, or write a new draft with `mail_compose_draft`. See "Replying to a message in Drafts with drafts hidden" above |
+| `DRAFT_SOURCE_UNSUPPORTED` | A hidden Mail reply or forward draft was asked for on a message that is itself in Drafts. That reply has hung Mail, and the forward is refused as a precaution. Nothing was sent to Mail | Reply to the received message, or write a new draft with `mail_compose_draft`. See "Replying to a message in Drafts with drafts hidden" above |
 | `SEND_STATUS_UNKNOWN` (Messages) | Messages hasn't confirmed an attachment within 20 seconds; it may still go out | Check the conversation before sending again |
 | `ATTACHMENT_NOT_DELIVERED` | Messages reported that the file failed; no text was sent | Follow the `suggestion`, then retry |
 | `PATH_NOT_ALLOWED` | A Files, Shortcuts or Messages path is outside the allowed folders, or is an allowed root itself (for Files moves and deletes, also a folder that contains one) | Follow the `suggestion`. Shortcuts and Messages name the folders and the setting to change, then restart the client. For Files, call `files_list_allowed_roots`, or change `APPLE_FILES_MCP_ALLOWED_ROOTS` and restart the client. A root itself can't be moved or deleted, so act on the items inside it |

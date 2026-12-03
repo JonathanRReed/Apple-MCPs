@@ -4,6 +4,7 @@ from importlib.resources import as_file, files
 from pathlib import Path
 from subprocess import CompletedProcess, TimeoutExpired, run
 from tempfile import TemporaryDirectory
+from unicodedata import normalize
 from urllib.parse import quote, unquote
 
 from apple_mail_mcp.config import VISIBLE_DRAFTS_ENV_VAR, load_settings
@@ -60,17 +61,46 @@ def decode_message_id(message_id: str) -> tuple[str, str, str]:
     return account, mailbox, apple_id
 
 
-# The names Mail reports for a Drafts mailbox, lower case. The message id holds
-# a mailbox name and nothing about its role, and asking Mail which mailbox is
-# Drafts would be one more call that has never run against Mail. Whole names
-# only, so a folder such as "Projects/Drafts" is left alone. A Drafts mailbox
-# under another name is not recognised and behaves as it did in 1.1.9.
-DRAFTS_MAILBOX_NAMES = frozenset({"drafts", "[gmail]/drafts", "[google mail]/drafts", "inbox/drafts", "inbox.drafts"})
+# The names a Drafts mailbox goes by, lower case. The message id holds a mailbox
+# name and nothing about its role, and asking Mail which mailbox is Drafts
+# would be one more call that has never run against Mail. English, plus the
+# names mail providers use in other languages.
+DRAFTS_MAILBOX_NAMES = frozenset(
+    {
+        "drafts",
+        "draft",
+        "entwürfe",
+        "brouillons",
+        "borradores",
+        "bozze",
+        "rascunhos",
+        "concepten",
+        "utkast",
+        "kladder",
+        "luonnokset",
+        "черновики",
+        "下書き",
+        "草稿",
+        "임시보관함",
+    }
+)
+# Where providers nest it: "[Gmail]/Drafts", "INBOX.Drafts".
+DRAFTS_MAILBOX_PARENTS = ("[gmail]/", "[google mail]/", "inbox/", "inbox.")
 
 
 def is_drafts_mailbox(mailbox: str) -> bool:
-    # Mail matches mailbox names without regard to case, so this does too.
-    return mailbox.strip().casefold() in DRAFTS_MAILBOX_NAMES
+    """Whether a mailbox name is a Drafts mailbox's name.
+
+    Whole names only, so a folder such as "Projects/Drafts" or "Old Drafts" is
+    left alone. Mail matches mailbox names without regard to case, so this
+    does too. A Drafts mailbox under any other name is not recognised.
+    """
+    name = normalize("NFC", mailbox).strip().casefold()
+    for parent in DRAFTS_MAILBOX_PARENTS:
+        if name.startswith(parent):
+            name = name[len(parent) :]
+            break
+    return name in DRAFTS_MAILBOX_NAMES
 
 
 def refuse_hidden_draft_from_drafts(message_id: str, action: str, send: bool, visible: bool) -> None:
@@ -79,17 +109,21 @@ def refuse_hidden_draft_from_drafts(message_id: str, action: str, send: bool, vi
     Issue #110: with drafts hidden, a reply saved as a draft to a message in
     the Drafts mailbox never returned and Mail had to be force quit. The call
     is refused before anything is sent to Mail, which is safe whichever Mail
-    call was the one that blocked. A reply or forward that is sent, one whose
-    window stays open, and one to a message in any other mailbox are untouched.
+    call was the one that blocked. No forward has been seen to hang; it is
+    refused because it takes the same steps. A reply or forward that is sent,
+    one whose window stays open, and one to a message in any other mailbox
+    are untouched.
     """
     if send or visible:
         return
     _account, mailbox, _apple_id = decode_message_id(message_id)
     if not is_drafts_mailbox(mailbox):
         return
+    # Only the reply has been seen to hang. A forward takes the same steps.
+    why = "so it was not attempted" if action == "reply" else f"and a {action} takes the same steps, so it was not attempted either"
     raise MailDraftsSourceError(
         f"DRAFT_SOURCE_UNSUPPORTED: This message is in the '{mailbox}' mailbox and {VISIBLE_DRAFTS_ENV_VAR} is off. "
-        f"A hidden {action} to a message in Drafts has hung Mail, so it was not attempted. "
+        f"A hidden reply to a message in Drafts has hung Mail, {why}. "
         f"Nothing was sent to Mail and no {action} draft was created.",
         "Do not retry with this message_id. Reply to or forward the received message instead, or write the text "
         "as a new draft with mail_compose_draft. See 'Mail: timeouts and sends' in the troubleshooting guide.",

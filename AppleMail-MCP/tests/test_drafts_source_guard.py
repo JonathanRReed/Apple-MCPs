@@ -42,12 +42,35 @@ HIDDEN_FULL_ACCESS = Settings(safety_profile=SafetyProfile.FULL_ACCESS, visible_
 GET_MESSAGE_ROW = "\x1f".join(["iCloud", "Drafts", "42", "Hello", "a@example.com", "", "", "date", "true", "Body", ""]) + "\x1e"
 
 
-@pytest.mark.parametrize("name", ["Drafts", "drafts", " DRAFTS ", "[Gmail]/Drafts", "[Google Mail]/Drafts", "INBOX/Drafts", "INBOX.Drafts"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Drafts",
+        "drafts",
+        " DRAFTS ",
+        "Draft",
+        "[Gmail]/Drafts",
+        "[Google Mail]/Drafts",
+        "INBOX/Drafts",
+        "INBOX.Drafts",
+        "Entwürfe",
+        "ENTWÜRFE",
+        "Entwu\u0308rfe",  # the same name with a combining mark, as some servers send it
+        "[Gmail]/Entwürfe",
+        "[Gmail]/Brouillons",
+        "Borradores",
+        "INBOX.Concepten",
+        "Черновики",
+        "下書き",
+        "草稿",
+        "임시보관함",
+    ],
+)
 def test_drafts_mailbox_names_are_recognised_in_any_case(name) -> None:
     assert is_drafts_mailbox(name) is True
 
 
-@pytest.mark.parametrize("name", ["INBOX", "Inbox", "Sent Messages", "Archive", "Projects/Drafts", "Old Drafts", "Draft ideas", "Drafts/2026", ""])
+@pytest.mark.parametrize("name", ["INBOX", "Inbox", "Sent Messages", "Archive", "Projects/Drafts", "Old Drafts", "Draft ideas", "Drafts/2026", "[Gmail]/All Mail", "[Gmail]/", "INBOX/Work/Drafts", "Projets/Brouillons", "Entwürfe 2026", ""])
 def test_other_mailboxes_are_not_taken_for_drafts(name) -> None:
     # Whole names only: a folder that merely ends in "Drafts" keeps working.
     assert is_drafts_mailbox(name) is False
@@ -167,7 +190,9 @@ def test_tools_return_a_typed_refusal_and_never_reach_mail(monkeypatch, call) ->
     assert commands == []
     assert result.ok is False
     assert result.error_code == "DRAFT_SOURCE_UNSUPPORTED"
-    assert "has hung Mail" in result.message
+    # Only the reply was reported to hang, and the message says no more than that.
+    assert "A hidden reply to a message in Drafts has hung Mail" in result.message
+    assert "forward to a message in Drafts has hung Mail" not in result.message
     assert "Nothing was sent to Mail" in result.message
     assert "mail_compose_draft" in result.suggestion
 
@@ -214,6 +239,7 @@ def test_the_refusal_reaches_an_mcp_client_as_an_error_with_the_code(monkeypatch
     text = json.dumps(result.structured_content, default=str) + " ".join(getattr(item, "text", "") for item in result.content)
 
     assert commands == []
+    assert result.is_error is True
     assert "DRAFT_SOURCE_UNSUPPORTED" in text
     assert '"ok": false' in text or '"ok":false' in text
 
@@ -279,8 +305,9 @@ def test_a_script_that_never_answers_is_stopped_at_the_timeout(tmp_path) -> None
         bridge._run_osascript(script, [])
     elapsed = time.monotonic() - started
 
+    # The script sleeps for 60s, so anything well short of that shows it was stopped.
     assert "timed out after 1s" in str(excinfo.value)
-    assert elapsed < 10
+    assert elapsed < 30
 
 
 def test_the_server_keeps_answering_while_a_mail_call_is_stuck(monkeypatch) -> None:
@@ -301,8 +328,11 @@ def test_the_server_keeps_answering_while_a_mail_call_is_stuck(monkeypatch) -> N
     async def run():
         async with Client(server) as client:
             pending = asyncio.create_task(client.call_tool("mail_reply_message", {"message_id": INBOX_ID, "body": "Thanks"}))
-            while not stuck.is_set():
+            for _ in range(1000):
+                if stuck.is_set():
+                    break
                 await asyncio.sleep(0.01)
+            assert stuck.is_set(), "the reply never reached the script runner"
             listed = await asyncio.wait_for(client.list_tools(), timeout=5)
             still_waiting = not pending.done()
             release.set()

@@ -119,6 +119,7 @@ On a Mac nobody watches, those windows pile up. Set `APPLE_MAIL_MCP_VISIBLE_DRAF
 
 - A reply, a forward, or a new draft with `from_account` still opens its window for a moment before it is hidden. A new draft without `from_account` never opens one.
 - Mail keeps a hidden draft loaded until Mail next quits. The draft is already saved, so quitting loses nothing.
+- With drafts hidden, a reply or forward draft on a message that is itself in the Drafts mailbox is refused with `DRAFT_SOURCE_UNSUPPORTED`. That reply hung Mail on 1.1.7 ([#110](https://github.com/JonathanRReed/Apple-MCPs/issues/110)), and 1.1.8 and 1.1.9 use the same Mail scripts. The forward was not seen to hang and is refused as a precaution. The refusal has not yet been confirmed against real Mail. Reply to the received message instead, or write a new draft. The [troubleshooting guide](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/troubleshooting.md#replying-to-a-message-in-drafts-with-drafts-hidden) has the details and a one-command check.
 - A draft is hidden only after Mail saved it. If the save fails, the window stays open and the result reports `visible: true`. A new draft that has no window fails with `DRAFT_SAVE_UNCONFIRMED` instead; check Drafts before retrying, because Mail may still save it.
 
 ## Transport
@@ -163,6 +164,7 @@ Restart the MCP client after upgrading. A fix merged on GitHub is not available 
 - When Mail must send from a specific identity, pass the exact sender email in `from_account`.
 - `from_account` is applied through Mail's own `sender` property (`Full Name <address>`, with the name quoted when it contains a comma or quote), which needs no extra macOS permissions. Only if Mail does not accept it does the server fall back to picking the From pop-up via System Events, which additionally needs Automation consent for System Events and Accessibility for the process running the server.
 - Every AppleScript call is bounded by `APPLE_MAIL_MCP_SCRIPT_TIMEOUT_SECONDS` (whole seconds, default `120`, minimum `5`; an invalid or smaller value uses the default) so a pending macOS consent prompt surfaces as an error instead of a hung request. The default leaves room for slow but legitimate searches: a subject/sender search of a 4,900-message Exchange mailbox took about 56 seconds.
+- If a reply or forward that is saved as a draft times out, the error's `suggestion` says not to retry yet: Mail may have stopped responding. Check that `mail_list_mailboxes` still answers, quit and reopen Mail if it does not, and look in Drafts before trying again.
 - If `mail_send_message`, or a sending `mail_reply_message`, `mail_reply_latest_in_thread` or `mail_forward_message`, times out, the result is `SEND_STATUS_UNKNOWN`, not a failure: Mail may already have sent it. Check the account's Sent mailbox (`mail_search_messages` with `mailbox` set to `Sent Messages`, or the name `mail_list_mailboxes` shows, such as `Sent Items`) before retrying, or the message can go out twice.
 
 ## Related

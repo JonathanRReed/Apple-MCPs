@@ -6,6 +6,8 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+## [1.1.10] - 2026-12-03
+
 ### Upgrade notes
 Most setups keep working unchanged. No setting or default changed.
 - **Mail, with `APPLE_MAIL_MCP_VISIBLE_DRAFTS=false` and a safety mode below `full_access`: a reply or forward to a message that is itself in the Drafts mailbox is now refused** with `DRAFT_SOURCE_UNSUPPORTED`. That reply hung Mail on 1.1.7, and 1.1.8 and 1.1.9 use the same Mail scripts. The forward was not seen to hang and is refused as a precaution. A folder of your own named `Draft` or `Drafts` counts as Drafts here. Reply to the received message instead, or write the text as a new draft with `mail_compose_draft`. Replies and forwards to messages in every other mailbox, replies that are sent, and drafts whose window stays open are unchanged.

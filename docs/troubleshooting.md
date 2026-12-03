@@ -18,7 +18,7 @@ Every server exposes diagnostic tools; call them before anything else:
 The `version` in the health output is the version actually running. After an
 upgrade, restart the client and check it: `uvx` can keep serving a cached older
 version until then. To fetch one version, add it to the command, as in
-`uvx apple-tools-mcp@1.1.9`.
+`uvx apple-tools-mcp@1.1.10`.
 
 `apple_overview` and `apple_detect_defaults` don't open apps or ask for
 permissions, so they report `not_probed` for app data they haven't read. That

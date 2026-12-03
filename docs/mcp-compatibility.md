@@ -1,10 +1,10 @@
-# MCP compatibility for 1.1.9
+# MCP compatibility for 1.1.10
 
-Reviewed December 2, 2026 against the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28), still the latest stable revision, and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0), still the latest SDK release.
+Reviewed December 3, 2026 against the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28), still the latest stable revision, and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0), still the latest SDK release.
 
 The suite uses the official Python SDK and requires `mcp>=2.3.0,<3`.
 Resource notifications use the SDK's subscription methods for modern protocols and its session notification methods for legacy protocols. A wire test verifies both legacy resource-update and list-change messages. All servers
-report version 1.1.9 and expose JSON Schema inputs and structured outputs.
+report version 1.1.10 and expose JSON Schema inputs and structured outputs.
 Streamable HTTP preserves sessions for legacy clients so their GET notification
 streams remain available. MCP 2026-07-28 requests still use the SDK's
 self-contained stateless request path. HTTP remains restricted to loopback addresses,
@@ -39,7 +39,7 @@ current and legacy modes. It validates tool discovery, input/output schemas,
 structured results, missing-tool errors, and reported versions. The same checks
 run against unpacked bundles through each manifest's launch command with
 `python scripts/bundle_smoke.py` after building the bundles. All 22 runs of each
-passed for 1.1.9, whose bundle manifests differ from 1.1.8 only in the version. The `start.sh` check with no `uv` on the PATH was run for 1.1.7 (unified server) and 1.1.6 (the others) and not repeated; 1.1.8 and 1.1.9 do not change the start scripts.
+passed for 1.1.9. For 1.1.10 the protocol check ran in CI on the release commit and the bundle check was not repeated; the bundle manifests differ from 1.1.9 only in the version. The `start.sh` check with no `uv` on the PATH was run for 1.1.7 (unified server) and 1.1.6 (the others) and not repeated; 1.1.8, 1.1.9 and 1.1.10 do not change the start scripts.
 
 CI runs current and legacy conformance separately, plus protocol and Inspector
 checks. MCPB packaging uses `@anthropic-ai/mcpb@2.1.2` and Inspector uses
@@ -51,12 +51,15 @@ records validate with `mcp-publisher` 1.8.9.
 
 ## Security review
 
-Checked on December 2, 2026 for 1.1.9:
+Checked on December 3, 2026 for 1.1.10:
 
 - All 38 third-party Python packages in the lockfile, including development
   tools, were looked up by exact version in the OSV database. None has a known
-  vulnerability. The lockfile differs from 1.1.8 only in the version of the 12
+  vulnerability. The lockfile differs from 1.1.9 only in the version of the 12
   workspace packages.
+
+Checked on December 2, 2026 for 1.1.9 and not repeated:
+
 - The Inspector, MCPB, conformance and Python SDK repositories were checked for
   advisories published since 1.1.7. The Inspector has two, GHSA-3xgv-mvj6-g78r
   and GHSA-v2gx-m79c-pvxj, both fixed by 2.17.0, which the smoke checks now use.
@@ -84,7 +87,23 @@ these servers. The next specification release is planned for March 30, 2027.
 
 ## Upgrade check
 
-1.1.9 changes one Mail script and no tool, schema, setting or default. The 12
+1.1.10 adds one refusal and one manual check to the Mail package and changes
+no AppleScript, tool, schema, setting or default. The install-and-upgrade
+comparison below was not repeated for it. What was checked instead:
+
+- The generated tool definitions were regenerated from the 1.1.10 source and
+  are identical to the checked-in ones, which 1.1.10 does not change. CI makes
+  the same comparison.
+- The Mail wheel was built and unpacked. Its ten AppleScripts match 1.1.9 byte
+  for byte, and it contains the new `check_drafts_reply` module as reviewed.
+  From the built wheels, `python -m apple_mail_mcp.check_drafts_reply --help`
+  ran. The check itself was not run, since it talks to Mail.
+- Outside the Mail package, the only source change since 1.1.9 is one added
+  test in Apple-Tools-MCP.
+- The refusal uses the `suggestion` field that error results already had, and
+  adds one error code, `DRAFT_SOURCE_UNSUPPORTED`.
+
+1.1.9 changed one Mail script and no tool, schema, setting or default. The 12
 published 1.1.8 packages were installed from PyPI into a clean virtual
 environment, then upgraded in place to the 1.1.9 wheels. Across all 11 servers
 (369 tools), tools, input and output schemas, annotations, prompts, resources
@@ -152,7 +171,25 @@ was removed, renamed or retyped.
 
 ## Client and native-app checks
 
-Nothing was run against the real apps for 1.1.9 by the maintainer. Its one
+Nothing was run against the real apps for 1.1.10. **Its Mail change was not
+run against real Mail.** The change is a refusal: with drafts hidden, a reply
+or forward saved as a draft to a message in a Drafts mailbox returns
+`DRAFT_SOURCE_UNSUPPORTED` before any script runs
+([#110](https://github.com/JonathanRReed/Apple-MCPs/issues/110)). Tests with
+Mail's script runner replaced show that no `osascript` command is started for
+the refused calls and that every other reply and forward runs the same script
+with the same arguments as 1.1.9. Three things are not known:
+
+- Whether the refusal ends the hang on a real Mac. It should, since Mail is
+  never called, but nobody has run it. #110 stays open until someone runs
+  `python -m apple_mail_mcp.check_drafts_reply` and reports the result.
+- Which Mail call blocked in the first place. A hidden reply to a draft is
+  refused, not repaired.
+- Whether a Drafts mailbox under a name the server does not recognise, or a
+  draft reached through another mailbox such as Gmail's All Mail, still hangs
+  Mail. Those cases behave as they did in 1.1.9.
+
+Nothing was run against the real apps for 1.1.9 by the maintainer either. Its one
 change is how `mail_get_message` chooses between two mailboxes with the same
 name in one account. That choice is covered by tests that run the real compiled
 script with Mail's answer replaced: one mailbox holds the message, none does,
@@ -198,7 +235,7 @@ and any attachment, and nothing reached Sent or the Outbox. In `full_access`, a
 reply and a forward with a `body` were sent between two test accounts and
 arrived with their text, the original and the attachment.
 
-The other checks were run for 1.1.4 and not repeated for 1.1.5, 1.1.6, 1.1.7, 1.1.8 or 1.1.9. On macOS 27, dedicated test data exercised Notes folder and note operations,
+The other checks were run for 1.1.4 and not repeated for 1.1.5, 1.1.6, 1.1.7, 1.1.8, 1.1.9 or 1.1.10. On macOS 27, dedicated test data exercised Notes folder and note operations,
 Reminders list and reminder operations, and Calendar event creation, reads,
 updates and deletion. All test records and containers were removed and the
 removal was verified. Repeating Calendar events were exercised in a throwaway
@@ -218,8 +255,8 @@ Mail attachments require `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT`. Paths must
 resolve to regular files inside that directory; traversal, escaping symlinks,
 and attachment transport separators are rejected. See the Mail README for setup.
 
-Every domain package requires `apple-mcp-common>=1.1.9,<2`. The unified package
-also requires each domain package at `>=1.1.9,<2`, so an upgrade brings in the
+Every domain package requires `apple-mcp-common>=1.1.10,<2`. The unified package
+also requires each domain package at `>=1.1.10,<2`, so an upgrade brings in the
 fixes together. Publishing checks validate these floors, all version fields, and
 the complete distribution and bundle set. Release metadata records the exact
 bundle hashes uploaded to GitHub.
@@ -227,4 +264,4 @@ bundle hashes uploaded to GitHub.
 The native Calendar and Reminders helpers are rebuilt when their source changes,
 and macOS ties a helper's privacy grant to that build. Where the helper itself
 holds Calendar or Reminders access, macOS asks once more after an upgrade that
-changes the helper, as 1.1.4 did. 1.1.5, 1.1.6, 1.1.7, 1.1.8 and 1.1.9 do not change the helpers.
+changes the helper, as 1.1.4 did. 1.1.5, 1.1.6, 1.1.7, 1.1.8, 1.1.9 and 1.1.10 do not change the helpers.

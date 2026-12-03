@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "apple-shortcuts-mcp"
-version = "1.1.9"
+version = "1.1.10"
 description = "Local Apple Shortcuts MCP server for macOS"
 readme = "README.md"
 license = "MIT"
@@ -31,7 +31,7 @@ classifiers = [
   "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
-  "apple-mcp-common>=1.1.9,<2",
+  "apple-mcp-common>=1.1.10,<2",
   "mcp>=2.3.0,<3",
   "pydantic>=2.14.4",
 ]

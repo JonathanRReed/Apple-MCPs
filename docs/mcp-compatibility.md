@@ -22,7 +22,7 @@ form elicitation are never asked; they get `RECURRING_EVENT_SCOPE_REQUIRED` inst
 
 The official [conformance runner](https://github.com/modelcontextprotocol/conformance)
 is pinned to `0.2.0-alpha.12` with the frozen `2026-07-28` requirements. All
-scored scenarios passed locally. The runner also executes 13 unscored extension
+scored scenarios passed, for 1.1.10 in CI and not locally. The runner also executes 13 unscored extension
 or pending scenarios. Eleven of those fail, accounting for all 31 failed
 assertions in its aggregate output of 153 passed and 31 failed. They cover the
 optional Tasks extension and pending schema/header behavior. This release does
@@ -39,7 +39,7 @@ current and legacy modes. It validates tool discovery, input/output schemas,
 structured results, missing-tool errors, and reported versions. The same checks
 run against unpacked bundles through each manifest's launch command with
 `python scripts/bundle_smoke.py` after building the bundles. All 22 runs of each
-passed for 1.1.9. For 1.1.10 the protocol check ran in CI on the release commit and the bundle check was not repeated; the bundle manifests differ from 1.1.9 only in the version. The `start.sh` check with no `uv` on the PATH was run for 1.1.7 (unified server) and 1.1.6 (the others) and not repeated; 1.1.8, 1.1.9 and 1.1.10 do not change the start scripts.
+passed for 1.1.9. For 1.1.10 the protocol check ran in CI on the release commit. The bundle check was not run beforehand; the release workflow runs it on the tagged commit before anything is published, and the bundle manifests differ from 1.1.9 only in the version. The `start.sh` check with no `uv` on the PATH was run for 1.1.7 (unified server) and 1.1.6 (the others) and not repeated; 1.1.8, 1.1.9 and 1.1.10 do not change the start scripts.
 
 CI runs current and legacy conformance separately, plus protocol and Inspector
 checks. MCPB packaging uses `@anthropic-ai/mcpb@2.1.2` and Inspector uses
@@ -87,8 +87,9 @@ these servers. The next specification release is planned for March 30, 2027.
 
 ## Upgrade check
 
-1.1.10 adds one refusal and one manual check to the Mail package and changes
-no AppleScript, tool, schema, setting or default. The install-and-upgrade
+1.1.10 adds one refusal, a `suggestion` on a draft that times out, and one
+manual check to the Mail package. It changes no AppleScript, tool, schema,
+setting or default. The install-and-upgrade
 comparison below was not repeated for it. What was checked instead:
 
 - The generated tool definitions were regenerated from the 1.1.10 source and

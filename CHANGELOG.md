@@ -6,6 +6,17 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Upgrade notes
+Most setups keep working unchanged. No setting or default changed.
+- **Mail, with `APPLE_MAIL_MCP_VISIBLE_DRAFTS=false` and a safety mode below `full_access`: a reply or forward to a message that is itself in the Drafts mailbox is now refused** with `DRAFT_SOURCE_UNSUPPORTED`. In 1.1.7 through 1.1.9 that reply hung Mail. Reply to the received message instead, or write the text as a new draft with `mail_compose_draft`. Replies and forwards to messages in every other mailbox, replies that are sent, and drafts whose window stays open are unchanged.
+
+### Fixed
+- Mail: with drafts hidden, `mail_reply_message` on a message in the Drafts mailbox no longer hangs Mail. On macOS 27.0.1 and 27.2.1 the call never returned and Mail had to be force quit. Which Mail call blocks is still not known, so this is a refusal and not a repair: the server now returns `DRAFT_SOURCE_UNSUPPORTED` before anything is sent to Mail, for `mail_reply_message`, `mail_reply_latest_in_thread` and `mail_forward_message`, and for the same tools in Apple-Tools-MCP. The Drafts mailbox is recognised by name (`Drafts`, `[Gmail]/Drafts`, `[Google Mail]/Drafts`, `INBOX/Drafts`, `INBOX.Drafts`, any letter case); one with another name behaves as before. **This was not run against real Mail.** It is tested with Mail replaced by a stand-in, and #110 stays open until someone confirms it on a Mac. (#110, reported by @MVMcris)
+- Mail: a reply or forward saved as a draft that times out now says what to do. The error keeps its code (`REPLY_FAILED`, `FORWARD_FAILED` or `THREAD_REPLY_FAILED`) and gains a `suggestion`: do not retry yet, check that Mail still answers, quit and reopen it if not, and look in Drafts first. It used to mention only a permission prompt.
+
+### Added
+- Mail: `python -m apple_mail_mcp.check_drafts_reply`, a check a person runs against real Mail to confirm the refusal above. It creates one hidden draft with no recipients, sends nothing, and never tries the reply unless this version refuses it. The troubleshooting guide has the command and the expected output.
+
 ## [1.1.9] - 2026-12-02
 
 ### Upgrade notes

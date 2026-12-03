@@ -6,7 +6,7 @@ from subprocess import CompletedProcess, TimeoutExpired, run
 from tempfile import TemporaryDirectory
 from urllib.parse import quote, unquote
 
-from apple_mail_mcp.config import load_settings
+from apple_mail_mcp.config import VISIBLE_DRAFTS_ENV_VAR, load_settings
 from apple_mail_mcp.models import AttachmentRecord, DeleteRecord, DraftRecord, ForwardRecord, MailboxRecord, MarkRecord, MessageRecord, MessageSummary, MoveRecord, ReplyRecord, SendRecord
 
 FIELD_SEPARATOR = "\x1f"
@@ -15,11 +15,24 @@ RECORD_SEPARATOR = "\x1e"
 
 
 class MailBridgeError(Exception):
-    pass
+    # Set by errors that can tell the caller what to do next.
+    suggestion: str | None = None
 
 
 class MailScriptTimeoutError(MailBridgeError):
     pass
+
+
+class MailDraftsSourceError(MailBridgeError):
+    """A hidden reply or forward draft was asked for on a message that is itself in Drafts.
+
+    That combination has hung Mail (issue #110), and which Mail call blocks is
+    not known. So it is refused here, before any script runs.
+    """
+
+    def __init__(self, message: str, suggestion: str) -> None:
+        super().__init__(message)
+        self.suggestion = suggestion
 
 
 class MailSendStatusUnknownError(MailBridgeError):
@@ -45,6 +58,52 @@ def decode_message_id(message_id: str) -> tuple[str, str, str]:
         raise MailBridgeError(f"Invalid message_id: '{message_id}'.")
     account, mailbox, apple_id = (unquote(part) for part in parts)
     return account, mailbox, apple_id
+
+
+# The names Mail reports for a Drafts mailbox, lower case. The message id holds
+# a mailbox name and nothing about its role, and asking Mail which mailbox is
+# Drafts would be one more call that has never run against Mail. Whole names
+# only, so a folder such as "Projects/Drafts" is left alone. A Drafts mailbox
+# under another name is not recognised and behaves as it did in 1.1.9.
+DRAFTS_MAILBOX_NAMES = frozenset({"drafts", "[gmail]/drafts", "[google mail]/drafts", "inbox/drafts", "inbox.drafts"})
+
+
+def is_drafts_mailbox(mailbox: str) -> bool:
+    # Mail matches mailbox names without regard to case, so this does too.
+    return mailbox.strip().casefold() in DRAFTS_MAILBOX_NAMES
+
+
+def refuse_hidden_draft_from_drafts(message_id: str, action: str, send: bool, visible: bool) -> None:
+    """Refuse a hidden reply or forward draft whose source message is in Drafts.
+
+    Issue #110: with drafts hidden, a reply saved as a draft to a message in
+    the Drafts mailbox never returned and Mail had to be force quit. The call
+    is refused before anything is sent to Mail, which is safe whichever Mail
+    call was the one that blocked. A reply or forward that is sent, one whose
+    window stays open, and one to a message in any other mailbox are untouched.
+    """
+    if send or visible:
+        return
+    _account, mailbox, _apple_id = decode_message_id(message_id)
+    if not is_drafts_mailbox(mailbox):
+        return
+    raise MailDraftsSourceError(
+        f"DRAFT_SOURCE_UNSUPPORTED: This message is in the '{mailbox}' mailbox and {VISIBLE_DRAFTS_ENV_VAR} is off. "
+        f"A hidden {action} to a message in Drafts has hung Mail, so it was not attempted. "
+        f"Nothing was sent to Mail and no {action} draft was created.",
+        "Do not retry with this message_id. Reply to or forward the received message instead, or write the text "
+        "as a new draft with mail_compose_draft. See 'Mail: timeouts and sends' in the troubleshooting guide.",
+    )
+
+
+# A draft-mode reply or forward never sends, so its timeout keeps the ordinary
+# error code. It still must not invite a blind retry: stopping osascript does
+# not stop Mail, and Mail may be stuck.
+DRAFT_TIMEOUT_SUGGESTION = (
+    "Do not retry yet. Mail may have stopped responding, and the draft may or may not have been saved. "
+    "Call mail_list_mailboxes: if that also times out, ask the user to quit Mail (force quit if it will not quit) "
+    "and open it again. Then check the Drafts mailbox for the draft before trying again, or a second copy may be created."
+)
 
 
 def _restore_text(value: str) -> str:
@@ -297,6 +356,7 @@ class AppleMailBridge:
         visible: bool = True,
     ) -> ReplyRecord:
         account, mailbox, apple_id = decode_message_id(message_id)
+        refuse_hidden_draft_from_drafts(message_id, "reply", send, visible)
         try:
             raw = self._run_script(
                 "reply_message.applescript",
@@ -314,6 +374,7 @@ class AppleMailBridge:
         except MailScriptTimeoutError as exc:
             # A draft-mode reply never sends, so its timeout is an ordinary failure.
             if not send:
+                exc.suggestion = DRAFT_TIMEOUT_SUGGESTION
                 raise
             raise _send_status_unknown(exc, "sent the reply", from_account or account) from exc
         rows = _split_records(raw)
@@ -341,6 +402,7 @@ class AppleMailBridge:
         visible: bool = True,
     ) -> ForwardRecord:
         account, mailbox, apple_id = decode_message_id(message_id)
+        refuse_hidden_draft_from_drafts(message_id, "forward", send, visible)
         try:
             # A forward with a body copies the original's attachments here to add them back.
             with TemporaryDirectory(prefix="apple-mail-mcp-") as attachment_dir:
@@ -361,6 +423,7 @@ class AppleMailBridge:
         except MailScriptTimeoutError as exc:
             # A draft-mode forward never sends, so its timeout is an ordinary failure.
             if not send:
+                exc.suggestion = DRAFT_TIMEOUT_SUGGESTION
                 raise
             raise _send_status_unknown(exc, "sent the forward", from_account or account) from exc
         rows = _split_records(raw)

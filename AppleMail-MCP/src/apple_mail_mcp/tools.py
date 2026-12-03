@@ -10,7 +10,7 @@ from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnot
 from pydantic import Field
 
 from apple_mail_mcp.config import VISIBLE_DRAFTS_ENV_VAR, Settings, load_settings
-from apple_mail_mcp.mail_bridge import AppleMailBridge, MailBridgeError, MailSendStatusUnknownError
+from apple_mail_mcp.mail_bridge import AppleMailBridge, MailBridgeError, MailDraftsSourceError, MailSendStatusUnknownError, refuse_hidden_draft_from_drafts
 from apple_mail_mcp.models import (
     DeleteRecord,
     DraftRecord,
@@ -450,6 +450,15 @@ def mail_reply_latest_in_thread_tool(
     limit: int = 25,
 ) -> ReplyRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_reply_latest_in_thread")
+    # The thread is looked up in the anchor's own mailbox, so an anchor in
+    # Drafts means a reply to a message in Drafts. Refuse the hidden one here,
+    # before the lookup reaches Mail (issue #110).
+    refuse_hidden_draft_from_drafts(
+        message_id,
+        "reply",
+        send=settings.safety_profile == SafetyProfile.FULL_ACCESS,
+        visible=settings.visible_drafts,
+    )
     thread = mail_get_thread_tool(bridge, settings, message_id=message_id, limit=limit)
     latest_message_id = thread.messages[-1].message_id if thread.messages else message_id
     return mail_reply_message_tool(
@@ -631,8 +640,10 @@ def mail_reply_message(
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailSendStatusUnknownError as exc:
         return error_response("SEND_STATUS_UNKNOWN", str(exc), exc.suggestion)
+    except MailDraftsSourceError as exc:
+        return error_response("DRAFT_SOURCE_UNSUPPORTED", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("REPLY_FAILED", str(exc))
+        return error_response("REPLY_FAILED", str(exc), exc.suggestion)
 
 
 def mail_forward_message(
@@ -658,8 +669,10 @@ def mail_forward_message(
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailSendStatusUnknownError as exc:
         return error_response("SEND_STATUS_UNKNOWN", str(exc), exc.suggestion)
+    except MailDraftsSourceError as exc:
+        return error_response("DRAFT_SOURCE_UNSUPPORTED", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("FORWARD_FAILED", str(exc))
+        return error_response("FORWARD_FAILED", str(exc), exc.suggestion)
 
 
 def mail_mark_message(
@@ -772,8 +785,10 @@ def mail_reply_latest_in_thread(
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailSendStatusUnknownError as exc:
         return error_response("SEND_STATUS_UNKNOWN", str(exc), exc.suggestion)
+    except MailDraftsSourceError as exc:
+        return error_response("DRAFT_SOURCE_UNSUPPORTED", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("THREAD_REPLY_FAILED", str(exc))
+        return error_response("THREAD_REPLY_FAILED", str(exc), exc.suggestion)
 
 
 def mail_archive_thread(

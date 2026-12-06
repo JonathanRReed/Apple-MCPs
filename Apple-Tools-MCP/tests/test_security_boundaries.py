@@ -80,7 +80,6 @@ SCOPE_VARS = (
     "APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS",
 )
 
-# Bridge methods that change something, per domain.
 WRITES = {
     "mail": {"compose_draft", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message"},
     "calendar": {"create_event", "update_event", "delete_event"},

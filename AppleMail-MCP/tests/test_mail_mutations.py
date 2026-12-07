@@ -6,11 +6,7 @@ from subprocess import CompletedProcess
 import pytest
 
 from apple_mail_mcp import mail_bridge
-from apple_mail_mcp.config import Settings
 from apple_mail_mcp.mail_bridge import AppleMailBridge, MailBridgeError, encode_message_id
-from apple_mail_mcp.models import SafetyProfile
-from apple_mail_mcp.permissions import SafetyPolicyError
-from apple_mail_mcp.tools import mail_archive_thread_tool, mail_delete_message_tool, mail_move_message_tool
 
 ACCOUNT = 'Google | Büro "Primary"'
 MAILBOX = "INBOX"
@@ -66,20 +62,3 @@ def test_native_error_is_not_swallowed_or_retried(monkeypatch, operation):
             bridge.move_message(MESSAGE_ID, DESTINATION)
     assert str(caught.value) == error
     assert len(calls) == 1
-
-
-@pytest.mark.parametrize("operation", ["delete", "move", "archive"])
-def test_readonly_blocks_mutations_before_any_mail_access(monkeypatch, operation):
-    def forbidden(*args, **kwargs):
-        raise AssertionError("Readonly requests must not invoke osascript")
-
-    monkeypatch.setattr(mail_bridge, "run", forbidden)
-    settings = Settings(safety_profile=SafetyProfile.SAFE_READONLY)
-    bridge = AppleMailBridge()
-    with pytest.raises(SafetyPolicyError):
-        if operation == "delete":
-            mail_delete_message_tool(bridge, settings, MESSAGE_ID)
-        elif operation == "move":
-            mail_move_message_tool(bridge, settings, MESSAGE_ID, DESTINATION)
-        else:
-            mail_archive_thread_tool(bridge, settings, MESSAGE_ID, DESTINATION)

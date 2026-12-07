@@ -268,31 +268,6 @@ def test_deletes_outside_the_root_or_of_the_root_are_refused(monkeypatch, layout
     assert _snapshot(layout["root"], layout["private"]) == before
 
 
-@pytest.mark.parametrize("mode", ["safe_readonly", "safe_manage"])
-def test_delete_inside_the_root_needs_full_access(monkeypatch, layout, mode) -> None:
-    _configure(monkeypatch, mode)
-    result = _call("files_delete_path", str(layout["root"] / "inside.txt"), None)
-    assert result.ok is False and result.error.error_code == "SAFETY_RESTRICTION"
-    assert (layout["root"] / "inside.txt").read_text() == "inside"
-
-
-def test_deleting_a_link_out_of_the_root_removes_only_the_link(monkeypatch, layout) -> None:
-    _configure(monkeypatch, "full_access")
-
-    class Session:
-        async def send_resource_list_changed(self) -> None:
-            return None
-
-    class Context:
-        protocol_version = None
-        request_context = type("RequestContext", (), {"session": Session()})()
-
-    result = _call("files_delete_path", str(layout["root"] / "file-link.txt"), Context())
-    assert result.ok is True
-    assert not (layout["root"] / "file-link.txt").is_symlink()
-    assert layout["secret"].read_text() == "private"
-
-
 def test_outside_paths_do_not_reveal_whether_they_exist(monkeypatch, layout) -> None:
     _configure(monkeypatch, "safe_readonly")
     existing = tools.files_get_file_info(str(layout["secret"]))

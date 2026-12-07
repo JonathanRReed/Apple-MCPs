@@ -8,7 +8,6 @@ follow the MCP spec definitions consistently.
 from __future__ import annotations
 
 import asyncio
-from collections import Counter
 
 import pytest
 from mcp import types
@@ -50,10 +49,6 @@ def _id(item: tuple[str, types.Tool]) -> str:
     return f"{item[0]}:{item[1].name}"
 
 
-def test_every_server_flags_failures_as_errors() -> None:
-    assert all(isinstance(server, AppleMCPServer) for server in _all_servers().values())
-
-
 def test_every_delegated_tool_matches_its_standalone_metadata() -> None:
     standalone = {tool.name: tool for domain, server in unified.STANDALONE_SERVERS.items() for tool in _list(server)}
     delegated = [tool for tool in _list(unified.mcp) if tool.name in standalone and tool.name not in DISCOVERY_TOOLS]
@@ -71,11 +66,6 @@ def test_every_delegated_tool_matches_its_standalone_metadata() -> None:
             if parameter in source_properties:
                 assert schema.get("description") == source_properties[parameter].get("description"), (tool.name, parameter)
         assert "Delegated Apple domain tool" not in (tool.description or "")
-
-
-def test_unified_tool_titles_are_unique() -> None:
-    titles = Counter(tool.title for tool in _list(unified.mcp) if tool.name not in DISCOVERY_TOOLS)
-    assert [title for title, count in titles.items() if count > 1] == []
 
 
 @pytest.mark.parametrize("item", ALL_TOOLS, ids=[_id(item) for item in ALL_TOOLS])

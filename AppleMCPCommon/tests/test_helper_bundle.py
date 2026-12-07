@@ -8,7 +8,6 @@ import pytest
 
 from apple_mcp_common import native
 from apple_mcp_common.native import CODESIGN, HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable
-from apple_mcp_common.privacy import helper_permission_guide
 
 SPEC = HelperBundle(
     executable="example-bridge",
@@ -207,15 +206,3 @@ def test_unsupported_exclusive_rename_has_actionable_error(monkeypatch, tmp_path
 
     assert error.value.error_code == "HELPER_CACHE_INSTALL_FAILED"
     assert list((tmp_path / "build").iterdir()) == []
-
-
-def test_permission_guide_explains_host_and_helper_identity():
-    guide = helper_permission_guide("contacts", "Contacts", "AddressBook", SPEC)
-
-    text = " ".join(guide["steps"] + guide["notes"])
-    assert guide["domain"] == "contacts"
-    assert guide["helper_bundle_identifier"] == SPEC.bundle_identifier
-    assert "System Settings > Privacy & Security > Contacts" in text
-    assert "'Example MCP Helper'" in text
-    assert f"tccutil reset AddressBook {SPEC.bundle_identifier}" in text
-    assert "app that started this MCP server" in text

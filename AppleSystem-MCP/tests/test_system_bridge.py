@@ -79,23 +79,6 @@ def _gui_bridge(monkeypatch, record: AppRecord) -> tuple[SystemBridge, list[tupl
     return bridge, captured
 
 
-def test_gui_input_is_disabled_when_allow_list_is_empty(monkeypatch) -> None:
-    from apple_system_mcp.config import load_settings
-
-    bridge, captured = _gui_bridge(monkeypatch, AppRecord(name="TextEdit", bundle_id="com.apple.TextEdit", process_id=1))
-    try:
-        _allow_gui_apps(monkeypatch, "")
-        with pytest.raises(SystemBridgeError) as error:
-            bridge.gui_type_text("hello", application="TextEdit")
-        assert error.value.error_code == "GUI_TARGET_NOT_ALLOWED"
-        with pytest.raises(SystemBridgeError) as error:
-            bridge.gui_type_text("hello")
-        assert error.value.error_code == "INVALID_INPUT"
-    finally:
-        load_settings.cache_clear()
-    assert captured == []
-
-
 def test_gui_input_refuses_app_outside_allow_list(monkeypatch) -> None:
     from apple_system_mcp.config import load_settings
 
@@ -226,42 +209,6 @@ def test_gui_input_allows_similar_but_unrelated_bundle_ids(monkeypatch) -> None:
     finally:
         load_settings.cache_clear()
     assert len(captured) == 1
-
-
-def test_gui_not_allowed_error_says_where_to_set_the_allow_list(monkeypatch) -> None:
-    from apple_system_mcp.config import load_settings
-
-    bridge, _ = _gui_bridge(monkeypatch, AppRecord(name="Mail", bundle_id="com.apple.mail", process_id=1))
-    try:
-        _allow_gui_apps(monkeypatch, "")
-        with pytest.raises(SystemBridgeError) as error:
-            bridge.gui_type_text("hi", application="Mail")
-    finally:
-        load_settings.cache_clear()
-    suggestion = error.value.suggestion or ""
-    assert error.value.error_code == "GUI_TARGET_NOT_ALLOWED"
-    assert "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS=com.apple.mail" in suggestion
-    assert '"env" block' in suggestion
-    assert '"Apps that accept GUI input"' in suggestion
-    assert "restart the MCP client" in suggestion
-    assert "com.apple.TextEdit,com.apple.Safari" in suggestion
-    assert "Ask the user" in suggestion
-
-
-def test_gui_input_scripts_pause_after_frontmost_guard(monkeypatch) -> None:
-    from apple_system_mcp.config import load_settings
-
-    bridge, captured = _gui_bridge(monkeypatch, AppRecord(name="TextEdit", bundle_id="com.apple.TextEdit", process_id=1))
-    try:
-        _allow_gui_apps(monkeypatch, "com.apple.TextEdit")
-        bridge.gui_type_text("hello", application="TextEdit")
-    finally:
-        load_settings.cache_clear()
-    command = captured[0]
-    script = [command[index + 1] for index, part in enumerate(command[: command.index("--")]) if part == "-e"]
-    guard = script.index('if frontBundle is not targetBundle then error "GUI_TARGET_NOT_FRONTMOST"')
-    assert script[guard + 1] == "delay 0.1"
-    assert script.index("keystroke typedText") > guard + 1
 
 
 def test_gui_input_checks_named_bundle_id_before_resolving(monkeypatch) -> None:

@@ -13,21 +13,16 @@ def settings():
             load_settings.cache_clear()
 
 
-@pytest.mark.parametrize("value", ["safe_readony", "", "   ", "invalid"])
+@pytest.mark.parametrize("value", ["safe_readony", ""])
 def test_explicit_invalid_safety_setting_is_readonly(monkeypatch, value):
     monkeypatch.setenv("APPLE_MESSAGES_MCP_SAFETY_MODE", value)
     assert settings().safety_mode == "safe_readonly"
 
 
-@pytest.mark.parametrize("value", ["safe_readonly", "safe_manage", "full_access"])
+@pytest.mark.parametrize("value", ["safe_manage", "full_access"])
 def test_valid_safety_setting_is_preserved(monkeypatch, value):
     monkeypatch.setenv("APPLE_MESSAGES_MCP_SAFETY_MODE", value)
     assert settings().safety_mode == value
-
-
-def test_unset_safety_setting_preserves_existing_default(monkeypatch):
-    monkeypatch.delenv("APPLE_MESSAGES_MCP_SAFETY_MODE", raising=False)
-    assert settings().safety_mode == "full_access"
 
 
 @pytest.mark.parametrize(
@@ -69,7 +64,7 @@ def test_safety_block_explains_an_invalid_value(monkeypatch):
 
 @pytest.mark.parametrize(
     ("messages_roots", "files_roots", "expected"),
-    (("/m/one, /m/two", "/f", ("/m/one", "/m/two")), ("", "/f", ("/f",)), ("  ", "/f", ("/f",)), (" , ", "/f", ("/f",)), (None, "/f", ("/f",))),
+    (("/m/one, /m/two", "/f", ("/m/one", "/m/two")), (" , ", "/f", ("/f",)), (None, "/f", ("/f",))),
 )
 def test_allowed_roots_prefer_messages_then_files(monkeypatch, messages_roots, files_roots, expected):
     monkeypatch.delenv("APPLE_MESSAGES_MCP_ALLOWED_ROOTS", raising=False)

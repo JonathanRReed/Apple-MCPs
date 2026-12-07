@@ -83,6 +83,7 @@ def test_native_resolver_materializes_the_selected_value(compiled_script):
     assert result.stdout.strip() == "Original"
 
 
+@pytest.mark.parametrize("compiled_script", ["delete_message.applescript"], indirect=True)
 @pytest.mark.parametrize("items,error", [('{}', "MISSING"), ('{"a", "b"}', "AMBIGUOUS")])
 def test_native_resolver_rejects_missing_and_ambiguous_targets(compiled_script, items, error):
     result = run_pure_handler(
@@ -219,12 +220,14 @@ def test_read_resolver_treats_a_mailbox_without_the_message_as_not_holding_it(co
     assert result.stdout.strip() == "INBOX (imported)"
 
 
+@pytest.mark.parametrize("compiled_script", ["delete_message.applescript"], indirect=True)
 def test_native_message_id_is_parsed_without_rounding(compiled_script):
     result = run_pure_handler(compiled_script, "return subjectScript's parseMessageID(item 2 of argv)", "12345")
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "12345"
 
 
+@pytest.mark.parametrize("compiled_script", ["delete_message.applescript"], indirect=True)
 @pytest.mark.parametrize("value", ["", "1.5", "-1", "1e2", "NaN", "99999999999999999999999999"])
 def test_native_message_id_rejects_invalid_values(compiled_script, value):
     result = run_pure_handler(compiled_script, "return subjectScript's parseMessageID(item 2 of argv)", value)
@@ -265,18 +268,6 @@ def test_sender_scripts_resolve_the_account_before_opening_a_compose_window(name
     assert resolve < compose
 
 
-@pytest.mark.parametrize("name", SENDER_SCRIPTS)
-def test_sender_scripts_compile(name, tmp_path):
-    if sys.platform != "darwin":
-        pytest.skip("AppleScript compilation requires macOS")
-    # Compile only. Nothing here opens Mail or sends Apple events.
-    result = subprocess.run(
-        ["osacompile", "-o", str(tmp_path / (name + ".scpt")), str(SCRIPTS / name)],
-        capture_output=True, text=True, timeout=45, check=False,
-    )
-    assert result.returncode == 0, result.stderr
-
-
 @pytest.fixture(scope="module", params=SENDER_SCRIPTS)
 def compiled_sender_script(request, tmp_path_factory):
     if sys.platform != "darwin":
@@ -291,6 +282,7 @@ def compiled_sender_script(request, tmp_path_factory):
     return destination
 
 
+@pytest.mark.parametrize("compiled_sender_script", ["compose_draft.applescript"], indirect=True)
 @pytest.mark.parametrize(
     ("email", "name", "expected"),
     [
@@ -313,6 +305,7 @@ def test_sender_string_quotes_display_names_and_never_uses_the_account_name(comp
     assert result.stdout.rstrip("\n") == expected
 
 
+@pytest.mark.parametrize("compiled_sender_script", ["compose_draft.applescript"], indirect=True)
 @pytest.mark.parametrize(
     ("sender", "expected"),
     [

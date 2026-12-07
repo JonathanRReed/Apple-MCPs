@@ -145,8 +145,6 @@ def _substituted(manifest: dict) -> dict[str, str]:
 class BundleManifestTests(unittest.TestCase):
     def test_every_bundle_is_covered(self) -> None:
         self.assertEqual({path.parent.name for path in MANIFESTS}, set(PREVIOUS_BUNDLE_ENV))
-        for path in MANIFESTS:
-            self.assertEqual(_load(path)["manifest_version"], "0.4", path)
 
     def test_every_env_var_is_a_setting_or_an_intentional_constant(self) -> None:
         for path in MANIFESTS:

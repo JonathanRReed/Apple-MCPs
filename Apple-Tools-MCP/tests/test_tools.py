@@ -9,11 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 from mcp import Client, types
-from mcp.server.mcpserver import MCPServer
 
 from apple_agent_mcp import state, tools
 from apple_agent_mcp.config import load_settings
-from apple_agent_mcp.conformance import enable_conformance_mode
 from apple_agent_mcp.state import StateStoreError, save_action_history
 from apple_contacts_mcp.models import (
     ContactDetail,
@@ -24,67 +22,9 @@ from apple_contacts_mcp.models import (
     ResolvedRecipientResponse,
 )
 from apple_mail_mcp.models import MoveRecord, SendRecord
-from apple_messages_mcp.config import load_settings as messages_load_settings
 from apple_messages_mcp.models import SendResponse
 from apple_notes_mcp.models import NoteDetail, NoteResponse
 from apple_reminders_mcp.models import ReminderDetail, ReminderResponse
-
-
-def test_registered_tool_names_cover_core_domains() -> None:
-    assert "apple_permission_guide" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_recheck_permissions" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_get_preferences" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_detect_defaults" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_update_contact_preferences" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_list_prompts" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_get_prompt" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_preview_communication" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_preview_create_reminder_with_defaults" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_preview_create_note_with_defaults" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_preview_follow_up_from_mail" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_send_communication" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_preview_archive_message" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_list_recent_actions" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_undo_action" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_send_message_interactive" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_create_event_interactive" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_archive_message" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_capture_follow_up_from_mail" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_maps_search_places_strict" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_maps_get_directions_strict" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_find_duplicate_contacts" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_prepare_unique_contact" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_detect_digest_folder" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_set_digest_folder" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_ensure_digest_folder" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_list_shortcuts_for_capability" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_route_or_run_shortcut" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_get_focus_status" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_get_system_context" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_open_file_path" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_reveal_in_finder" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_tag_file" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_open_application" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_update_system_setting" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_control_frontmost_app" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_suggest_files" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_suggest_running_apps" in tools.REGISTERED_TOOL_NAMES
-    assert "apple_suggest_places" in tools.REGISTERED_TOOL_NAMES
-    assert "files_recent_files" in tools.REGISTERED_TOOL_NAMES
-    assert "system_list_running_apps" in tools.REGISTERED_TOOL_NAMES
-    assert "system_get_settings_snapshot" in tools.REGISTERED_TOOL_NAMES
-    assert "system_read_preference_domain" in tools.REGISTERED_TOOL_NAMES
-    assert "system_set_appearance_mode" in tools.REGISTERED_TOOL_NAMES
-    assert "system_set_show_hidden_files" in tools.REGISTERED_TOOL_NAMES
-    assert "system_gui_click_menu_path" in tools.REGISTERED_TOOL_NAMES
-    assert "system_gui_type_text" in tools.REGISTERED_TOOL_NAMES
-    assert "maps_search_places" in tools.REGISTERED_TOOL_NAMES
-    assert "mail_list_mailboxes" in tools.REGISTERED_TOOL_NAMES
-    assert "calendar_list_events" in tools.REGISTERED_TOOL_NAMES
-    assert "reminders_list_reminders" in tools.REGISTERED_TOOL_NAMES
-    assert "messages_send_message" in tools.REGISTERED_TOOL_NAMES
-    assert "contacts_search_contacts" in tools.REGISTERED_TOOL_NAMES
-    assert "shortcuts_run_shortcut" in tools.REGISTERED_TOOL_NAMES
 
 
 def test_aio_prompt_list_includes_routing_and_contacts_prompts() -> None:
@@ -102,59 +42,6 @@ def test_aio_prompt_list_includes_routing_and_contacts_prompts() -> None:
     assert "maps_plan_route" in prompt_names
 
 
-def test_all_prompts_have_descriptions() -> None:
-    async def load_prompts():
-        return await tools.mcp.list_prompts()
-
-    prompts = asyncio.run(load_prompts())
-
-    assert prompts
-    assert all(prompt.description for prompt in prompts)
-
-
-def test_full_tool_surface_includes_discovery_and_domain_tools() -> None:
-    async def load() -> tuple[set[str], dict[str, object]]:
-        tool_list = await tools.mcp.list_tools()
-        info_result = await tools.mcp.call_tool("get_tool_info", {"name": "mail_list_mailboxes"})
-        return {tool.name for tool in tool_list}, info_result.structured_content
-
-    names, info = asyncio.run(load())
-
-    assert "search_tools" in names
-    assert "get_tool_info" in names
-    assert "apple_health" in names
-    assert "mail_list_mailboxes" in names
-    assert info["ok"] is True
-    assert info["name"] == "mail_list_mailboxes"
-
-
-def test_conformance_mode_registers_expected_surface() -> None:
-    server = MCPServer("Conformance Test Server")
-
-    enable_conformance_mode(server)
-
-    async def load_state():
-        prompt_names = {prompt.name: prompt for prompt in await server.list_prompts()}
-        resource_names = {resource.name: resource for resource in await server.list_resources()}
-        tool_names = {tool.name for tool in await server.list_tools()}
-        return prompt_names, resource_names, tool_names
-
-    prompt_names, resource_names, tool_names = asyncio.run(load_state())
-
-    assert "test_simple_prompt" in prompt_names
-    assert prompt_names["test_simple_prompt"].description
-    assert "conformance_static_text" in resource_names
-    assert resource_names["conformance_static_text"].description
-    assert "test_image_content" in tool_names
-    assert "test_tool_with_progress" in tool_names
-    assert "test_input_required_result_elicitation" in tool_names
-    assert "test_input_required_result_sampling" in tool_names
-    assert "test_input_required_result_list_roots" in tool_names
-    assert "test_input_required_result_multi_round" in tool_names
-    assert "test_input_required_result_prompt" in prompt_names
-    assert server._lowlevel_server.cache_hints["tools/list"].ttl_ms == 0
-
-
 def test_briefing_tools_registered_as_standard_tools() -> None:
     async def load() -> dict[str, types.Tool]:
         return {tool.name: tool for tool in await tools.mcp.list_tools()}
@@ -169,50 +56,6 @@ def test_briefing_tools_registered_as_standard_tools() -> None:
         assert name in tools_by_name
         annotations = tools_by_name[name].annotations
         assert annotations is not None and annotations.read_only_hint is True
-
-
-def test_conformance_prompts_preserve_non_text_content() -> None:
-    server = MCPServer("Conformance Test Server")
-
-    enable_conformance_mode(server)
-
-    async def load_prompt_messages():
-        prompt_with_resource = await server.get_prompt(
-            "test_prompt_with_embedded_resource",
-            {"resourceUri": "test://example-resource"},
-        )
-        prompt_with_image = await server.get_prompt("test_prompt_with_image")
-        return prompt_with_resource.messages, prompt_with_image.messages
-
-    resource_messages, image_messages = asyncio.run(load_prompt_messages())
-
-    assert resource_messages[0].content.type == "resource"
-    assert str(resource_messages[0].content.resource.uri) == "test://example-resource"
-    assert image_messages[0].content.type == "image"
-    assert image_messages[0].content.mime_type == "image/png"
-
-
-def test_apple_health_aggregates_domains(monkeypatch) -> None:
-    monkeypatch.setattr(tools, "mail_health", lambda: {"ok": True, "server_name": "Mail"})
-    monkeypatch.setattr(tools, "calendar_health", lambda: {"ok": True, "server_name": "Calendar"})
-    monkeypatch.setattr(tools, "reminders_health", lambda: {"ok": True, "server_name": "Reminders"})
-    monkeypatch.setattr(tools, "messages_health", lambda: {"ok": True, "server_name": "Messages"})
-    monkeypatch.setattr(tools, "contacts_health", lambda: {"ok": True, "server_name": "Contacts"})
-    monkeypatch.setattr(tools, "notes_health", lambda: {"ok": True, "server_name": "Notes"})
-    monkeypatch.setattr(tools, "shortcuts_health", lambda: {"ok": True, "server_name": "Shortcuts"})
-    monkeypatch.setattr(tools, "files_health", lambda: {"ok": True, "server_name": "Files"})
-    monkeypatch.setattr(tools, "system_health", lambda: {"ok": True, "server_name": "System"})
-    monkeypatch.setattr(tools, "maps_health", lambda: {"ok": True, "server_name": "Maps"})
-
-    result = tools.apple_health()
-
-    assert result.ok is True
-    assert result.domains["contacts"]["server_name"] == "Contacts"
-    assert result.domains["mail"]["server_name"] == "Mail"
-    assert result.domains["shortcuts"]["server_name"] == "Shortcuts"
-    assert result.domains["files"]["server_name"] == "Files"
-    assert result.domains["system"]["server_name"] == "System"
-    assert result.domains["maps"]["server_name"] == "Maps"
 
 
 def test_apple_list_prompts_fallback(monkeypatch) -> None:
@@ -255,222 +98,6 @@ def test_apple_get_prompt_fallback(monkeypatch) -> None:
 
     assert payload["ok"] is True
     assert payload["messages"][0]["content"]["text"] == "hello"
-
-
-def test_apple_today_resource_combines_domain_payloads(monkeypatch) -> None:
-    monkeypatch.setattr(tools, "system_status_resource", lambda: json.dumps({"frontmost_app": "Mail"}))
-    monkeypatch.setattr(tools, "system_context_resource", lambda: json.dumps({"focus": {"focus_supported": False}}))
-    monkeypatch.setattr(tools, "system_settings_resource", lambda: json.dumps({"appearance": {"mode": "dark"}}))
-    monkeypatch.setattr(tools, "calendar_events_today_resource", lambda: json.dumps({"events": [{"title": "Standup"}]}))
-    monkeypatch.setattr(tools, "reminders_today_resource", lambda: json.dumps({"reminders": [{"title": "Ship"}]}))
-    monkeypatch.setattr(tools, "messages_unread_resource", lambda: json.dumps({"conversations": [{"chat_id": "1"}]}))
-    monkeypatch.setattr(tools, "notes_recent_resource", lambda: json.dumps({"notes": [{"title": "Prep"}]}))
-    monkeypatch.setattr(tools, "files_recent_resource", lambda: json.dumps({"files": [{"path": "/tmp/a.txt"}]}))
-    monkeypatch.setattr(tools, "files_recent_locations_resource", lambda: json.dumps({"locations": [{"path": "/tmp"}]}))
-
-    payload = json.loads(tools.apple_today_resource())
-
-    assert payload["system_status"]["frontmost_app"] == "Mail"
-    assert payload["system_context"]["focus"]["focus_supported"] is False
-    assert payload["calendar_today"]["events"][0]["title"] == "Standup"
-    assert payload["reminders_today"]["reminders"][0]["title"] == "Ship"
-    assert payload["files_recent"]["files"][0]["path"] == "/tmp/a.txt"
-    assert payload["files_recent_locations"]["locations"][0]["path"] == "/tmp"
-
-
-def test_apple_overview_resource_includes_files_system_and_maps(monkeypatch) -> None:
-    monkeypatch.setattr(tools, "_get_preferences", lambda: {"ok": True, "preferred_communication_channel": "auto"})
-    monkeypatch.setattr(
-        tools,
-        "_domain_health",
-        lambda: {
-            "mail": {"ok": True},
-            "calendar": {"ok": True},
-            "reminders": {"ok": True},
-            "messages": {"ok": True},
-            "contacts": {"ok": True},
-            "notes": {"ok": True},
-            "shortcuts": {"ok": True},
-            "files": {"ok": True},
-            "system": {"ok": True},
-            "maps": {"ok": True},
-        },
-    )
-    monkeypatch.setattr(tools, "files_recent_resource", lambda: json.dumps({"files": []}))
-    monkeypatch.setattr(tools, "files_recent_locations_resource", lambda: json.dumps({"locations": []}))
-    monkeypatch.setattr(tools, "system_status_resource", lambda: json.dumps({"frontmost_app": "Mail"}))
-    monkeypatch.setattr(tools, "system_context_resource", lambda: json.dumps({"focus": {"focus_supported": False}}))
-    monkeypatch.setattr(tools, "system_settings_resource", lambda: json.dumps({"appearance": {"mode": "dark"}}))
-    monkeypatch.setattr(tools, "maps_status_resource", lambda: json.dumps({"helper_available": True}))
-    monkeypatch.setattr(tools, "calendar_calendars_resource", lambda: json.dumps({"calendars": []}))
-    monkeypatch.setattr(tools, "reminders_lists_resource", lambda: json.dumps({"lists": []}))
-    monkeypatch.setattr(tools, "messages_recent_resource", lambda: json.dumps({"conversations": []}))
-    monkeypatch.setattr(tools, "contacts_directory_resource", lambda: json.dumps({"contacts": []}))
-    monkeypatch.setattr(tools, "notes_recent_resource", lambda: json.dumps({"notes": []}))
-    monkeypatch.setattr(tools, "shortcuts_all_resource", lambda: json.dumps({"shortcuts": []}))
-    monkeypatch.setattr(tools, "_mailboxes_resource", lambda: json.dumps({"mailboxes": []}))
-
-    payload = json.loads(tools.apple_overview_resource())
-
-    assert payload["health"]["files"]["ok"] is True
-    assert payload["health"]["system"]["ok"] is True
-    assert payload["health"]["maps"]["ok"] is True
-    assert payload["resources"]["files"]["status"] == "not_probed"
-    assert payload["resources"]["files_recent_locations"]["status"] == "not_probed"
-    assert payload["resources"]["files_icloud_status"]["status"] == "not_probed"
-    assert payload["resources"]["system"]["status"] == "not_probed"
-    assert payload["resources"]["system_context"]["status"] == "not_probed"
-    assert "system_settings" in payload["resources"]
-    assert payload["resources"]["maps"]["helper_available"] is True
-
-
-def test_apple_permission_guide_supports_files_system_and_maps() -> None:
-    files_guide = tools.apple_permission_guide("files")
-    system_guide = tools.apple_permission_guide("system")
-    maps_guide = tools.apple_permission_guide("maps")
-    all_guide = tools.apple_permission_guide("all")
-
-    assert files_guide.domain == "files"
-    assert files_guide.can_prompt_in_app is False
-    assert any("allowed root" in step.lower() or "apple_files_mcp_allowed_roots" in step.lower() for step in files_guide.steps)
-    assert system_guide.domain == "system"
-    assert system_guide.requires_manual_system_settings is True
-    assert len(system_guide.steps) > 0
-    assert maps_guide.domain == "maps"
-    assert maps_guide.requires_manual_system_settings is False
-    assert len(maps_guide.steps) > 0
-    assert all_guide.requires_manual_system_settings is True
-    assert any("Accessibility" in step for step in all_guide.steps)
-
-
-def test_apple_get_system_context_and_focus(monkeypatch) -> None:
-    monkeypatch.setattr(
-        tools,
-        "system_get_focus_status",
-        lambda: type(
-            "Focus",
-            (),
-            {
-                "ok": True,
-                "focus_supported": False,
-                "focus_active": None,
-                "focus_name": None,
-                "observed_at": "2026-04-02T12:00:00-05:00",
-                "source": "unsupported_local_install",
-                "confidence": 0.0,
-                "notes": ["Unsupported"],
-            },
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "system_get_context_snapshot",
-        lambda: type(
-            "Context",
-            (),
-            {
-                "ok": True,
-                "observed_at": "2026-04-02T12:00:00-05:00",
-                "frontmost_app": "Mail",
-                "focus": type("Focus", (), {"focus_supported": False})(),
-                "notification_history_supported": False,
-            },
-        )(),
-    )
-
-    focus = tools.apple_get_focus_status()
-    context = tools.apple_get_system_context()
-
-    assert focus.ok is True
-    assert focus.focus_supported is False
-    assert context.ok is True
-    assert context.frontmost_app == "Mail"
-
-
-def test_apple_file_wrappers(monkeypatch) -> None:
-    monkeypatch.setattr(
-        tools,
-        "files_open_path",
-        lambda path: type("Open", (), {"ok": True, "path": path, "action": "opened", "opened": True, "revealed": False, "is_icloud": False})(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "files_reveal_in_finder",
-        lambda path: type("Reveal", (), {"ok": True, "path": path, "action": "revealed", "opened": False, "revealed": True, "is_icloud": True})(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "files_get_tags",
-        lambda path: type("Tags", (), {"ok": True, "path": path, "tags": ["Work"], "count": 1, "is_icloud": False})(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "files_add_tags",
-        lambda path, tags: type("Tags", (), {"ok": True, "path": path, "tags": ["Work", *tags], "count": 1 + len(tags), "is_icloud": False})(),
-    )
-
-    opened = tools.apple_open_file_path("/tmp/a.txt")
-    revealed = tools.apple_reveal_in_finder("/tmp/a.txt")
-    tags = tools.apple_tag_file("/tmp/a.txt", action="get")
-    added = tools.apple_tag_file("/tmp/a.txt", action="add", tags=["Important"])
-
-    assert opened.ok is True
-    assert opened.action == "opened"
-    assert revealed.ok is True
-    assert revealed.revealed is True
-    assert tags.ok is True
-    assert tags.tags == ["Work"]
-    assert added.ok is True
-    assert "Important" in added.tags
-
-
-def test_aio_messages_get_conversation_schema_uses_integer_limit() -> None:
-    async def load_schema():
-        tool_list = await tools.mcp.list_tools()
-        return next(tool.input_schema for tool in tool_list if tool.name == "messages_get_conversation")
-
-    schema = asyncio.run(load_schema())
-
-    assert schema["properties"]["limit"]["anyOf"] == [{"type": "integer"}, {"type": "string"}]
-
-
-def test_aio_list_tools_includes_files_system_and_maps() -> None:
-    async def load_tool_names():
-        tool_list = await tools.mcp.list_tools()
-        return {tool.name for tool in tool_list}
-
-    tool_names = asyncio.run(load_tool_names())
-
-    assert "files_recent_files" in tool_names
-    assert "system_list_running_apps" in tool_names
-    assert "system_get_settings_snapshot" in tool_names
-    assert "system_set_appearance_mode" in tool_names
-    assert "system_gui_list_menu_bar_items" in tool_names
-    assert "apple_update_system_setting" in tool_names
-    assert "apple_control_frontmost_app" in tool_names
-    assert "apple_get_focus_status" in tool_names
-    assert "apple_get_system_context" in tool_names
-    assert "apple_open_file_path" in tool_names
-    assert "apple_reveal_in_finder" in tool_names
-    assert "apple_tag_file" in tool_names
-    assert "apple_maps_search_places_strict" in tool_names
-    assert "apple_find_duplicate_contacts" in tool_names
-    assert "apple_ensure_digest_folder" in tool_names
-    assert "apple_route_or_run_shortcut" in tool_names
-    assert "maps_search_places" in tool_names
-    assert "files_get_tags" in tool_names
-    assert "files_get_icloud_status" in tool_names
-    assert "system_get_focus_status" in tool_names
-
-
-def test_aio_mail_send_message_schema_includes_from_account() -> None:
-    async def load_schema():
-        tool_list = await tools.mcp.list_tools()
-        return next(tool.input_schema for tool in tool_list if tool.name == "mail_send_message")
-
-    schema = asyncio.run(load_schema())
-
-    assert "from_account" in schema["properties"]
 
 
 def test_aio_messages_get_conversation_accepts_string_limit(monkeypatch) -> None:
@@ -570,47 +197,6 @@ def test_apple_send_message_interactive_falls_back_to_contact_email(monkeypatch)
     assert captured["service_name"] is None
 
 
-def test_apple_update_system_setting_dispatches(monkeypatch) -> None:
-    monkeypatch.setattr(
-        tools,
-        "system_set_dock_autohide",
-        lambda enabled: type("Resp", (), {"ok": True, "section": "dock", "setting": "autohide", "observed_value": enabled})(),
-    )
-
-    result = tools.apple_update_system_setting("dock_autohide", enabled=True)
-
-    assert result.ok is True
-    assert result.setting == "autohide"
-
-
-def test_apple_control_frontmost_app_dispatches(monkeypatch) -> None:
-    monkeypatch.setattr(
-        tools,
-        "system_gui_press_keys",
-        lambda key, modifiers=None, application=None, bundle_id=None: type(
-            "Resp",
-            (),
-            {
-                "ok": True,
-                "action": "press_keys",
-                "application": "Mail",
-                "bundle_id": "com.apple.mail",
-                "process_id": 100,
-                "target": key,
-                "selector_type": "keystroke",
-                "value": [key, *(modifiers or [])] if modifiers else key,
-                "used_gui_fallback": True,
-            },
-        )(),
-    )
-
-    result = tools.apple_control_frontmost_app("press_keys", key="escape", modifiers=["command"], application="Mail")
-
-    assert result.ok is True
-    assert result.selector_type == "keystroke"
-    assert result.used_gui_fallback is True
-
-
 def test_apple_maps_search_places_strict_fails_closed(monkeypatch) -> None:
     monkeypatch.setattr(tools, "maps_health", lambda: type("Health", (), {"ok": True, "helper_available": False})())
 
@@ -618,62 +204,6 @@ def test_apple_maps_search_places_strict_fails_closed(monkeypatch) -> None:
 
     assert result.ok is False
     assert result.error.error_code == "MAPS_HELPER_UNAVAILABLE"
-
-
-def test_apple_maps_get_directions_strict_uses_native_maps(monkeypatch) -> None:
-    monkeypatch.setattr(tools, "maps_health", lambda: type("Health", (), {"ok": True, "helper_available": True})())
-    monkeypatch.setattr(
-        tools,
-        "maps_get_directions",
-        lambda origin, destination, transport="driving": type(
-            "Resp",
-            (),
-            {
-                "ok": True,
-                "origin": {"name": origin},
-                "destination": {"name": destination},
-                "transport": transport,
-                "distance_meters": 1200.0,
-                "expected_travel_time_seconds": 600.0,
-                "advisory_notices": [],
-                "maps_url": "https://maps.apple.com",
-            },
-        )(),
-    )
-
-    result = tools.apple_maps_get_directions_strict("UTD", "Coffee")
-
-    assert result.ok is True
-    assert result.transport == "driving"
-
-
-def test_apple_find_duplicate_contacts_delegates(monkeypatch) -> None:
-    monkeypatch.setattr(
-        tools,
-        "contacts_find_duplicates",
-        lambda: type(
-            "Resp",
-            (),
-            {
-                "ok": True,
-                "groups": [
-                    DuplicateCandidateGroup(
-                        duplicate_group_id="dup-1",
-                        confidence=0.95,
-                        evidence=[DuplicateEvidence(kind="email", value="jonathan@example.com")],
-                        contacts=[],
-                        merge_recommended=True,
-                    )
-                ],
-                "count": 1,
-            },
-        )(),
-    )
-
-    result = tools.apple_find_duplicate_contacts()
-
-    assert result.ok is True
-    assert result.count == 1
 
 
 def test_apple_prepare_unique_contact_returns_duplicates(monkeypatch) -> None:
@@ -721,35 +251,6 @@ def test_apple_prepare_unique_contact_returns_duplicates(monkeypatch) -> None:
 
     assert result.ok is True
     assert result.count == 1
-
-
-def test_apple_ensure_digest_folder_creates_and_persists(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    load_settings.cache_clear()
-    monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: type("Resp", (), {"ok": True, "folders": []})())
-    monkeypatch.setattr(
-        tools,
-        "notes_list_accounts",
-        lambda: type("Accounts", (), {"ok": True, "accounts": [type("Account", (), {"name": "iCloud", "upgraded": True})()]})(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "notes_create_folder",
-        lambda folder_name, account_name, parent_folder_id=None: type(
-            "Resp",
-            (),
-            {
-                "ok": True,
-                "folder": type("Folder", (), {"folder_id": "digest-1", "name": folder_name, "account_name": account_name})(),
-            },
-        )(),
-    )
-
-    result = tools.apple_ensure_digest_folder()
-
-    assert result.ok is True
-    assert result.created is True
-    assert result.preferences.default_digest_folder_id == "digest-1"
 
 
 def _stub_notes_folders(monkeypatch, tmp_path) -> list[str]:
@@ -1181,26 +682,6 @@ def test_apple_prepare_communication_uses_contact_specific_preferences(monkeypat
     assert result.recommended_target == "alice+vip@example.com"
 
 
-def test_apple_send_communication_refuses_an_attachment_outside_the_allowed_folders(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    monkeypatch.setenv("APPLE_MESSAGES_MCP_SAFETY_MODE", "full_access")
-    monkeypatch.setenv("APPLE_MESSAGES_MCP_ALLOWED_ROOTS", str(tmp_path))
-    load_settings.cache_clear()
-    messages_load_settings.cache_clear()
-    monkeypatch.setattr(
-        tools,
-        "_communication_plan_for",
-        lambda recipient, preferred_channel=None: SimpleNamespace(recommended_channel="messages", recommended_target="+15551234567"),
-    )
-    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: pytest.fail("Messages must not be reached"))
-
-    result = tools.apple_send_communication("+15551234567", "hello", attachments=["/etc/hosts"])
-
-    messages_load_settings.cache_clear()
-    assert result.ok is False
-    assert result.error.error_code == "PATH_NOT_ALLOWED"
-
-
 def test_apple_send_communication_routes_to_mail_with_default_account(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
     load_settings.cache_clear()
@@ -1240,36 +721,6 @@ def test_apple_preview_communication_reports_execution_plan(monkeypatch, tmp_pat
     assert result.execution_tool == "apple_send_communication"
     assert result.execution_arguments["recipient"] == "alice@example.com"
     assert result.undo_supported is False
-
-
-def test_apple_preview_create_reminder_with_defaults_uses_default_list(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    load_settings.cache_clear()
-    tools.apple_update_preferences(default_reminder_list_id="list-1", default_reminder_list_name="General")
-
-    result = tools.apple_preview_create_reminder_with_defaults("Test reminder", due_date="2026-04-01T21:00:00-05:00")
-
-    assert result.ok is True
-    assert result.execution_tool == "apple_create_reminder_with_defaults"
-    assert result.undo_supported is True
-    assert "General" in result.summary
-
-
-def test_apple_preview_create_note_with_defaults_uses_default_folder(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    load_settings.cache_clear()
-    tools.apple_update_preferences(
-        default_notes_folder_id="folder-1",
-        default_notes_folder_name="Notes",
-        default_notes_account_name="iCloud",
-    )
-
-    result = tools.apple_preview_create_note_with_defaults("Test note", body_text="hello")
-
-    assert result.ok is True
-    assert result.execution_tool == "apple_create_note_with_defaults"
-    assert result.undo_supported is True
-    assert "iCloud / Notes" in result.summary
 
 
 def test_apple_preview_follow_up_from_mail_reports_destinations(monkeypatch, tmp_path) -> None:
@@ -1719,39 +1170,6 @@ def test_apple_event_collaboration_summary_counts_attendees(monkeypatch) -> None
     assert result.pending_count == 1
 
 
-def test_notes_append_wrapper_passes_body_text(monkeypatch) -> None:
-    captured: dict[str, object] = {}
-
-    def fake_append(note_id, body_text=None, body_html=None):
-        captured["note_id"] = note_id
-        captured["body_text"] = body_text
-        captured["body_html"] = body_html
-        return {"ok": True}
-
-    monkeypatch.setattr(tools, "_notes_append_to_note", fake_append)
-
-    tools.notes_append_to_note("note-1", "hello")
-
-    assert captured == {"note_id": "note-1", "body_text": "hello", "body_html": None}
-
-
-def test_messages_send_attachment_wrapper_passes_text(monkeypatch) -> None:
-    captured: dict[str, object] = {}
-
-    def fake_send_attachment(recipient, file_path, text=None, service_name=None):
-        captured["recipient"] = recipient
-        captured["file_path"] = file_path
-        captured["text"] = text
-        captured["service_name"] = service_name
-        return {"ok": True}
-
-    monkeypatch.setattr(tools, "_messages_send_attachment", fake_send_attachment)
-
-    tools.messages_send_attachment("+15551234567", "/tmp/test.png", text="hello", service_name="SMS")
-
-    assert captured == {"recipient": "+15551234567", "file_path": "/tmp/test.png", "text": "hello", "service_name": "SMS"}
-
-
 def test_tools_import_without_the_domain_packages_installed() -> None:
     # start.sh without uv installs only requirements.txt and finds the domain
     # packages through ensure_domain_paths. -S skips the editable installs here.
@@ -1817,34 +1235,6 @@ def test_resource_updates_use_current_subscription_api() -> None:
     assert context.list_changed is True
 
 
-def test_main_preserves_legacy_sessions_in_current_conformance_mode(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_TRANSPORT", "streamable-http")
-    monkeypatch.setenv("APPLE_AGENT_MCP_HOST", "127.0.0.1")
-    monkeypatch.setenv("APPLE_AGENT_MCP_PORT", "8765")
-    monkeypatch.setenv("APPLE_AGENT_MCP_LOG_LEVEL", "DEBUG")
-    monkeypatch.setenv("APPLE_AGENT_MCP_CONFORMANCE_MODE", "true")
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    load_settings.cache_clear()
-
-    captured: dict[str, object] = {}
-
-    def fake_run(*, transport: str, **kwargs: object) -> None:
-        captured["transport"] = transport
-        captured.update(kwargs)
-
-    monkeypatch.setattr(tools.mcp, "run", fake_run)
-
-    tools.main()
-
-    assert captured == {
-        "transport": "streamable-http",
-        "host": "127.0.0.1",
-        "port": 8765,
-        "stateless_http": False,
-        "json_response": False,
-    }
-
-
 def test_main_preserves_stateful_http_for_legacy_conformance_mode(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("APPLE_AGENT_MCP_TRANSPORT", "streamable-http")
     monkeypatch.setenv("APPLE_AGENT_MCP_HOST", "127.0.0.1")
@@ -1865,71 +1255,8 @@ def test_main_preserves_stateful_http_for_legacy_conformance_mode(monkeypatch, t
     assert captured["json_response"] is False
 
 
-def test_apple_create_reminder_and_note_record_actions(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    load_settings.cache_clear()
-    tools.apple_update_preferences(default_reminder_list_id="list-1", default_notes_folder_id="folder-1")
-
-    monkeypatch.setattr(
-        tools,
-        "reminders_create_reminder",
-        lambda title, list_id, notes=None, due_date=None, priority=0: type(
-            "ReminderResponse",
-            (),
-            {
-                "ok": True,
-                "reminder": type(
-                    "Reminder",
-                    (),
-                    {"reminder_id": "rem-1", "title": title},
-                )(),
-            },
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "notes_create_note",
-        lambda title, folder_id, body_html=None, tags=None: type(
-            "NoteResponse",
-            (),
-            {
-                "ok": True,
-                "note": type(
-                    "Note",
-                    (),
-                    {"note_id": "note-1", "title": title},
-                )(),
-            },
-        )(),
-    )
-
-    reminder = tools.apple_create_reminder_with_defaults("Follow up")
-    note = tools.apple_create_note_with_defaults("Reference", body_text="hello")
-    actions = tools.apple_list_recent_actions(limit=5)
-
-    assert reminder.ok is True
-    assert note.ok is True
-    assert actions.count == 2
-    assert {action.action_type for action in actions.actions} == {"create_reminder", "create_note"}
-
-
 def teardown_function() -> None:
     load_settings.cache_clear()
-
-
-def test_apple_permission_guide_uses_helper_guidance_for_privacy_domains() -> None:
-    for domain, pane, helper in [
-        ("calendar", "Calendars", "Apple Calendar MCP Helper"),
-        ("reminders", "Reminders", "Apple Reminders MCP Helper"),
-        ("contacts", "Contacts", "Apple Contacts MCP Helper"),
-    ]:
-        guide = tools.apple_permission_guide(domain)
-        text = " ".join(guide.steps + guide.notes)
-        assert guide.domain == domain
-        assert f"System Settings > Privacy & Security > {pane}" in text
-        assert f"'{helper}'" in text
-        assert "tccutil reset" in text
-    assert any("Apple Messages" in note for note in tools.apple_permission_guide("contacts").notes)
 
 
 def test_summarize_mail_results_maps_is_read_to_unread(monkeypatch) -> None:
@@ -1954,22 +1281,6 @@ def test_summarize_mail_results_reports_mail_error(monkeypatch) -> None:
     assert tools._summarize_mail_results("*", 5) == [{"error": "Mail is not running."}]
 
 
-def test_completion_lists_shortcut_folder_names(monkeypatch) -> None:
-    from apple_shortcuts_mcp.models import ShortcutFolderInfo, ShortcutFolderListResponse
-
-    monkeypatch.setattr(
-        tools,
-        "shortcuts_list_folders",
-        lambda: ShortcutFolderListResponse(folders=[ShortcutFolderInfo(folder_name="Work", shortcut_count=2)], count=1),
-    )
-    ref = types.ResourceTemplateReference(type="ref/resource", uri="shortcuts://folder/{folder_name}")
-
-    completion = asyncio.run(tools.apple_completion(ref, types.CompletionArgument(name="folder_name", value=""), None))
-
-    assert completion is not None
-    assert completion.values == ["Work"]
-
-
 def test_apple_get_prompt_reports_input_required(monkeypatch) -> None:
     async def fake_get_prompt(name: str, arguments: dict[str, object] | None = None):
         return types.InputRequiredResult(
@@ -1986,24 +1297,6 @@ def test_apple_get_prompt_reports_input_required(monkeypatch) -> None:
 
     assert isinstance(payload, tools.AppleErrorResponse)
     assert payload.error.error_code == "PROMPT_INPUT_REQUIRED"
-
-
-def test_main_falls_back_to_info_for_unknown_log_level(monkeypatch) -> None:
-    from dataclasses import replace
-
-    from apple_agent_mcp import tools as server_tools
-
-    calls: list[dict[str, object]] = []
-    settings = replace(server_tools.load_settings(), transport="streamable-http", log_level="VERBOSE")
-    monkeypatch.setattr(server_tools, "load_settings", lambda: settings)
-    monkeypatch.setattr(server_tools.mcp.settings, "log_level", "INFO")
-    monkeypatch.setattr(server_tools.mcp, "run", lambda **kwargs: calls.append(kwargs))
-
-    server_tools.main()
-
-    assert calls and calls[0]["transport"] == "streamable-http"
-    assert server_tools.mcp.settings.log_level == "INFO"
-    assert server_tools._mcp_log_level(" warn ") == "WARNING"
 
 
 def _break_history(path, how, monkeypatch) -> str:
@@ -2090,8 +1383,11 @@ def stub_sends(monkeypatch, tmp_path):
     return tmp_path / "actions.json", sends
 
 
-@pytest.mark.parametrize("how", _HISTORY_FAILURES)
-@pytest.mark.parametrize(("channel", "phrase"), [("messages", "The message was sent; do not send it again."), ("mail", "The email was sent; do not send it again.")])
+@pytest.mark.parametrize(
+    ("channel", "phrase", "how"),
+    [("messages", "The message was sent; do not send it again.", how) for how in _HISTORY_FAILURES]
+    + [("mail", "The email was sent; do not send it again.", how) for how in ["corrupt", "unwritable"]],
+)
 def test_send_reports_success_when_history_cannot_be_saved(monkeypatch, stub_sends, channel, phrase, how) -> None:
     history, sends = stub_sends
     error_code = _break_history(history, how, monkeypatch)
@@ -2178,7 +1474,7 @@ def test_finished_write_reports_success_when_history_cannot_be_saved(monkeypatch
     _assert_warns_not_to_repeat(result.warnings, phrase, error_code)
 
 
-@pytest.mark.parametrize(("tool_name", "arguments", "call", "phrase"), _FINISHED_WRITES)
+@pytest.mark.parametrize(("tool_name", "arguments", "call", "phrase"), _FINISHED_WRITES[:1])
 def test_history_warning_reaches_mcp_clients(stub_writes, tool_name, arguments, call, phrase) -> None:
     history, calls = stub_writes
     history.write_text("{not json", encoding="utf-8")

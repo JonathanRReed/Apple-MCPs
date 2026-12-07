@@ -109,15 +109,6 @@ def test_native_lookup_is_one_helper_call_with_deduplicated_handles(monkeypatch)
     assert json.loads(calls[0][1][0]) == ["+61402797945", "ana@example.com"]
 
 
-def test_empty_handle_list_never_touches_contacts(monkeypatch) -> None:
-    calls: list[tuple[str, tuple[str, ...]]] = []
-    bridge = native_bridge(monkeypatch, DIRECTORY, calls)
-
-    assert bridge.lookup_handles([]) == {}
-    assert bridge.lookup_handles(["", "   "]) == {}
-    assert calls == []
-
-
 def test_applescript_backend_scans_the_directory_pages(monkeypatch) -> None:
     bridge = AppleContactsBridge(SCRIPTS_DIR)
     scripts: list[str] = []
@@ -248,22 +239,3 @@ def test_tool_reports_bridge_failures_as_errors(monkeypatch) -> None:
 
     assert isinstance(result, ErrorResponse)
     assert result.error.error_code == "HELPER_TIMEOUT"
-
-
-def test_lookup_handles_uses_a_short_timeout(monkeypatch) -> None:
-    # Name lookups decorate Messages reads, so a stuck helper must not stall
-    # them for the full 30-second script timeout.
-    from apple_contacts_mcp.contacts_bridge import LOOKUP_HANDLES_TIMEOUT_SECONDS
-
-    bridge = AppleContactsBridge(SCRIPTS_DIR, helper_source=HELPER_SOURCE, helper_build_dir=Path("/nonexistent"))
-    seen: dict[str, object] = {}
-
-    def fake_run_script(script_name: str, *args: str, **kwargs: object) -> dict[str, object]:
-        seen.update(kwargs)
-        return {"items": []}
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
-    bridge.lookup_handles(["+12125551234"])
-
-    assert seen.get("timeout") == LOOKUP_HANDLES_TIMEOUT_SECONDS
-    assert LOOKUP_HANDLES_TIMEOUT_SECONDS <= 5

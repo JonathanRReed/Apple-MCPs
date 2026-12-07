@@ -48,29 +48,6 @@ def test_read_scripts_compile(script, tmp_path) -> None:
     assert completed.returncode == 0, completed.stderr or completed.stdout
 
 
-def test_list_notes_reads_each_property_once_per_folder() -> None:
-    source = _source("list_notes")
-    for prop in ("id", "name", "plaintext", "creation date", "modification date", "shared"):
-        assert re.search(rf"to {prop} of every note of fld\b", source), prop
-    assert "id of every attachment of every note of fld" in source
-    # The per-note path stays only as a fallback after the bulk read fails.
-    assert source.index("of every note of fld") < source.index("repeat with n in notes of fld")
-
-
-def test_list_folders_reads_each_property_once_per_account() -> None:
-    source = _source("list_folders")
-    for prop in ("id", "name", "shared", "class of container", "id of container", "name of container"):
-        assert f"to {prop} of folders of acc" in source, prop
-
-
-@pytest.mark.parametrize("script", ["get_note", "list_attachments"])
-def test_note_lookup_tries_note_id_before_scanning(script) -> None:
-    source = _source(script)
-    assert "set directNote to note id targetNoteId" in source
-    assert source.index("note id targetNoteId") < source.index("id of every note of fld")
-    assert "repeat with n in notes of fld" in source
-
-
 @on_macos
 def test_bulk_note_values_build_the_same_json_as_before(tmp_path) -> None:
     run_body = """

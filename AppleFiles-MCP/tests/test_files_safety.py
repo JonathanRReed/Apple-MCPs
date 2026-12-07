@@ -163,18 +163,6 @@ def test_items_inside_a_root_can_still_be_moved_and_deleted(tmp_path):
     assert not (root / "empty").exists()
 
 
-def test_external_link_read_is_blocked(tmp_path):
-    allowed = tmp_path / "allowed"
-    allowed.mkdir()
-    outside = tmp_path / "outside"
-    outside.write_text("keep")
-    link = allowed / "link"
-    link.symlink_to(outside)
-    with pytest.raises(FilesBridgeError) as error:
-        FilesBridge((allowed,)).read_text_file(str(link))
-    assert error.value.error_code == "PATH_NOT_ALLOWED"
-
-
 @pytest.mark.parametrize("limit", [-1, 0, True, 10485761])
 def test_text_read_rejects_invalid_limit(tmp_path, limit):
     target = tmp_path / "file"

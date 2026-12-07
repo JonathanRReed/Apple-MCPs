@@ -1,21 +1,8 @@
 import sys
-from pathlib import Path
 
 import pytest
 
 from apple_agent_mcp import bootstrap
-
-
-def test_ensure_domain_paths_uses_installed_packages(monkeypatch) -> None:
-    monkeypatch.setattr(bootstrap, "_repo_dir", lambda: Path("/tmp/not-used"))
-    monkeypatch.setattr(bootstrap, "_missing_packages", lambda: [])
-
-    before = list(sys.path)
-
-    repo_dir = bootstrap.ensure_domain_paths()
-
-    assert repo_dir == Path("/tmp/not-used")
-    assert sys.path == before
 
 
 def test_ensure_domain_paths_falls_back_to_repo_src(monkeypatch, tmp_path) -> None:

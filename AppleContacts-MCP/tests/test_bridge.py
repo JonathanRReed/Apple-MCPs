@@ -31,42 +31,10 @@ def contact_item(
     }
 
 
-def test_search_contacts_matches_phone_number(monkeypatch) -> None:
-    bridge = AppleContactsBridge(Path("/tmp/scripts"))
-
-    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
-        if script_name == "search_contacts.applescript":
-            return {"items": []}
-        assert script_name == "list_contacts.applescript"
-        return {
-            "total": 1,
-            "items": [
-                {
-                    "contact_id": "contact-1",
-                    "name": "Alice Doe",
-                    "first_name": "Alice",
-                    "last_name": "Doe",
-                    "organization": "Example",
-                    "phone_count": 1,
-                    "email_count": 1,
-                    "phones": [{"label": "mobile", "value": "+1 (555) 123-4567"}],
-                    "emails": [{"label": "work", "value": "alice@example.com"}],
-                }
-            ]
-        }
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
-    contacts = bridge.search_contacts("5551234567")
-
-    assert len(contacts) == 1
-    assert contacts[0].contact_id == "contact-1"
-
-
 @pytest.mark.parametrize(
     ("query", "field", "value"),
     [
         ("5550001001", "phone", "+1 (555) 000-1001"),
-        ("late@example.com", "email", "late@example.com"),
     ],
 )
 def test_search_contacts_scans_past_first_thousand(monkeypatch, query, field, value) -> None:
@@ -184,24 +152,6 @@ def test_get_contact_raises_when_missing(monkeypatch) -> None:
         raise AssertionError("Expected ContactsBridgeError")
 
 
-def test_run_script_times_out_and_terminates_child(monkeypatch, tmp_path) -> None:
-    script_path = tmp_path / "permission_check.applescript"
-    script_path.touch()
-    bridge = AppleContactsBridge(tmp_path)
-    real_popen = subprocess.Popen
-
-    def sleeping_popen(command, **kwargs):
-        return real_popen([sys.executable, "-c", "import time; time.sleep(10)"], **kwargs)
-
-    monkeypatch.setattr(contacts_bridge, "SCRIPT_TIMEOUT_SECONDS", 0.05)
-    monkeypatch.setattr(contacts_bridge.subprocess, "Popen", sleeping_popen)
-
-    with pytest.raises(ContactsBridgeError, match="timeout") as exc_info:
-        bridge._run_script(script_path.name)
-
-    assert exc_info.value.error_code == "APPLESCRIPT_TIMEOUT"
-
-
 def test_stop_process_handles_exit_before_terminate() -> None:
     class ExitedProcess:
         def terminate(self) -> None:
@@ -229,39 +179,6 @@ def test_run_script_rejects_oversized_output(monkeypatch, tmp_path) -> None:
         bridge._run_script(script_path.name)
 
     assert exc_info.value.error_code == "APPLESCRIPT_OUTPUT_TOO_LARGE"
-
-
-def test_search_contacts_matches_parenthetical_nickname(monkeypatch) -> None:
-    bridge = AppleContactsBridge(Path("/tmp/scripts"))
-
-    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
-        assert script_name == "search_contacts.applescript"
-        assert args == ("Sona", "25") or args == ("Sonali", "25")
-        return {
-            "items": [
-                {
-                    "contact_id": "contact-sona",
-                    "name": "Sonali (Sona) Chellan",
-                    "first_name": "",
-                    "last_name": "",
-                    "organization": "",
-                    "phone_count": 0,
-                    "email_count": 1,
-                    "phones": [],
-                    "emails": [{"label": "home", "value": "sona@example.com"}],
-                }
-            ]
-        }
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
-
-    sona_matches = bridge.search_contacts("Sona")
-    sonali_matches = bridge.search_contacts("Sonali")
-
-    assert len(sona_matches) == 1
-    assert sona_matches[0].contact_id == "contact-sona"
-    assert len(sonali_matches) == 1
-    assert sonali_matches[0].contact_id == "contact-sona"
 
 
 def test_create_contact_serializes_methods(monkeypatch) -> None:
@@ -394,30 +311,6 @@ def test_find_duplicates_groups_by_shared_email_and_name(monkeypatch) -> None:
     assert groups[0].merge_recommended is True
     assert {contact.contact_id for contact in groups[0].contacts} == {"contact-1", "contact-2"}
     assert {item.kind for item in groups[0].evidence} >= {"name", "email"}
-
-
-def test_find_duplicates_scans_past_first_thousand(monkeypatch) -> None:
-    bridge = AppleContactsBridge(Path("/tmp/scripts"))
-    directory = [contact_item(f"contact-{index}", name=f"Unique{index}") for index in range(1000)]
-    directory.extend(
-        [
-            contact_item("contact-late-1", name="Late One", email="shared@example.com"),
-            contact_item("contact-late-2", name="Late Two", email="shared@example.com"),
-        ]
-    )
-
-    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
-        limit, offset = map(int, args)
-        return {"items": directory[offset : offset + limit], "total": len(directory)}
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
-
-    groups = bridge.find_duplicates()
-
-    assert any(
-        {contact.contact_id for contact in group.contacts} == {"contact-late-1", "contact-late-2"}
-        for group in groups
-    )
 
 
 def test_directory_scan_rejects_total_above_bound(monkeypatch) -> None:

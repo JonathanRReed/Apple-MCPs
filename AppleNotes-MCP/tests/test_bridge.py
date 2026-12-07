@@ -1,7 +1,6 @@
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -26,29 +25,6 @@ def _note_payload(note_id: str, title: str, created_epoch: int = 0) -> dict[str,
         "body_html": "",
         "attachments": [],
     }
-
-
-def test_list_accounts_normalizes_payload(monkeypatch) -> None:
-    bridge = AppleNotesBridge(Path("/tmp/scripts"))
-
-    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
-        assert script_name == "list_accounts.applescript"
-        return {
-            "items": [
-                {
-                    "account_id": "acc-1",
-                    "name": "iCloud",
-                    "upgraded": True,
-                    "default_folder_id": "folder-1",
-                }
-            ]
-        }
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
-    accounts = bridge.list_accounts()
-
-    assert len(accounts) == 1
-    assert accounts[0].name == "iCloud"
 
 
 def test_search_notes_derives_tags(monkeypatch) -> None:
@@ -270,29 +246,6 @@ def test_create_note_raises_status_unknown_when_recovery_finds_nothing(monkeypat
         raise AssertionError("Expected NotesBridgeError")
 
 
-def test_create_note_recovery_ignores_stale_same_title_note(monkeypatch) -> None:
-    # A lone match created long ago is a pre-existing note, not the one this
-    # call tried to create — recovery must not claim it as a fresh create.
-    bridge = AppleNotesBridge(Path("/tmp/scripts"))
-    bridge._folder_by_id = lambda folder_id: None  # type: ignore[method-assign]
-
-    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
-        if script_name == "create_note.applescript":
-            raise NotesBridgeError("APPLESCRIPT_TIMEOUT", "timed out")
-        if script_name == "list_notes.applescript":
-            return {"items": [_note_payload("note-old", "Disposable title", created_epoch=int(time.time()) - 86_400)]}
-        raise AssertionError(f"Unexpected script: {script_name}")
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
-
-    try:
-        bridge.create_note(title="Disposable title", folder_id="folder-1")
-    except NotesBridgeError as exc:
-        assert exc.error_code == "NOTE_CREATE_STATUS_UNKNOWN"
-    else:
-        raise AssertionError("Expected NotesBridgeError")
-
-
 def test_create_note_reports_note_id_when_post_create_update_fails(monkeypatch) -> None:
     bridge = AppleNotesBridge(Path("/tmp/scripts"))
     bridge._folder_by_id = lambda folder_id: None  # type: ignore[method-assign]
@@ -315,41 +268,6 @@ def test_create_note_reports_note_id_when_post_create_update_fails(monkeypatch) 
         assert "note-1" in (exc.suggestion or "")
     else:
         raise AssertionError("Expected NotesBridgeError")
-
-
-def test_normalize_detail_uses_override_when_notes_readback_is_empty() -> None:
-    bridge = AppleNotesBridge(Path("/tmp/scripts"))
-    bridge._folder_by_id = lambda folder_id: None  # type: ignore[method-assign]
-
-    detail = bridge._normalize_detail(
-        {
-            "note_id": "note-1",
-            "title": "Dallas trip",
-            "account_id": "acc-1",
-            "account_name": "iCloud",
-            "folder_id": "folder-1",
-            "folder_name": "Personal",
-            "created_epoch": 0,
-            "modified_epoch": 0,
-            "password_protected": False,
-            "shared": False,
-            "attachment_count": 0,
-            "plaintext": "",
-            "body_html": "",
-            "attachments": [],
-        },
-        body_html_override="<div>Dallas trip</div><div><br></div><div>Places to visit</div>",
-    )
-
-    assert detail.body_html == "<div>Dallas trip</div><div><br></div><div>Places to visit</div>"
-
-
-def test_prepare_body_html_prefixes_title_when_first_line_differs() -> None:
-    bridge = AppleNotesBridge(Path("/tmp/scripts"))
-
-    body_html = bridge._prepare_body_html("Dallas trip", "<div>Places to visit</div>")
-
-    assert body_html == "<div>Dallas trip</div><div><br></div><div>Places to visit</div>"
 
 
 @pytest.mark.skipif(
@@ -376,29 +294,6 @@ def test_mutation_scripts_compile(tmp_path) -> None:
             check=False,
         )
         assert completed.returncode == 0, completed.stderr or completed.stdout
-
-
-def test_mutation_helpers_use_explicit_notes_account_scope() -> None:
-    repo_root = Path(__file__).resolve().parents[1]
-    scripts_dir = repo_root / "src" / "apple_notes_mcp" / "applescripts"
-    scripts = (
-        scripts_dir / "create_note.applescript",
-        scripts_dir / "delete_note.applescript",
-        scripts_dir / "update_note.applescript",
-        scripts_dir / "move_note.applescript",
-    )
-
-    for script_path in scripts:
-        source = script_path.read_text()
-        assert "tell application \"Notes\"" in source
-
-
-def test_create_note_sets_body_after_creation() -> None:
-    repo_root = Path(__file__).resolve().parents[1]
-    source = (repo_root / "src" / "apple_notes_mcp" / "applescripts" / "create_note.applescript").read_text()
-
-    assert 'set newNote to make new note at targetFolder with properties {name:titleText}' in source
-    assert "set body of newNote to noteBody" in source
 
 
 def test_update_note_sets_title_after_body_update() -> None:

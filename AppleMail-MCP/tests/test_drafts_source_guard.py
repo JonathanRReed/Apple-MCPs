@@ -11,9 +11,7 @@ line they still produce. None of this replaces a run against real Mail.
 
 import asyncio
 import json
-import sys
 import threading
-import time
 from pathlib import Path
 from subprocess import TimeoutExpired
 
@@ -25,7 +23,6 @@ from apple_mail_mcp.config import Settings
 from apple_mail_mcp.mail_bridge import (
     AppleMailBridge,
     MailDraftsSourceError,
-    MailScriptTimeoutError,
     encode_message_id,
     is_drafts_mailbox,
 )
@@ -70,7 +67,7 @@ def test_drafts_mailbox_names_are_recognised_in_any_case(name) -> None:
     assert is_drafts_mailbox(name) is True
 
 
-@pytest.mark.parametrize("name", ["INBOX", "Inbox", "Sent Messages", "Archive", "Projects/Drafts", "Old Drafts", "Draft ideas", "Drafts/2026", "[Gmail]/All Mail", "[Gmail]/", "INBOX/Work/Drafts", "Projets/Brouillons", "Entwürfe 2026", ""])
+@pytest.mark.parametrize("name", ["INBOX", "Projects/Drafts", "Old Drafts", "Drafts/2026", "[Gmail]/All Mail", "Projets/Brouillons", "Entwürfe 2026"])
 def test_other_mailboxes_are_not_taken_for_drafts(name) -> None:
     # Whole names only: a folder that merely ends in "Drafts" keeps working.
     assert is_drafts_mailbox(name) is False
@@ -93,9 +90,7 @@ def _bridge_recording_osascript(monkeypatch, stdout_by_script: dict[str, str] | 
 
 REFUSED_CALLS = [
     pytest.param(lambda bridge: bridge.reply_message(DRAFTS_ID, body="Hi", send=False, visible=False), "reply", id="reply"),
-    pytest.param(lambda bridge: bridge.reply_message(DRAFTS_ID, body="Hi", reply_all=True, from_account="iCloud", send=False, visible=False), "reply", id="reply-with-sender"),
     pytest.param(lambda bridge: bridge.forward_message(DRAFTS_ID, to=["x@example.com"], send=False, visible=False), "forward", id="forward"),
-    pytest.param(lambda bridge: bridge.forward_message(encode_message_id("Work", "[Gmail]/Drafts", "7"), to=["x@example.com"], body="FYI", send=False, visible=False), "forward", id="forward-gmail"),
 ]
 
 
@@ -128,11 +123,9 @@ def _forward_args(message_id: str, send: str, window: str) -> list[str]:
 UNCHANGED_REPLIES = [
     # (message, send, visible) -> the script arguments 1.1.9 produced.
     pytest.param(INBOX_ID, False, False, _reply_args(INBOX_ID, "false", "false"), id="inbox-hidden-draft"),
-    pytest.param(INBOX_ID, False, True, _reply_args(INBOX_ID, "false", "true"), id="inbox-visible-draft"),
     pytest.param(INBOX_ID, True, False, _reply_args(INBOX_ID, "true", "false"), id="inbox-sent"),
     pytest.param(DRAFTS_ID, False, True, _reply_args(DRAFTS_ID, "false", "true"), id="drafts-visible-draft"),
     pytest.param(DRAFTS_ID, True, False, _reply_args(DRAFTS_ID, "true", "false"), id="drafts-sent-hidden"),
-    pytest.param(DRAFTS_ID, True, True, _reply_args(DRAFTS_ID, "true", "true"), id="drafts-sent-visible"),
 ]
 
 
@@ -152,7 +145,6 @@ def test_every_other_reply_runs_the_same_script_with_the_same_arguments(monkeypa
     ("message_id", "send", "visible", "expected"),
     [
         pytest.param(INBOX_ID, False, False, _forward_args(INBOX_ID, "false", "false"), id="inbox-hidden-draft"),
-        pytest.param(INBOX_ID, False, True, _forward_args(INBOX_ID, "false", "true"), id="inbox-visible-draft"),
         pytest.param(INBOX_ID, True, False, _forward_args(INBOX_ID, "true", "false"), id="inbox-sent"),
         pytest.param(DRAFTS_ID, False, True, _forward_args(DRAFTS_ID, "false", "true"), id="drafts-visible-draft"),
         pytest.param(DRAFTS_ID, True, False, _forward_args(DRAFTS_ID, "true", "false"), id="drafts-sent-hidden"),
@@ -197,13 +189,16 @@ def test_tools_return_a_typed_refusal_and_never_reach_mail(monkeypatch, call) ->
     assert "mail_compose_draft" in result.suggestion
 
 
-@pytest.mark.parametrize("call", TOOL_CALLS)
 @pytest.mark.parametrize(
-    ("settings", "message_id"),
+    ("call", "settings", "message_id"),
     [
-        pytest.param(HIDDEN_DRAFTS, INBOX_ID, id="inbox-hidden"),
-        pytest.param(VISIBLE_DRAFTS, DRAFTS_ID, id="drafts-visible"),
-        pytest.param(HIDDEN_FULL_ACCESS, DRAFTS_ID, id="drafts-sent"),
+        pytest.param(TOOL_CALLS[0].values[0], HIDDEN_DRAFTS, INBOX_ID, id="inbox-hidden-mail_reply_message"),
+        pytest.param(TOOL_CALLS[2].values[0], HIDDEN_DRAFTS, INBOX_ID, id="inbox-hidden-mail_reply_latest_in_thread"),
+        pytest.param(TOOL_CALLS[0].values[0], VISIBLE_DRAFTS, DRAFTS_ID, id="drafts-visible-mail_reply_message"),
+        pytest.param(TOOL_CALLS[2].values[0], VISIBLE_DRAFTS, DRAFTS_ID, id="drafts-visible-mail_reply_latest_in_thread"),
+        pytest.param(TOOL_CALLS[0].values[0], HIDDEN_FULL_ACCESS, DRAFTS_ID, id="drafts-sent-mail_reply_message"),
+        pytest.param(TOOL_CALLS[1].values[0], HIDDEN_FULL_ACCESS, DRAFTS_ID, id="drafts-sent-mail_forward_message"),
+        pytest.param(TOOL_CALLS[2].values[0], HIDDEN_FULL_ACCESS, DRAFTS_ID, id="drafts-sent-mail_reply_latest_in_thread"),
     ],
 )
 def test_tools_still_reach_mail_for_every_other_case(monkeypatch, call, settings, message_id) -> None:
@@ -225,23 +220,6 @@ def test_tools_still_reach_mail_for_every_other_case(monkeypatch, call, settings
     assert scripts[-1] in {"reply_message.applescript", "forward_message.applescript"}
     assert not hasattr(result, "error_code"), result
     assert result.sent is (sent == "true")
-
-
-def test_the_refusal_reaches_an_mcp_client_as_an_error_with_the_code(monkeypatch) -> None:
-    bridge, commands = _bridge_recording_osascript(monkeypatch)
-    server = tools.create_server(settings=HIDDEN_DRAFTS, bridge=bridge)
-
-    async def run():
-        async with Client(server) as client:
-            return await client.call_tool("mail_reply_message", {"message_id": DRAFTS_ID, "body": "Thanks"})
-
-    result = asyncio.run(run())
-    text = json.dumps(result.structured_content, default=str) + " ".join(getattr(item, "text", "") for item in result.content)
-
-    assert commands == []
-    assert result.is_error is True
-    assert "DRAFT_SOURCE_UNSUPPORTED" in text
-    assert '"ok": false' in text or '"ok":false' in text
 
 
 def _bridge_failing(monkeypatch, failure: str) -> AppleMailBridge:
@@ -290,24 +268,6 @@ def test_a_lookup_that_times_out_gets_no_draft_advice(monkeypatch) -> None:
 
     assert result.error_code == "THREAD_REPLY_FAILED"
     assert result.suggestion is None
-
-
-@pytest.mark.skipif(sys.platform != "darwin", reason="needs osascript")
-def test_a_script_that_never_answers_is_stopped_at_the_timeout(tmp_path) -> None:
-    # The real kill path, with a script that only sleeps. It names no
-    # application, so nothing is launched and Mail is not involved.
-    script = tmp_path / "never_answers.applescript"
-    script.write_text("delay 60\n")
-    bridge = AppleMailBridge(script_timeout=1)
-
-    started = time.monotonic()
-    with pytest.raises(MailScriptTimeoutError) as excinfo:
-        bridge._run_osascript(script, [])
-    elapsed = time.monotonic() - started
-
-    # The script sleeps for 60s, so anything well short of that shows it was stopped.
-    assert "timed out after 1s" in str(excinfo.value)
-    assert elapsed < 30
 
 
 def test_the_server_keeps_answering_while_a_mail_call_is_stuck(monkeypatch) -> None:

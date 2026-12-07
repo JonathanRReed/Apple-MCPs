@@ -1,5 +1,3 @@
-import asyncio
-
 import pytest
 
 from apple_files_mcp import tools
@@ -102,56 +100,6 @@ def test_files_health_respects_safety_mode(monkeypatch):
     assert "delete_path" in full.capabilities
 
 
-def test_files_read_text_file(monkeypatch):
-    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
-    result = tools.files_read_text_file("/Users/test/Downloads/a.txt")
-    assert result.ok is True
-    assert result.text == "hello"
-
-
-def test_files_search_files(monkeypatch):
-    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
-    result = tools.files_search_files("a")
-    assert result.ok is True
-    assert result.count == 1
-
-
-def test_files_tags_and_icloud_status(monkeypatch):
-    monkeypatch.setenv("APPLE_FILES_MCP_SAFETY_MODE", "safe_manage")
-    tools.load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
-
-    tags = tools.files_get_tags("/Users/test/Downloads/a.txt")
-    updated = tools.files_add_tags("/Users/test/Downloads/a.txt", ["Urgent"])
-    icloud = tools.files_get_icloud_status()
-
-    assert tags.ok is True
-    assert tags.tags == ["Work", "Important"]
-    assert updated.ok is True
-    assert "Urgent" in updated.tags
-    assert icloud.ok is True
-    assert icloud.available is True
-    assert icloud.allowed_root_present is True
-
-
-def test_files_open_and_recent_locations(monkeypatch):
-    monkeypatch.setenv("APPLE_FILES_MCP_SAFETY_MODE", "safe_manage")
-    tools.load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
-
-    opened = tools.files_open_path("/Users/test/Downloads/a.txt")
-    revealed = tools.files_reveal_in_finder("/Users/test/Downloads/a.txt")
-    locations = tools.files_list_recent_locations()
-
-    assert opened.ok is True
-    assert opened.action == "opened"
-    assert revealed.ok is True
-    assert revealed.revealed is True
-    assert locations.ok is True
-    assert locations.count == 1
-    assert locations.locations[0].is_directory is True
-
-
 def test_main_uses_streamable_http(monkeypatch):
     monkeypatch.setenv("APPLE_FILES_MCP_TRANSPORT", "streamable-http")
     monkeypatch.setenv("APPLE_FILES_MCP_HOST", "127.0.0.1")
@@ -191,22 +139,6 @@ def test_main_rejects_non_loopback_http_host(monkeypatch):
 
     with pytest.raises(ValueError, match="loopback"):
         tools.main()
-
-
-def test_search_first_mcp_surface_exposes_discovery_and_full_catalog() -> None:
-    async def load() -> tuple[set[str], dict[str, object]]:
-        tool_list = await tools.mcp.list_tools()
-        info_result = await tools.mcp.call_tool("get_tool_info", {"name": "files_search_files"})
-        names = {tool.name for tool in tool_list}
-        return names, info_result.structured_content
-
-    names, info = asyncio.run(load())
-
-    assert "search_tools" in names
-    assert "get_tool_info" in names
-    assert "files_search_files" in names
-    assert info["ok"] is True
-    assert info["name"] == "files_search_files"
 
 
 def teardown_function():

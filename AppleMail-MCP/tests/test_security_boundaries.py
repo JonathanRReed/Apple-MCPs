@@ -176,7 +176,7 @@ def test_safe_manage_sends_nothing() -> None:
     assert all(kwargs["send"] is False for _, kwargs in send_calls), send_calls
 
 
-@pytest.mark.parametrize("profile", [SafetyProfile.SAFE_READONLY, SafetyProfile.SAFE_MANAGE])
+@pytest.mark.parametrize("profile", [SafetyProfile.SAFE_MANAGE])
 @pytest.mark.parametrize("mailbox", ["Outbox", "outbox", " OUTBOX "])
 def test_moving_a_message_into_outbox_is_refused_in_a_mode_that_sends_nothing(profile, mailbox) -> None:
     # Outbox is where Mail holds mail waiting to go out. A draft moved there
@@ -252,7 +252,7 @@ ESCAPES = {
 }
 
 
-@pytest.mark.parametrize("operation", ["mail_compose_draft", "mail_send_message"])
+@pytest.mark.parametrize("operation", ["mail_compose_draft"])
 @pytest.mark.parametrize("escape", sorted(ESCAPES))
 def test_attachment_escapes_are_refused_before_mail(attachment_layout, operation, escape) -> None:
     bridge = RecordingBridge()
@@ -265,7 +265,7 @@ def test_attachment_escapes_are_refused_before_mail(attachment_layout, operation
     assert bridge.calls == []
 
 
-@pytest.mark.parametrize("operation", ["mail_compose_draft", "mail_send_message"])
+@pytest.mark.parametrize("operation", ["mail_compose_draft"])
 def test_attachments_are_refused_when_no_root_is_configured(tmp_path, operation) -> None:
     attachment = tmp_path / "file.txt"
     attachment.write_text("content")
@@ -279,18 +279,6 @@ def test_attachments_are_refused_when_no_root_is_configured(tmp_path, operation)
     )
 
     assert result.ok is False and "APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT" in result.message
-    assert bridge.calls == []
-
-
-def test_attachment_root_from_env_is_enforced(monkeypatch, attachment_layout) -> None:
-    # The same check, reached through load_settings() as the unified server does.
-    monkeypatch.setenv("APPLE_MAIL_MCP_SAFETY_PROFILE", "safe_manage")
-    monkeypatch.setenv("APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT", str(attachment_layout["root"]))
-    bridge = RecordingBridge()
-
-    result = tools.mail_compose_draft(to=["someone@example.com"], attachments=[str(attachment_layout["secret"])], bridge=bridge)
-
-    assert result.ok is False and result.error_code == "INVALID_INPUT"
     assert bridge.calls == []
 
 

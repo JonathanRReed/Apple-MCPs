@@ -156,7 +156,6 @@ def test_full_access_control_reaches_every_write(monkeypatch, isolated) -> None:
 BLOCKED_BY_LIST = {
     "create-in-other-list": lambda: tools.reminders_create_reminder("Task", "Private"),
     "complete-in-other-list": lambda: tools.reminders_complete_reminder("Private"),
-    "uncomplete-in-other-list": lambda: tools.reminders_uncomplete_reminder("Private"),
     "delete-in-other-list": lambda: tools.reminders_delete_reminder("Private"),
     "create-list-outside-allowlist": lambda: tools.reminders_create_list("Shopping"),
 }

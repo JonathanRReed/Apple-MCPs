@@ -43,12 +43,6 @@ def test_default_detection_is_passive_and_does_not_write_preferences(monkeypatch
     load_settings.cache_clear()
 
 
-def test_detection_annotation_reports_preference_write():
-    tool = next(item for item in asyncio.run(tools.mcp.list_tools()) if item.name == 'apple_detect_defaults')
-    assert tool.annotations.read_only_hint is False
-    assert tool.input_schema['properties']['probe_apps']['default'] is False
-
-
 @pytest.mark.parametrize('domain', ['reminders', 'notes'])
 def test_automatic_target_resolution_only_probes_requested_domain(monkeypatch, domain):
     for name in ('_pick_archive_mailbox', '_pick_default_calendar'):

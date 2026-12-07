@@ -94,6 +94,13 @@ def test_annotations_follow_spec_rules(item: tuple[str, types.Tool]) -> None:
         assert annotations.read_only_hint is True, tool.name
 
 
+@pytest.mark.parametrize("item", ALL_TOOLS, ids=[_id(item) for item in ALL_TOOLS])
+def test_every_parameter_is_described(item: tuple[str, types.Tool]) -> None:
+    _domain, tool = item
+    undescribed = [name for name, schema in tool.input_schema.get("properties", {}).items() if not schema.get("description")]
+    assert undescribed == [], tool.name
+
+
 def test_tools_that_save_preferences_are_not_read_only() -> None:
     # Review follow-up: these tools persist detected defaults, so clients must
     # not treat them as read-only.

@@ -79,11 +79,9 @@ def test_phone_without_exact_owner_is_not_found(monkeypatch) -> None:
 @pytest.mark.parametrize(
     ("stored", "query"),
     [
-        # Spanish
         ("+34 612 345 678", "612345678"),
         # UK, including the trunk zero
         ("+44 (0)20 7946 0958", "20 7946 0958"),
-        # US
         ("(555) 123-4567", "+1 555 123 4567"),
     ],
 )

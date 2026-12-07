@@ -148,7 +148,6 @@ class RemindersBridge:
         if completed is not None:
             request["completed"] = completed
 
-        # Handle notes and tags
         if notes is not None or tags is not None:
             combined_notes = notes
             if combined_notes is None:

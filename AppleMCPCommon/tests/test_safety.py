@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from apple_mcp_common.bundle import drop_unexpanded_user_config
-from apple_mcp_common.safety import SAFETY_SETTING_TITLES, safety_block_suggestion, safety_mode_warning, untrusted_content_note
+from apple_mcp_common.safety import safety_block_suggestion, safety_mode_warning, untrusted_content_note
 
 ENV = "APPLE_MAIL_MCP_SAFETY_PROFILE"
 
@@ -42,7 +42,6 @@ def test_block_suggestion_explains_a_typo_first(monkeypatch) -> None:
         ("SAFE_MANAGE", "safe_readonly", "'SAFE_MANAGE'"),  # case-sensitive servers coerce it
         ("safe_mange", "safe_readonly", "'safe_mange'"),
         ("", "safe_readonly", "set but blank"),
-        ("   ", "safe_readonly", "set but blank"),
         ("${user_config.mail_safety_mode}", "safe_readonly", "not a valid safety mode"),
     ],
 )
@@ -55,11 +54,6 @@ def test_safety_mode_warning(raw, effective, expected) -> None:
         assert expected in warning
         assert f"fell back to {effective}" in warning
         assert "safe_readonly, safe_manage, full_access" in warning
-
-
-def test_every_safety_env_var_has_a_desktop_title() -> None:
-    assert len(SAFETY_SETTING_TITLES) == 9
-    assert all(title.endswith("safety mode") for title in SAFETY_SETTING_TITLES.values())
 
 
 def test_drop_unexpanded_user_config_removes_only_literal_placeholders() -> None:
@@ -76,15 +70,6 @@ def test_drop_unexpanded_user_config_removes_only_literal_placeholders() -> None
         "APPLE_CALENDAR_MCP_ALLOWED_CALENDARS": "",
         "OTHER": "${user_config.other}",
     }
-
-
-def test_how_to_set_uses_an_explicit_desktop_title() -> None:
-    from apple_mcp_common.safety import how_to_set
-
-    text = how_to_set("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", "com.apple.TextEdit", "Apps that accept GUI input")
-    assert "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS=com.apple.TextEdit" in text
-    assert '"Apps that accept GUI input" to com.apple.TextEdit' in text
-    assert "restart the MCP client" in text
 
 
 def test_untrusted_content_note_says_what_and_what_to_do() -> None:

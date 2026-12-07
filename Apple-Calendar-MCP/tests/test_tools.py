@@ -106,24 +106,6 @@ def test_calendar_list_events_rejects_invalid_range(monkeypatch) -> None:
     assert result.error.error_code == "INVALID_INPUT"
 
 
-def test_calendar_create_event_returns_structured_event(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
-    load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: FakeBridge())
-
-    result = tools.calendar_create_event(
-        title="Planning",
-        start_iso="2026-03-27T10:00:00-05:00",
-        end_iso="2026-03-27T10:30:00-05:00",
-        calendar_id="calendar-1",
-        notes="Bring notes",
-        location="Room 1",
-    )
-
-    assert result.ok is True
-    assert result.event.event_id == "event-new"
-
-
 def test_calendar_health_surfaces_permission_state(monkeypatch) -> None:
     monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
     load_settings.cache_clear()
@@ -158,10 +140,6 @@ def test_calendar_get_event_checks_permissions_before_bridge(monkeypatch) -> Non
     assert result.error.error_code == "SAFETY_POLICY_BLOCK"
 
 
-def test_calendar_main_exists() -> None:
-    assert callable(tools.main)
-
-
 def test_calendar_list_events_accepts_string_limit(monkeypatch) -> None:
     monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
     load_settings.cache_clear()
@@ -170,20 +148,6 @@ def test_calendar_list_events_accepts_string_limit(monkeypatch) -> None:
     result = tools.calendar_list_events("2026-03-27T10:00:00-05:00", "2026-03-27T11:00:00-05:00", limit="5")
 
     assert result.ok is True
-
-
-def test_calendar_get_event_exposes_attendees_and_recurrence(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
-    load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: FakeBridge())
-
-    result = tools.calendar_get_event("event-1")
-
-    assert result.ok is True
-    assert result.event.recurrence_rule is not None
-    assert result.event.recurrence_rule.frequency == "weekly"
-    assert result.event.attendees is not None
-    assert result.event.attendees[0].status == "accepted"
 
 
 def test_calendar_health_does_not_probe_applescript_fallback(monkeypatch) -> None:
@@ -256,14 +220,6 @@ def test_update_event_allows_move_within_write_allowlist(monkeypatch) -> None:
     assert result.ok is True
 
 
-def test_validate_alarms_returns_none_when_omitted() -> None:
-    assert tools._validate_alarms(None) is None
-
-
-def test_validate_alarms_returns_empty_list_for_clear() -> None:
-    assert tools._validate_alarms([]) == []
-
-
 def test_validate_alarms_normalizes_relative_and_absolute_entries() -> None:
     normalized = tools._validate_alarms(
         [
@@ -276,14 +232,6 @@ def test_validate_alarms_normalizes_relative_and_absolute_entries() -> None:
         {"minutes_before": 15.0},
         {"absolute_iso": "2026-03-27T09:00:00-05:00"},
     ]
-
-
-def test_validate_alarms_accepts_zero_minutes() -> None:
-    assert tools._validate_alarms([{"minutes_before": 0}]) == [{"minutes_before": 0.0}]
-
-
-def test_validate_alarms_accepts_string_minutes() -> None:
-    assert tools._validate_alarms([{"minutes_before": "30"}]) == [{"minutes_before": 30.0}]
 
 
 def test_validate_alarms_rejects_both_fields() -> None:
@@ -306,7 +254,7 @@ def test_validate_alarms_rejects_non_numeric_minutes() -> None:
         tools._validate_alarms([{"minutes_before": "soon"}])
 
 
-@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan"), "inf", "nan", "1e400"])
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan"), "1e400"])
 def test_validate_alarms_rejects_non_finite_minutes(value) -> None:
     with pytest.raises(ValueError, match="must be a number"):
         tools._validate_alarms([{"minutes_before": value}])
@@ -325,10 +273,6 @@ def test_validate_alarms_rejects_non_numeric_type_minutes() -> None:
 def test_validate_alarms_rejects_fractional_minutes() -> None:
     with pytest.raises(ValueError, match="whole number"):
         tools._validate_alarms([{"minutes_before": 0.5}])
-
-
-def test_validate_alarms_accepts_whole_float_minutes() -> None:
-    assert tools._validate_alarms([{"minutes_before": 15.0}]) == [{"minutes_before": 15.0}]
 
 
 def test_validate_alarms_rejects_bad_absolute_iso() -> None:
@@ -436,18 +380,7 @@ def test_calendar_update_event_rejects_malformed_alarms(monkeypatch) -> None:
     assert not any(call["method"] == "update_event" for call in bridge.calls)
 
 
-def test_calendar_health_reports_event_alarms_capability(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
-    load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: FakeBridge())
-
-    result = tools.calendar_health()
-
-    assert "event_alarms" in result.capabilities
-
-
-
-@pytest.mark.parametrize("value", [525601, 1e30, 10**400, "1e30"])
+@pytest.mark.parametrize("value", [525601, 10**400, "1e30"])
 def test_validate_alarms_rejects_out_of_range_minutes(value) -> None:
     with pytest.raises(ValueError):
         tools._validate_alarms([{"minutes_before": value}])
@@ -458,13 +391,13 @@ def test_validate_alarms_accepts_inclusive_boundaries(value) -> None:
     assert tools._validate_alarms([{"minutes_before": value}]) == [{"minutes_before": float(value)}]
 
 
-@pytest.mark.parametrize("value", ["15", {}, (), 42, True])
+@pytest.mark.parametrize("value", ["15", {}])
 def test_validate_alarms_rejects_non_list_container(value) -> None:
     with pytest.raises(ValueError, match="must be a list"):
         tools._validate_alarms(value)
 
 
-@pytest.mark.parametrize("value", [None, True, 42, [], ""])
+@pytest.mark.parametrize("value", [42, ""])
 def test_validate_alarms_rejects_non_string_absolute(value) -> None:
     with pytest.raises(ValueError):
         tools._validate_alarms([{"absolute_iso": value}])

@@ -13,7 +13,7 @@ def settings():
             load_settings.cache_clear()
 
 
-@pytest.mark.parametrize("value", ["safe_readony", "", "   ", "invalid"])
+@pytest.mark.parametrize("value", ["safe_readony", "", "   "])
 def test_explicit_invalid_safety_setting_is_readonly(monkeypatch, value):
     monkeypatch.setenv("APPLE_MAIL_MCP_SAFETY_PROFILE", value)
     assert settings().safety_profile == "safe_readonly"

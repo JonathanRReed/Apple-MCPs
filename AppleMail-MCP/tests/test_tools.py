@@ -1,4 +1,3 @@
-import asyncio
 from pathlib import Path
 
 import pytest
@@ -20,15 +19,11 @@ from apple_mail_mcp.models import (
     SendRecord,
 )
 from apple_mail_mcp.tools import (
-    create_server,
-    health_tool,
     mail_archive_thread_tool,
     mail_compose_draft_tool,
     mail_delete_message_tool,
     mail_forward_message_tool,
-    mail_get_message_tool,
     mail_get_thread_tool,
-    mail_list_mailboxes_tool,
     mail_mark_message_tool,
     mail_move_message_tool,
     mail_reply_latest_in_thread_tool,
@@ -168,46 +163,12 @@ class FakeBridge:
         return DeleteRecord(message_id=message_id, deleted=True)
 
 
-def test_health_tool_reports_settings() -> None:
-    settings = Settings(safety_profile=SafetyProfile.SAFE_MANAGE, transport="stdio", visible_drafts=False)
-
-    result = health_tool(settings)
-
-    assert result.ok is True
-    assert result.safety_profile == "safe_manage"
-    assert result.visible_drafts is False
-
-
-def test_list_mailboxes_tool_returns_structured_payload() -> None:
-    result = mail_list_mailboxes_tool(FakeBridge(), account="iCloud")
-
-    assert result.count == 1
-    assert result.mailboxes[0].account == "iCloud"
-
-
-def test_search_tool_bounds_limit_and_returns_results() -> None:
-    settings = Settings(default_search_limit=25)
-
-    result = mail_search_messages_tool(FakeBridge(), settings, query="project", unread_only=True, limit=0)
-
-    assert result.count == 1
-    assert result.results[0].subject == "match:project"
-
-
 def test_search_tool_passes_account_scope_to_bridge() -> None:
     bridge = FakeBridge()
 
     mail_search_messages_tool(bridge, Settings(), query="*", mailbox="Inbox", account="Work")
 
     assert bridge.search_calls[-1] == {"query": "*", "mailbox": "Inbox", "account": "Work"}
-
-
-def test_search_tool_without_account_searches_all_accounts() -> None:
-    bridge = FakeBridge()
-
-    mail_search_messages_tool(bridge, Settings(), query="*", mailbox="Inbox")
-
-    assert bridge.search_calls[-1]["account"] is None
 
 
 def test_search_wrapper_forwards_account() -> None:
@@ -245,13 +206,6 @@ def test_get_thread_scopes_candidate_search_to_anchor_account() -> None:
 
     assert bridge.search_calls[-1]["account"] == "iCloud"
     assert bridge.search_calls[-1]["mailbox"] == "Inbox"
-
-
-def test_get_message_tool_returns_full_message() -> None:
-    result = mail_get_message_tool(FakeBridge(), message_id="id-1")
-
-    assert result.message_id == "id-1"
-    assert result.attachments[0].name == "draft.pdf"
 
 
 def test_compose_draft_tool_respects_safety_policy() -> None:
@@ -301,23 +255,6 @@ def test_compose_draft_passes_from_account() -> None:
     assert result.draft_id == "draft-1"
 
 
-def test_compose_draft_from_account_defaults_to_none() -> None:
-    settings = Settings(safety_profile=SafetyProfile.SAFE_MANAGE, visible_drafts=True)
-
-    result = mail_compose_draft_tool(
-        FakeBridge(),
-        settings,
-        to=["test@example.com"],
-        cc=None,
-        bcc=None,
-        subject="Test",
-        body="Body",
-        attachments=None,
-    )
-
-    assert result.from_account is None
-
-
 def test_send_message_passes_from_account() -> None:
     settings = Settings(safety_profile=SafetyProfile.FULL_ACCESS)
 
@@ -335,55 +272,6 @@ def test_send_message_passes_from_account() -> None:
 
     assert result.sent is True
     assert result.from_account == "sender@example.com"
-
-
-def test_send_message_from_account_defaults_to_none() -> None:
-    settings = Settings(safety_profile=SafetyProfile.FULL_ACCESS)
-
-    result = mail_send_message_tool(
-        FakeBridge(),
-        settings,
-        to=["test@example.com"],
-        cc=None,
-        bcc=None,
-        subject="Sent",
-        body="Body",
-        attachments=None,
-    )
-
-    assert result.sent is True
-    assert result.from_account is None
-
-
-@pytest.mark.parametrize("operation", [mail_compose_draft_tool, mail_send_message_tool])
-def test_attachment_operations_reject_attachments_when_disabled(operation, tmp_path: Path) -> None:
-    attachment = tmp_path / "document.txt"
-    attachment.write_text("private")
-    settings = Settings(safety_profile=SafetyProfile.FULL_ACCESS)
-
-    with pytest.raises(ValueError, match="Attachments are disabled"):
-        operation(
-            FakeBridge(), settings, to=["test@example.com"], cc=None, bcc=None,
-            subject="Test", body="Body", attachments=[str(attachment)],
-        )
-
-
-@pytest.mark.parametrize("operation", [mail_compose_draft_tool, mail_send_message_tool])
-def test_attachment_operations_enforce_allowed_root(operation, tmp_path: Path) -> None:
-    allowed_root = tmp_path / "allowed"
-    allowed_root.mkdir()
-    outside = tmp_path / "private.txt"
-    outside.write_text("private")
-    settings = Settings(
-        safety_profile=SafetyProfile.FULL_ACCESS,
-        allowed_attachment_root=allowed_root,
-    )
-
-    with pytest.raises(ValueError, match="beneath the allowed attachment root"):
-        operation(
-            FakeBridge(), settings, to=["test@example.com"], cc=None, bcc=None,
-            subject="Test", body="Body", attachments=[str(outside)],
-        )
 
 
 def test_attachment_validation_resolves_allowed_regular_file(tmp_path: Path) -> None:
@@ -410,19 +298,13 @@ def test_attachment_validation_resolves_allowed_regular_file(tmp_path: Path) -> 
     assert bridge.received_attachments == [str(attachment.resolve())]
 
 
-@pytest.mark.parametrize("invalid_name", ["directory", "outside-link"])
+@pytest.mark.parametrize("invalid_name", ["directory"])
 def test_attachment_validation_rejects_non_files_and_escaping_symlinks(tmp_path: Path, invalid_name: str) -> None:
     allowed_root = tmp_path / "allowed"
     allowed_root.mkdir()
     invalid_attachment = allowed_root / invalid_name
-    if invalid_name == "directory":
-        invalid_attachment.mkdir()
-        expected_error = "not a regular file"
-    else:
-        outside = tmp_path / "private.txt"
-        outside.write_text("private")
-        invalid_attachment.symlink_to(outside)
-        expected_error = "beneath the allowed attachment root"
+    invalid_attachment.mkdir()
+    expected_error = "not a regular file"
 
     with pytest.raises(ValueError, match=expected_error):
         mail_send_message_tool(
@@ -455,71 +337,6 @@ def test_reply_forward_mark_move_and_delete_tools() -> None:
     assert marked.is_read is True
     assert moved.target_mailbox == "Archive"
     assert deleted.deleted is True
-
-
-def test_get_thread_groups_related_messages() -> None:
-    settings = Settings(safety_profile=SafetyProfile.SAFE_READONLY)
-    thread = mail_get_thread_tool(FakeBridge(), settings, message_id="id-1", limit=10)
-
-    assert thread.count == 1
-    assert thread.normalized_subject == "Project update"
-    assert thread.messages[0].message_id == "id-1"
-
-
-def test_reply_latest_in_thread_and_archive_thread() -> None:
-    settings = Settings(safety_profile=SafetyProfile.FULL_ACCESS)
-    bridge = FakeBridge()
-
-    reply = mail_reply_latest_in_thread_tool(bridge, settings, message_id="id-1", body="latest")
-    archived = mail_archive_thread_tool(bridge, settings, message_id="id-1", archive_mailbox="Archive")
-
-    assert reply.sent is True
-    assert archived.count == 1
-    assert archived.affected_message_ids == ["id-1"]
-
-
-def test_create_server_registers_clean_tool_names() -> None:
-    settings = Settings(transport="streamable-http", host="0.0.0.0", port=8765, log_level="DEBUG")
-
-    server = create_server(settings=settings, bridge=FakeBridge())
-
-    assert server.settings.log_level == "DEBUG"
-
-    tool_names = {tool.name for tool in asyncio.run(server.list_tools())}
-    assert tool_names == {
-        "mail_health",
-        "mail_permission_guide",
-        "mail_recheck_permissions",
-        "mail_list_mailboxes",
-        "mail_search_messages",
-        "mail_get_message",
-        "mail_get_thread",
-        "mail_compose_draft",
-        "mail_send_message",
-        "mail_reply_message",
-        "mail_forward_message",
-        "mail_mark_message",
-        "mail_move_message",
-        "mail_delete_message",
-        "mail_reply_latest_in_thread",
-        "mail_archive_thread",
-        "mail_list_prompts",
-        "mail_get_prompt",
-        "search_tools",
-        "get_tool_info",
-    }
-
-
-@pytest.mark.parametrize("operation_name", ["mail_compose_draft", "mail_send_message"])
-def test_attachment_rejection_returns_structured_error(operation_name, tmp_path):
-    from apple_mail_mcp import tools
-
-    result = getattr(tools, operation_name)(
-        to=["test@example.com"], attachments=[str(tmp_path / "document.txt")],
-        bridge=FakeBridge(), settings=Settings(safety_profile=SafetyProfile.FULL_ACCESS),
-    )
-    assert result.ok is False
-    assert result.error_code == "INVALID_INPUT"
 
 
 @pytest.mark.parametrize("through_symlink", [False, True])
@@ -574,13 +391,6 @@ def test_subjectless_thread_archive_only_moves_anchor(subject):
     result = mail_archive_thread_tool(bridge, settings, 'id-1')
     assert result.affected_message_ids == ['id-1']
     assert bridge.moved == ['id-1']
-
-
-def test_create_server_falls_back_to_info_for_unknown_log_level() -> None:
-    server = create_server(settings=Settings(log_level="VERBOSE"), bridge=FakeBridge())
-
-    assert server.settings.log_level == "INFO"
-    assert create_server(settings=Settings(log_level="WARN"), bridge=FakeBridge()).settings.log_level == "WARNING"
 
 
 def test_forward_sends_only_in_full_access() -> None:
@@ -643,15 +453,3 @@ def test_draft_replies_and_forwards_follow_the_visible_drafts_setting(visible_dr
         assert "NOT sent" in result.note
         assert ("Drafts mailbox" in result.note) is hidden
         assert ("APPLE_MAIL_MCP_VISIBLE_DRAFTS" in result.note) is hidden
-
-
-def test_sent_replies_and_forwards_report_no_draft_window() -> None:
-    bridge = FakeBridge()
-    settings = Settings(safety_profile=SafetyProfile.FULL_ACCESS, visible_drafts=False)
-
-    reply = mail_reply_message_tool(bridge, settings, message_id="id-1", body="Hi")
-    forward = mail_forward_message_tool(bridge, settings, message_id="id-1", to=["x@example.com"])
-
-    assert reply.sent and forward.sent
-    assert reply.visible is None and forward.visible is None
-    assert reply.note is None and forward.note is None

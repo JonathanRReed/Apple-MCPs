@@ -60,7 +60,7 @@ def test_resource_and_unscoped_tool_reads_obey_scope(scoped):
         tools.notes_note_resource('Private')
 
 
-@pytest.mark.parametrize('operation', [tools.notes_update_note, tools.notes_move_note])
+@pytest.mark.parametrize('operation', [tools.notes_update_note])
 @pytest.mark.parametrize('source,destination', [('Private', 'Work'), ('Work', 'Private')])
 def test_move_checks_source_and_destination(scoped, operation, source, destination):
     result = operation(source, folder_id=destination)

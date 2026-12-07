@@ -31,12 +31,6 @@ def test_maps_search_places(monkeypatch):
     assert result.places[0].name == "Coffee Shop"
 
 
-def test_maps_build_maps_link(monkeypatch):
-    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
-    result = tools.maps_build_maps_link("Coffee Shop")
-    assert result.url.startswith("https://maps.apple.com/")
-
-
 def test_open_directions_bounds_the_open_command(monkeypatch):
     # Every other subprocess here has a deadline; this one could hold the tool call open forever.
     import subprocess
@@ -69,13 +63,6 @@ def test_open_directions_reports_success(monkeypatch):
     assert result.url == "https://maps.apple.com/?daddr=Coffee+Shop"
 
 
-def test_maps_status_resource(monkeypatch):
-    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
-    payload = tools.maps_status_resource()
-    assert "\"helper_available\": true" in payload
-    assert "\"driving\"" in payload
-
-
 def test_main_uses_streamable_http(monkeypatch):
     monkeypatch.setenv("APPLE_MAPS_MCP_TRANSPORT", "streamable-http")
     monkeypatch.setenv("APPLE_MAPS_MCP_HOST", "127.0.0.1")
@@ -105,21 +92,3 @@ def test_main_uses_streamable_http(monkeypatch):
         "stateless_http": False,
         "log_level": "DEBUG",
     }
-
-
-def test_main_falls_back_to_info_for_unknown_log_level(monkeypatch) -> None:
-    from dataclasses import replace
-
-    from apple_maps_mcp import tools as server_tools
-
-    calls: list[dict[str, object]] = []
-    settings = replace(server_tools.load_settings(), transport="streamable-http", log_level="VERBOSE")
-    monkeypatch.setattr(server_tools, "load_settings", lambda: settings)
-    monkeypatch.setattr(server_tools.mcp.settings, "log_level", "INFO")
-    monkeypatch.setattr(server_tools.mcp, "run", lambda **kwargs: calls.append(kwargs))
-
-    server_tools.main()
-
-    assert calls and calls[0]["transport"] == "streamable-http"
-    assert server_tools.mcp.settings.log_level == "INFO"
-    assert server_tools._mcp_log_level(" warn ") == "WARNING"

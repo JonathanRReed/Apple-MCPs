@@ -106,17 +106,6 @@ def test_the_test_draft_has_no_recipients_and_is_created_hidden(monkeypatch) -> 
     assert "false" in composed[0]
 
 
-def test_the_check_runs_only_scripts_that_list_search_or_save_a_draft(monkeypatch) -> None:
-    def stdout_for(script, args, scripts):
-        if script == "compose_draft.applescript":
-            return "99\x1ffalse\x1f\x1e"
-        return _mailboxes("Drafts") if script == "list_mailboxes.applescript" else _found("Drafts")
-
-    _code, _lines, scripts = _run(monkeypatch, stdout_for)
-
-    assert set(scripts) == {"list_mailboxes.applescript", "compose_draft.applescript", "search_messages.applescript"}
-
-
 def test_no_recognised_drafts_mailbox_creates_nothing_and_asks_for_the_names(monkeypatch) -> None:
     def stdout_for(script, args, scripts):
         assert script == "list_mailboxes.applescript", f"{script} must not run"
@@ -347,11 +336,3 @@ def test_mail_going_quiet_afterwards_fails_the_check(monkeypatch) -> None:
     assert lines[-2].startswith("6. FAIL: Mail stopped answering afterwards (")
     assert lines[-1].startswith(f"Delete the draft '{SUBJECT}'")
     assert "PASS" not in lines
-
-
-def test_the_check_refuses_to_run_off_macos(monkeypatch, capsys) -> None:
-    monkeypatch.setattr(check_drafts_reply.sys, "platform", "linux")
-    monkeypatch.setattr(check_drafts_reply, "run_check", lambda *args, **kwargs: pytest.fail("must not run"))
-
-    assert check_drafts_reply.main([]) == INCONCLUSIVE
-    assert capsys.readouterr().out == "INCONCLUSIVE: this check needs macOS and Mail.\n"

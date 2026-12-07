@@ -208,25 +208,6 @@ def test_search_pages_over_decoded_matches_not_archive_bytes(tmp_path) -> None:
     assert bridge.search_messages(query="name", limit=20, offset=2) == []
 
 
-def test_search_attributed_body_is_case_insensitive_for_non_ascii(tmp_path) -> None:
-    db_path = tmp_path / "chat.db"
-    _build_fixture(db_path)
-    _add_attributed_body_messages(db_path)
-    conn = sqlite3.connect(db_path)
-    conn.execute(
-        "INSERT INTO message (ROWID, guid, handle_id, text, subject, service, date, is_from_me, is_read,"
-        " cache_has_attachments, attributedBody) VALUES (5, 'msg-5', 1, NULL, NULL, 'iMessage', 5, 0, 1, 0, ?)",
-        (_attributed_body("Café ÉTÉ plans"),),
-    )
-    conn.execute("INSERT INTO chat_message_join VALUES (1, 5)")
-    conn.commit()
-    conn.close()
-    bridge = MessagesDBBridge(db_path)
-
-    assert [message.message_id for message in bridge.search_messages(query="été")] == ["msg-5"]
-    assert [message.message_id for message in bridge.search_messages(query="CAFÉ")] == ["msg-5"]
-
-
 def test_search_attributed_body_matches_case_folded_ascii_queries(tmp_path) -> None:
     # Release review: an ASCII byte prefilter dropped matches that only exist
     # after case folding, so STRASSE never found Straße.

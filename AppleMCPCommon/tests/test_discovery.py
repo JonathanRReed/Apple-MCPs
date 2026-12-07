@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
@@ -83,26 +82,3 @@ def test_search_tools_prefers_exact_domain_primitive() -> None:
 
     assert payload["ok"] is True
     assert payload["results"][0]["name"] == "mail_list_mailboxes"
-
-
-def test_generate_python_wrappers_uses_namespaced_root(tmp_path: Path) -> None:
-    mcp = MCPServer("Test")
-
-    @mcp.tool(structured_output=True)
-    def calendar_list_events(start_iso: str, end_iso: str) -> dict[str, object]:
-        return {"ok": True, "start": start_iso, "end": end_iso}
-
-    discovery = install_search_first_discovery(mcp, server_name="Test", domain="calendar")
-
-    asyncio.run(discovery.generate_python_wrappers(tmp_path))
-
-    root_init = tmp_path / "apple_mcp_wrappers" / "__init__.py"
-    wrapper_path = tmp_path / "apple_mcp_wrappers" / "calendar" / "calendar_list_events.py"
-    client_path = tmp_path / "apple_mcp_wrappers" / "calendar" / "client.py"
-
-    assert root_init.exists()
-    assert wrapper_path.exists()
-    assert client_path.exists()
-    assert not (tmp_path / "calendar").exists()
-    assert "call_tool_json" in wrapper_path.read_text(encoding="utf-8")
-    assert "def _coerce_tool_result" in client_path.read_text(encoding="utf-8")

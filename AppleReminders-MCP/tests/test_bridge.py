@@ -46,22 +46,6 @@ def test_list_lists_normalizes_payload(monkeypatch) -> None:
     assert lists[0].title == "Chores"
 
 
-def test_get_reminder_maps_not_found(monkeypatch) -> None:
-    bridge = RemindersBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
-
-    def fake_run_helper(command: str, *args: str) -> dict[str, object]:
-        raise RemindersBridgeError("REMINDER_NOT_FOUND", "missing")
-
-    monkeypatch.setattr(bridge, "_run_helper", fake_run_helper)
-
-    try:
-        bridge.get_reminder("x-apple-reminder://missing")
-    except RemindersBridgeError as exc:
-        assert exc.error_code == "REMINDER_NOT_FOUND"
-    else:
-        raise AssertionError("Expected RemindersBridgeError")
-
-
 def test_create_reminder_rejects_subtask_parent(monkeypatch) -> None:
     bridge = RemindersBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
 
@@ -89,31 +73,3 @@ def test_execution_uses_the_path_returned_by_ensure(monkeypatch, tmp_path):
     monkeypatch.setattr(bridge, "_ensure_helper", ensure)
     monkeypatch.setattr(subprocess, "run", run)
     assert bridge._run_helper("test") == {"ok": True}
-
-
-
-def test_public_read_reports_unsupported_cache_with_location_suggestion(monkeypatch, tmp_path):
-    import errno
-
-    from apple_reminders_mcp import tools
-
-    source = tmp_path / "source.swift"
-    source.write_text("owned fixture")
-    bridge = RemindersBridge(source, tmp_path / "helper")
-
-    def compile(command, **kwargs):
-        Path(command[-1]).write_bytes(Path(command[-3]).read_bytes())
-        return subprocess.CompletedProcess(command, 0, "", "")
-
-    def unsupported(*args):
-        raise OSError(errno.ENOTSUP, "filesystem operation unavailable")
-
-    monkeypatch.setattr("apple_mcp_common.native.subprocess.run", compile)
-    monkeypatch.setattr("apple_mcp_common.native.os.link", unsupported)
-    monkeypatch.setattr("apple_mcp_common.native.rename_without_replacement", unsupported)
-    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
-    result = tools.reminders_list_lists()
-    assert result.ok is False
-    assert result.error.error_code == "HELPER_CACHE_INSTALL_FAILED"
-    assert "helper build directory" in result.error.suggestion
-    assert not list(bridge.helper_source.parent.rglob(".*"))

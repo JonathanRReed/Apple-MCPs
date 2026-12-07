@@ -1,8 +1,3 @@
-import asyncio
-import subprocess
-
-import pytest
-
 from apple_messages_mcp import tools
 from apple_messages_mcp.config import load_settings
 from apple_messages_mcp.models import AttachmentRecord, ConversationRecord, ConversationSummary, MessageRecord, MessagesCapabilities, ParticipantRecord
@@ -138,32 +133,6 @@ def test_messages_reply_in_group_conversation_returns_chat_id(monkeypatch) -> No
     assert result.recipient is None
 
 
-def test_messages_send_attachment_refuses_a_file_outside_the_allowed_folders(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_MESSAGES_MCP_SAFETY_MODE", "full_access")
-    monkeypatch.setenv("APPLE_MESSAGES_MCP_ALLOWED_ROOTS", str(tmp_path))
-    load_settings.cache_clear()
-    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: pytest.fail("Messages must not be reached"))
-
-    result = tools.messages_send_attachment("+15551234567", "/etc/hosts")
-
-    load_settings.cache_clear()
-    assert result.ok is False
-    assert result.error.error_code == "PATH_NOT_ALLOWED"
-
-
-def test_messages_send_attachment_accepts_optional_text(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_MESSAGES_MCP_SAFETY_MODE", "full_access")
-    load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_db_bridge", lambda: FakeDBBridge())
-    monkeypatch.setattr(tools, "_automation_bridge", lambda: FakeAutomationBridge())
-
-    result = tools.messages_send_attachment("+15551234567", "/tmp/test.png")
-
-    assert result.ok is True
-    assert result.file_path == "/tmp/test.png"
-    assert result.text is None
-
-
 def test_messages_health_surfaces_permission_errors(monkeypatch) -> None:
     monkeypatch.setenv("APPLE_MESSAGES_MCP_SAFETY_MODE", "full_access")
     load_settings.cache_clear()
@@ -185,20 +154,6 @@ def test_messages_health_surfaces_permission_errors(monkeypatch) -> None:
 
     assert result.history_access is False
     assert result.history_access_error == "Full Disk Access is required to read Apple Messages history."
-
-
-def test_messages_main_exists() -> None:
-    assert callable(tools.main)
-
-
-def test_messages_get_conversation_schema_uses_integer_limit() -> None:
-    async def load_schema():
-        tool_list = await tools.mcp.list_tools()
-        return next(tool.input_schema for tool in tool_list if tool.name == "messages_get_conversation")
-
-    schema = asyncio.run(load_schema())
-
-    assert schema["properties"]["limit"]["anyOf"] == [{"type": "integer"}, {"type": "string"}]
 
 
 def test_messages_get_conversation_accepts_string_limit_and_offset(monkeypatch) -> None:

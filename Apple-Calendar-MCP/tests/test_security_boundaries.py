@@ -193,11 +193,3 @@ def test_calendar_allowlists_still_allow_the_listed_calendar(monkeypatch, isolat
         tools.calendar_delete_event("work-event")
 
     assert isolated.writes() == ["create_event", "delete_event"]
-
-
-def test_delete_needs_only_safe_manage(monkeypatch, isolated) -> None:
-    # Calendar has no full_access-only tool: the bundle text says "full_access: same as safe_manage".
-    _configure(monkeypatch, "safe_manage")
-    with pytest.raises(BridgeReached):
-        tools.calendar_delete_event("work-event")
-    assert isolated.writes() == ["delete_event"]

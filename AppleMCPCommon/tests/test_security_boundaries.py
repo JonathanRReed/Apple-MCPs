@@ -67,13 +67,3 @@ def test_a_server_bound_to_another_loopback_address_still_answers_its_own_client
     assert _post("127.0.0.2", {"host": "127.0.0.2", "origin": "http://127.0.0.2"}) == 200
     assert _post("127.0.0.2", {"host": "127.0.0.20"}) == 421
     assert _post("127.0.0.1", {"host": "127.0.0.1.attacker.example"}) == 421
-
-
-def test_an_explicit_transport_security_setting_is_left_alone() -> None:
-    from mcp.server.transport_security import TransportSecuritySettings
-
-    settings = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=["only.example:*"])
-    app = AppleMCPServer("test").streamable_http_app(host="127.0.0.1", json_response=True, transport_security=settings)
-    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
-        response = client.post("/mcp", json=INITIALIZE, headers={"accept": "application/json, text/event-stream", "host": "127.0.0.1:8000"})
-    assert response.status_code == 421

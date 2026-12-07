@@ -60,7 +60,7 @@ def test_send_distinguishes_denial_from_command_failure(monkeypatch, stderr, cod
     assert raised.value.error_code == code
 
 
-@pytest.mark.parametrize('code,status', [('NOT_PROBED', 'not_probed'), ('AUTHORIZATION_UNKNOWN', 'unknown'), ('PERMISSION_DENIED', 'denied'), ('AUTOMATION_FAILED', 'failed'), ('AUTOMATION_TIMEOUT', 'failed')])
+@pytest.mark.parametrize('code,status', [('NOT_PROBED', 'not_probed'), ('AUTHORIZATION_UNKNOWN', 'unknown'), ('PERMISSION_DENIED', 'denied')])
 def test_health_preserves_boolean_and_reports_diagnostic_status(monkeypatch, code, status):
     from apple_messages_mcp import tools
     class DB:

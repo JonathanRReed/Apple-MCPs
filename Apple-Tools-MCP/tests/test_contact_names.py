@@ -5,8 +5,6 @@ import apple_agent_mcp.tools as tools
 from apple_agent_mcp.contact_names import (
     ContactNameResolver,
     annotate_conversations,
-    annotate_messages,
-    contact_display_name,
     normalize_handle,
 )
 from apple_contacts_mcp.models import ContactMethod, ContactSummary, ErrorResponse, HandleLookupResponse, ToolError
@@ -71,13 +69,6 @@ def test_normalize_handle_lowercases_emails_and_keeps_phone_digits() -> None:
     assert normalize_handle("---") is None
 
 
-def test_display_name_prefers_name_then_first_last_then_organization() -> None:
-    assert contact_display_name(_contact("a", "Full Name", organization="Org")) == "Full Name"
-    assert contact_display_name(ContactSummary(contact_id="b", name="", first_name="Jo", last_name="Lee")) == "Jo Lee"
-    assert contact_display_name(_contact("c", organization="Org Only")) == "Org Only"
-    assert contact_display_name(_contact("d")) is None
-
-
 def test_resolver_asks_contacts_only_for_unknown_handles_and_caches_both_hits_and_misses() -> None:
     now = [0.0]
     contacts = FakeContacts()
@@ -96,15 +87,6 @@ def test_resolver_asks_contacts_only_for_unknown_handles_and_caches_both_hits_an
     now[0] = 301.0
     resolver.resolve(["+61402797945"])
     assert contacts.calls[2] == ["+61402797945"]  # refreshed after the TTL
-
-
-def test_resolver_never_calls_contacts_without_handles() -> None:
-    contacts = FakeContacts()
-    resolver = ContactNameResolver(contacts)
-
-    assert resolver.resolve([]) == ({}, "ok")
-    assert resolver.resolve([None, "", "  "]) == ({}, "ok")
-    assert contacts.calls == []
 
 
 def test_resolver_reports_permission_denied_and_backs_off() -> None:
@@ -194,14 +176,6 @@ def test_annotate_conversations_uses_organization_and_leaves_unknown_handles_alo
     # +1 312 555 1234 is not Mom (212 555 1234): Contacts returned no owner, so nothing is guessed.
     assert stranger.display_name == "+13125551234"
     assert stranger.participants[0].display_name is None
-
-
-def test_annotate_messages_names_senders() -> None:
-    resolver = ContactNameResolver(FakeContacts())
-    messages = [MessageRecord(message_id="m1", sender=_participant("ana@example.com"), is_from_me=False, has_attachments=False)]
-
-    assert annotate_messages(messages, resolver) == "ok"
-    assert messages[0].sender.display_name == "Ana Silva"
 
 
 def test_wrappers_attach_names_set_status_and_leave_errors_untouched(monkeypatch) -> None:

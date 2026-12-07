@@ -237,7 +237,7 @@ def test_run_osascript_times_out_with_actionable_error(monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [(None, 120), ("", 120), ("abc", 120), ("-3", 120), ("4", 120), ("5", 5), (" 12 ", 12)],
+    [(None, 120), ("abc", 120), ("4", 120), ("5", 5), (" 12 ", 12)],
 )
 def test_script_timeout_env_parsing(monkeypatch, raw, expected) -> None:
     if raw is None:

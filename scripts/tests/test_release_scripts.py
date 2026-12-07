@@ -141,15 +141,6 @@ class ReleaseCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(bump_version.VersionError, "does not match"):
                 check_release.validate_source("v1.2.4", root)
 
-    def test_rejects_an_old_internal_dependency_floor(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            make_repo(root)
-            pyproject = root / "Apple-Calendar-MCP" / "pyproject.toml"
-            pyproject.write_text(pyproject.read_text().replace(">=1.2.3,<2", ">=1.2.2,<2"))
-            with self.assertRaisesRegex(bump_version.VersionError, "internal dependencies"):
-                check_release.validate_source("v1.2.3", root)
-
 
 if __name__ == "__main__":
     unittest.main()

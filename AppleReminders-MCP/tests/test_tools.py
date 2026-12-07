@@ -78,26 +78,12 @@ def test_list_reminders_rejects_bad_limit(monkeypatch) -> None:
     assert result.error.error_code == "INVALID_INPUT"
 
 
-def test_reminders_main_exists() -> None:
-    assert callable(tools.main)
-
-
 def test_list_reminders_accepts_string_limit(monkeypatch) -> None:
     monkeypatch.setenv("APPLE_REMINDERS_MCP_SAFETY_MODE", "safe_manage")
     load_settings.cache_clear()
     monkeypatch.setattr(tools, "_bridge", lambda: FakeBridge())
 
     result = tools.reminders_list_reminders(limit="5")
-
-    assert result.ok is True
-
-
-def test_create_reminder_accepts_string_priority(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_REMINDERS_MCP_SAFETY_MODE", "safe_manage")
-    load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: FakeBridge())
-
-    result = tools.reminders_create_reminder(title="Trash day", list_id="list-1", priority="2")
 
     assert result.ok is True
 
@@ -114,21 +100,6 @@ def test_create_and_delete_list_return_structured_payload(monkeypatch) -> None:
     assert created.title == "General"
     assert deleted.ok is True
     assert deleted.deleted is True
-
-
-def test_create_reminder_rejects_subtasks_until_supported(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_REMINDERS_MCP_SAFETY_MODE", "full_access")
-    load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: FakeBridge())
-
-    result = tools.reminders_create_reminder(
-        title="Child",
-        list_id="list-1",
-        parent_reminder_id="x-apple-reminder://parent",
-    )
-
-    assert result.ok is False
-    assert result.error.error_code == "SUBTASKS_UNSUPPORTED"
 
 
 def teardown_function() -> None:

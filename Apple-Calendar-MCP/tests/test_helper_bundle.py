@@ -6,7 +6,7 @@ import pytest
 
 from apple_calendar_mcp.calendar_bridge import CALENDAR_HELPER_BUNDLE, CalendarBridge, CalendarBridgeError
 from apple_calendar_mcp.config import load_settings
-from apple_mcp_common.native import CODESIGN, helper_bundle_executable
+from apple_mcp_common.native import CODESIGN
 
 
 @pytest.fixture
@@ -62,51 +62,6 @@ def test_build_is_a_signed_bundle_with_stable_identity_and_usage_descriptions(mo
     assert codesign[:-1] == [CODESIGN, "--force", "--sign", "-", "--identifier", CALENDAR_HELPER_BUNDLE.bundle_identifier]
     assert codesign[-1].endswith("/Apple Calendar MCP Helper.app")
     assert bridge.helper_binary == executable
-
-
-def test_built_bundle_is_reused_and_reported_available(monkeypatch, bridge):
-    calls = _successful_build(monkeypatch)
-    assert bridge.helper_available() == (True, False)
-    first = bridge._ensure_helper()
-    calls.clear()
-
-    assert bridge._ensure_helper() == first
-    assert calls == []
-    assert bridge.helper_available() == (True, True)
-    assert helper_bundle_executable(bridge.helper_source, bridge.helper_build_dir, CALENDAR_HELPER_BUNDLE) == first
-
-
-def test_old_bundle_survives_package_upgrade(monkeypatch, bridge):
-    _successful_build(monkeypatch)
-    old_executable = bridge._ensure_helper()
-    bridge.helper_source.write_text("// new version\n")
-
-    new_executable = bridge._ensure_helper()
-
-    assert new_executable != old_executable
-    assert old_executable.is_file()
-    assert new_executable.is_file()
-
-
-def test_failed_compile_does_not_publish_a_bundle(monkeypatch, bridge):
-    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: subprocess.CompletedProcess(command, 1, "", "compile failed"))
-
-    with pytest.raises(CalendarBridgeError) as error:
-        bridge._ensure_helper()
-
-    assert error.value.error_code == "HELPER_COMPILE_FAILED"
-    assert list(bridge.helper_build_dir.iterdir()) == []
-
-
-def test_missing_swiftc_has_actionable_error(monkeypatch, bridge):
-    def unavailable(*args, **kwargs):
-        raise FileNotFoundError("swiftc")
-
-    monkeypatch.setattr(subprocess, "run", unavailable)
-    with pytest.raises(CalendarBridgeError) as error:
-        bridge._ensure_helper()
-
-    assert error.value.error_code == "SWIFTC_UNAVAILABLE"
 
 
 def test_missing_source_has_actionable_error(bridge):

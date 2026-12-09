@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -44,6 +46,15 @@ class FileListResponse(BaseModel):
     base_path: str
     entries: list[FileEntry]
     count: int
+
+
+class SkippedRoot(BaseModel):
+    path: str
+    reason: Literal["timeout", "error"]
+
+
+class RecentFilesResponse(FileListResponse):
+    skipped_roots: list[SkippedRoot] = Field(default_factory=list)
 
 
 class FileResponse(BaseModel):

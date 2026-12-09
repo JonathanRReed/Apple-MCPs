@@ -4,6 +4,9 @@ import EventKit
 import Foundation
 
 // BEGIN SHARED HELPER RESPONSIBILITY
+// Keep this block identical in apple_pim_bridge.swift and contacts_bridge.swift;
+// scripts/check_bridge_sync.sh compares the copies.
+//
 // macOS privacy (TCC) decides access for the *responsible* process, not for this
 // helper. A helper spawned by an MCP server inherits the app that started the
 // server (Claude, Terminal, an Electron editor), so that app's grant and its
@@ -25,6 +28,7 @@ func responsibleProcessID() -> pid_t? {
     return pid > 0 ? pid : nil
 }
 
+/// True when macOS attributes privacy requests to this helper itself.
 func helperIsSelfResponsible() -> Bool {
     guard let responsible = responsibleProcessID() else {
         return getenv(selfResponsibleEnvironmentKey) != nil
@@ -41,6 +45,7 @@ func helperBundleIdentifier() -> String {
     Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
 }
 
+/// The name System Settings shows for the app macOS holds responsible, for messages.
 func responsibleAppName() -> String {
     if helperIsSelfResponsible() {
         return helperDisplayName()
@@ -60,6 +65,7 @@ func responsibleAppName() -> String {
     return (path as NSString).lastPathComponent
 }
 
+/// Where to grant access, written for a person or an agent relaying it.
 func privacyGuidance(pane: String, tccService: String) -> String {
     let helper = helperDisplayName()
     if helperIsSelfResponsible() {
@@ -103,6 +109,7 @@ func relaunchAsSelfResponsible() {
         envp.forEach { free($0) }
     }
     var child: pid_t = 0
+    // The child inherits stdin, stdout and stderr, so callers see its output unchanged.
     guard posix_spawn(&child, executable, nil, &attributes, argv, envp) == 0 else {
         return
     }
@@ -191,6 +198,7 @@ struct EventRecord: Encodable {
 struct AlarmInfo: Encodable {
     // Relative offsets are signed minutes. Location offsets are raw EventKit
     // values, not a guaranteed travel-time estimate. An unrepresentable offset
+    // is omitted rather than trapping while serializing an external alarm.
     let type: String
     let offset_minutes: Int?
     let absolute: String?
@@ -242,6 +250,11 @@ struct ListPayload<T: Encodable>: Encodable {
     let items: [T]
 }
 
+// One entry per requested id in a `get-calendar-events` batch. A batch is a
+// convenience over N `get-calendar-event` calls -- the expensive part of this
+// binary is process launch plus EKEventStore() setup, paid once per invocation
+// rather than per id -- so a missing id must stay a per-entry outcome here
+// instead of failing the whole call the way the single-event command does.
 struct BatchEventRecord: Encodable {
     let event_id: String
     let found: Bool
@@ -257,6 +270,7 @@ struct AccessStatusPayload: Encodable {
     let can_write_events: Bool
     let message: String?
     let suggestion: String?
+    // The app macOS checks for this access, and whether that is the helper itself.
     var tcc_client: String = responsibleAppName()
     var helper_is_responsible: Bool = helperIsSelfResponsible()
 }
@@ -661,6 +675,7 @@ struct ApplePIMBridge {
         let saveTarget: EKEvent
         if scope == .series {
             let first = try seriesFirstOccurrence(store: store, event: event)
+            // Times given for one occurrence move the whole series by the same amount.
             if let start = try optionalDate(payload, field: "start") {
                 fields["start"] = isoString(first.startDate.addingTimeInterval(start.timeIntervalSince(target.startDate)))
             }
@@ -693,6 +708,7 @@ struct ApplePIMBridge {
         let removedItem = removed.calendarItemIdentifier
         try store.remove(removed, span: span(for: scope), commit: true)
         store.reset()
+        // Report what is actually gone: the targeted occurrence, or the whole event or series.
         let survived: Bool
         if let occurrenceStart {
             survived = occurrences(store: store, calendar: calendar, seriesKey: key, start: occurrenceStart)
@@ -717,6 +733,9 @@ struct ApplePIMBridge {
         }
     }
 
+    // A write to a repeating event must say which occurrences it covers, so a
+    // caller cannot change or delete the wrong ones by passing only the series id.
+    // Non-repeating events ignore the scope.
     static func scopedEvent(
         store: EKEventStore, event: EKEvent, options: [String: Any], action: String
     ) throws -> (EKEvent, EventScope?) {
@@ -745,6 +764,7 @@ struct ApplePIMBridge {
             )
         }
         guard let rawStart = stringValue(options, field: "occurrence_start") else {
+            // A detached occurrence's own id already names one occurrence.
             if scope == .series || event.isDetached {
                 return (event, scope)
             }
@@ -777,6 +797,8 @@ struct ApplePIMBridge {
             .filter { $0.calendar.calendarIdentifier == calendar.calendarIdentifier }
     }
 
+    // The series' own first occurrence, reached even from a detached occurrence,
+    // so a series-wide write covers every occurrence rather than starting midway.
     static func seriesFirstOccurrence(store: EKEventStore, event: EKEvent) throws -> EKEvent {
         guard event.isDetached else {
             return event
@@ -1243,6 +1265,8 @@ struct ApplePIMBridge {
         entityType == .reminder ? ("Reminders", "Reminders") : ("Calendars", "Calendar")
     }
 
+    /// Hands the command to a self-responsible copy of the helper when the
+    /// launching app has no grant. Never returns when the relaunch happens.
     static func relaunchIfAccessMissing(_ entityType: EKEntityType) {
         let status = EKEventStore.authorizationStatus(for: entityType)
         if status == .notDetermined || status == .denied {

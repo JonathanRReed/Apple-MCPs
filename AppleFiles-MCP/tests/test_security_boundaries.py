@@ -14,6 +14,7 @@ import json
 import subprocess
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from mcp import Client
@@ -207,14 +208,116 @@ def test_path_writes_outside_the_root_are_refused(monkeypatch, layout, operation
     assert _snapshot(layout["root"], layout["private"]) == before
 
 
+@pytest.fixture
+def open_calls(monkeypatch):
+    calls = []
+    monkeypatch.setattr(FilesBridge, "_run", lambda self, *command: calls.append(command) or "")
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("suffix", "directory", "mode"),
+    [
+        (suffix, True, 0o755)
+        for suffix in (".APP", ".workflow", ".action", ".pkg", ".mpkg", ".osax", ".prefpane", ".scptd")
+    ] + [
+        (suffix, False, 0o644)
+        for suffix in (".command", ".tool", ".terminal", ".jar", ".inetloc", ".fileloc", ".shortcut", ".scpt", ".applescript")
+    ] + [
+        (suffix, False, mode)
+        for suffix, mode in (("", 0o100), (".sh", 0o010), (".zsh", 0o001), (".bash", 0o100), (".csh", 0o100),
+                             (".fish", 0o100), (".py", 0o100), (".rb", 0o100), (".pl", 0o100), (".js", 0o100))
+    ],
+)
+def test_open_launchable_path_requires_full_access(monkeypatch, layout, open_calls, suffix, directory, mode) -> None:
+    path = layout["root"] / f"download{suffix}"
+    if directory:
+        path.mkdir()
+    else:
+        path.touch()
+    path.chmod(mode)
+
+    _configure(monkeypatch, "safe_manage")
+    denied = tools.files_open_path(str(path))
+    assert denied.ok is False and denied.error.error_code == "OPEN_REQUIRES_FULL_ACCESS"
+    assert str(path) in denied.error.message
+    assert "runs when opened" in denied.error.message
+    assert "files_reveal_in_finder" in denied.error.suggestion
+    assert f"{SAFETY_ENV_VAR}=full_access" in denied.error.suggestion
+    assert open_calls == []
+
+    _configure(monkeypatch, "full_access")
+    assert tools.files_open_path(str(path)).opened is True
+    assert open_calls == [("open", str(path))]
+
+
+def test_open_checks_the_resolved_symlink_target(monkeypatch, layout, open_calls) -> None:
+    target = layout["root"] / "download.command"
+    target.touch()
+    link = layout["root"] / "download.txt"
+    link.symlink_to(target)
+
+    _configure(monkeypatch, "safe_manage")
+    denied = tools.files_open_path(str(link))
+    assert denied.ok is False and denied.error.error_code == "OPEN_REQUIRES_FULL_ACCESS"
+    assert str(link) in denied.error.message and str(target) not in denied.error.message
+    assert open_calls == []
+
+    _configure(monkeypatch, "full_access")
+    assert tools.files_open_path(str(link)).opened is True
+    assert open_calls == [("open", str(target))]
+
+
+@pytest.mark.parametrize(("name", "directory"), [("inside.txt", False), ("script.sh", False), ("folder", True), ("folder.command", True)])
+def test_open_ordinary_paths_in_safe_manage(monkeypatch, layout, open_calls, name, directory) -> None:
+    _configure(monkeypatch, "safe_manage")
+    path = layout["root"] / name
+    if directory:
+        path.mkdir()
+    else:
+        path.touch()
+        path.chmod(0o644)
+
+    assert tools.files_open_path(str(path)).opened is True
+    assert open_calls == [("open", str(path))]
+
+
+def test_create_folder_creates_missing_parents(monkeypatch, layout) -> None:
+    _configure(monkeypatch, "safe_manage")
+    monkeypatch.setattr(tools, "notify_resources_changed", AsyncMock())
+    path = layout["root"] / "parent" / "nested" / "child"
+    assert _call("files_create_folder", str(path), None).ok is True
+    assert path.is_dir()
+    assert _call("files_create_folder", str(path), None).ok is True
+
+
+def test_create_folder_at_existing_file_returns_error(monkeypatch, layout) -> None:
+    _configure(monkeypatch, "safe_manage")
+    path = layout["root"] / "inside.txt"
+    result = _call("files_create_folder", str(path), None)
+    assert result.ok is False and result.error.error_code == "PATH_ALREADY_EXISTS"
+    assert path.read_text() == "inside"
+
+
+def test_create_folder_requires_an_existing_ancestor_inside_an_allowed_root(monkeypatch, layout) -> None:
+    _configure(monkeypatch, "safe_manage")
+    root = layout["private"] / "missing-root"
+    monkeypatch.setattr(tools, "_bridge", lambda: FilesBridge((layout["root"], root)))
+
+    result = _call("files_create_folder", str(root / "child"), None)
+    assert result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
+    assert not root.exists()
+
+
 @pytest.mark.parametrize(
     "target",
     [
         lambda root, private: str(private / "new"),
         lambda root, private: f"{root}/../private/new",
         lambda root, private: str(root / "dir-link" / "new"),
+        lambda root, private: str(root / "dir-link" / "missing" / "new"),
     ],
-    ids=["absolute", "dotdot", "directory-symlink"],
+    ids=["absolute", "dotdot", "directory-symlink", "directory-symlink-with-missing-parent"],
 )
 def test_create_folder_outside_the_root_is_refused(monkeypatch, layout, target) -> None:
     _configure(monkeypatch, "full_access")
@@ -317,7 +420,7 @@ def test_recent_locations_checks_scope_before_reading_parent_metadata(monkeypatc
         assert path == root
         return entry(path)
 
-    monkeypatch.setattr(bridge, "recent_files", lambda limit: [invalid, inside])
+    monkeypatch.setattr(bridge, "recent_files", lambda limit: ([invalid, inside], []))
     monkeypatch.setattr(bridge, "_entry", checked_entry)
     monkeypatch.setattr(tools, "_bridge", lambda: bridge)
 

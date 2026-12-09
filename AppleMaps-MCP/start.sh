@@ -3,10 +3,13 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Preferred path: let uv manage the environment (workspace-aware, resolves the
+# right Python and dependencies automatically).
 if command -v uv >/dev/null 2>&1; then
   exec uv run --project "$DIR" python "$DIR/server.py" "$@"
 fi
 
+# Legacy fallback: plain venv bootstrap.
 PYTHON_BIN="${APPLE_MCP_PYTHON:-python3}"
 if ! "$PYTHON_BIN" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
   echo "error: Python 3.11+ is required (found: $("$PYTHON_BIN" --version 2>&1)). Install uv (https://docs.astral.sh/uv/) or set APPLE_MCP_PYTHON to a newer interpreter." >&2

@@ -15,7 +15,7 @@ async def mail_search_messages(
 ) -> Any:
     """Search Mail
 
-    Search Apple Mail messages by query with optional account, mailbox and unread filters. Without account, accounts are searched in Mail's order and the limit can be filled by the first one; pass account (as returned by mail_list_mailboxes) to search a specific account.
+    Search Apple Mail messages by query with optional account, mailbox and unread filters. Omit mailbox to search inboxes. Without account, accounts are searched in Mail's order and the limit can be filled by the first one; pass account (as returned by mail_list_mailboxes) to search a specific account.
 
     Example:
         await mail_search_messages(client, query='find mail', mailbox='example_mailbox')

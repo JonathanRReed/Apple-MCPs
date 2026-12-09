@@ -429,7 +429,7 @@
       "argument_summary": [
         "path: string (required)"
       ],
-      "description": "Open a file or folder in the default app. Requires safe_manage or full_access safety mode.",
+      "description": "Open a file or folder in the default app. Requires safe_manage or full_access. Opening launchable files requires full_access.",
       "domain": "files",
       "example_calls": [
         {
@@ -466,7 +466,7 @@
         "acces"
       ],
       "title": "Open Path",
-      "usage_intent": "Open a file or folder in the default app. Requires safe_manage or full_access safety mode."
+      "usage_intent": "Open a file or folder in the default app. Requires safe_manage or full_access. Opening launchable files requires full_access."
     },
     {
       "aliases": [

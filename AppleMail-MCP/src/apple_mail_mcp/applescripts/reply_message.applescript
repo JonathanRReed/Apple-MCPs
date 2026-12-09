@@ -363,7 +363,14 @@ on run argv
             if my firstUnapprovedAddress(actualAddresses, approvedText) is not "" then error "REPLY_RECIPIENTS_NOT_APPROVED"
         end if
         if sendNow then
-            send replyMessage
+            set recipientCount to (count of to recipients of replyMessage) + (count of cc recipients of replyMessage) + (count of bcc recipients of replyMessage)
+            if recipientCount is 0 then error "NO_RECIPIENTS"
+            set sendResult to send replyMessage
+            try
+                if class of sendResult is boolean and sendResult is false then error "SEND_NOT_CONFIRMED"
+            on error number -2753
+                -- Mail returned no result at all. That is not a refusal.
+            end try
         else
             try
                 save replyMessage

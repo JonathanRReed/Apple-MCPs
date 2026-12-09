@@ -6,6 +6,10 @@ import os
 import sys
 from pathlib import Path
 
+RENAME_EXCL = 0x00000004
+AT_FDCWD = -100
+RENAME_NOREPLACE = 1
+
 
 def rename_without_replacement(source: Path, destination: Path) -> None:
     source_bytes, destination_bytes = os.fsencode(source), os.fsencode(destination)
@@ -15,11 +19,11 @@ def rename_without_replacement(source: Path, destination: Path) -> None:
     if sys.platform == "darwin" and hasattr(libc, "renamex_np"):
         rename = libc.renamex_np
         rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
-        arguments = [source_bytes, destination_bytes, 0x00000004]  # RENAME_EXCL
+        arguments = [source_bytes, destination_bytes, RENAME_EXCL]
     elif sys.platform == "linux" and hasattr(libc, "renameat2"):
         rename = libc.renameat2
         rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-        arguments = [-100, source_bytes, -100, destination_bytes, 1]  # AT_FDCWD, RENAME_NOREPLACE
+        arguments = [AT_FDCWD, source_bytes, AT_FDCWD, destination_bytes, RENAME_NOREPLACE]
     else:
         raise OSError(errno.ENOTSUP, "Atomic exclusive rename is unavailable on this platform.")
     rename.restype = ctypes.c_int

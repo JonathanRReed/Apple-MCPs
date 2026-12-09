@@ -19,7 +19,7 @@
 # Outputs land in dist/mcpb/<name>-<version>.mcpb and the SHA-256 of every
 # bundle is printed (needed for MCP Registry entries).
 #
-# Requirements: macOS bash 3.2+, tar, shasum, Node.js and npm.
+# Requirements: macOS bash 3.2+, tar, shasum, Python 3, Node.js and npm.
 
 set -euo pipefail
 
@@ -117,9 +117,12 @@ rewrite_workspace_sources() {
 }
 
 # manifest_field <manifest.json> <field>
-# Read a top-level string field from our two-space-indented manifest files.
 manifest_field() {
-  sed -n 's/^  "'"$2"'": "\(.*\)",*$/\1/p' "$1" | head -1
+  python3 -c 'import json, sys
+with open(sys.argv[1], encoding="utf-8") as manifest:
+    value = json.load(manifest).get(sys.argv[2])
+if isinstance(value, str):
+    print(value)' "$1" "$2"
 }
 
 build_one() {

@@ -1,9 +1,11 @@
 import json
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
 
+from apple_files_mcp import _recent_files_scan, tools
 from apple_files_mcp.files_bridge import FilesBridge
 
 
@@ -33,12 +35,15 @@ def test_recent_files_preserves_names_and_order_in_the_allowed_tree(monkeypatch,
     (root / "dir-link").symlink_to(outside, target_is_directory=True)
     (root / "file-link").symlink_to(outside / "private.txt")
 
-    bridge = FilesBridge((root,))
-    assert bridge.recent_files() == [bridge.file_info(str(path)) for path in (multiline, ordinary, padded)]
+    bridge = FilesBridge((root, multiline_folder))
+    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
+    result = tools.files_recent_files(limit=3)
+    assert result.entries == [bridge.file_info(str(path)) for path in (multiline, ordinary, padded)]
+    assert result.skipped_roots == []
 
 
-@pytest.mark.parametrize("failure", [subprocess.TimeoutExpired, subprocess.CalledProcessError])
-def test_recent_files_skips_failed_roots(monkeypatch, tmp_path, failure) -> None:
+@pytest.mark.parametrize("reason", ["timeout", "error"])
+def test_recent_files_reports_skipped_roots(monkeypatch, tmp_path, reason) -> None:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     tmp_path = tmp_path.resolve()
     failed_root = tmp_path / "Downloads"
@@ -53,17 +58,45 @@ def test_recent_files_skips_failed_roots(monkeypatch, tmp_path, failure) -> None
     def fake_run(command, capture_output, text, check, timeout):
         assert timeout == 8
         if command[-1] == str(failed_root):
-            if failure is subprocess.TimeoutExpired:
+            if reason == "timeout":
                 raise subprocess.TimeoutExpired(command, timeout)
             raise subprocess.CalledProcessError(1, command, output="", stderr="Permission denied")
         return subprocess.CompletedProcess(command, 0, stdout=json.dumps([(1712530000, str(file_path))]))
 
     monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
 
-    entries = bridge.recent_files(limit=5)
+    result = tools.files_recent_files(limit=5)
+    assert result.count == 1
+    assert result.entries[0].path == str(file_path)
+    assert result.model_dump()["skipped_roots"] == [{"path": str(failed_root), "reason": reason}]
 
-    assert len(entries) == 1
-    assert entries[0].path == str(file_path)
+
+@pytest.mark.parametrize("problem", ["unreadable-directory", "vanished-file"])
+def test_recent_scan_skips_unreadable_entries(monkeypatch, tmp_path, problem) -> None:
+    visible = tmp_path / "visible.txt"
+    visible.touch()
+    stat = os.stat
+
+    def fake_stat(path, **kwargs):
+        if path == "vanished.txt":
+            raise FileNotFoundError(path)
+        return stat(path, **kwargs)
+
+    def fake_fwalk(root, *, onerror=None, follow_symlinks):
+        assert not follow_symlinks
+        if problem == "unreadable-directory" and onerror is not None:
+            onerror(PermissionError("unreadable folder"))
+        names = ["vanished.txt", visible.name] if problem == "vanished-file" else [visible.name]
+        fd = os.open(root, os.O_RDONLY)
+        try:
+            yield root, [], names, fd
+        finally:
+            os.close(fd)
+
+    monkeypatch.setattr(os, "fwalk", fake_fwalk)
+    monkeypatch.setattr(os, "stat", fake_stat)
+    assert [Path(path) for _, path in _recent_files_scan._scan(tmp_path)] == [visible]
 
 
 @pytest.mark.parametrize("limit", [0, -1])

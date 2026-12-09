@@ -93,7 +93,7 @@ See [how to require a token over HTTP](https://github.com/JonathanRReed/Apple-MC
 - Confirm the exact path before sending or attaching a file.
 - Keep `APPLE_FILES_MCP_ALLOWED_ROOTS` narrow for safety.
 - Include the local iCloud Drive root when you want the assistant to work with iCloud documents.
-- Use `APPLE_FILES_MCP_SAFETY_MODE=safe_manage` for assistant workflows that need create and move, and `full_access` only for delete workflows.
+- Use `APPLE_FILES_MCP_SAFETY_MODE=safe_manage` to create folders, move files, and open ordinary files and folders. Deleting files and opening apps or other files that run when opened requires `full_access`. Use `files_reveal_in_finder` to show a file without opening it.
 
 ## Health And Recovery
 

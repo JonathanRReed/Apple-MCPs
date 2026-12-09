@@ -177,6 +177,7 @@ on run argv
         end try
 
         set bodyText to ""
+        set bodyUnavailable to false
         try
             with timeout of 10 seconds
                 set rawBody to content of targetMessage
@@ -187,6 +188,8 @@ on run argv
                     end if
                 end if
             end timeout
+        on error
+            set bodyUnavailable to true
         end try
 
         set attachmentNames to {}
@@ -197,7 +200,7 @@ on run argv
         end try
         set attachmentText to my joinText(attachmentNames, listSeparator)
 
-        set rowText to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxName) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & toAddresses & fieldSeparator & ccAddresses & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & bodyText & fieldSeparator & attachmentText & fieldSeparator & dateEpoch
+        set rowText to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxName) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & toAddresses & fieldSeparator & ccAddresses & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & bodyText & fieldSeparator & attachmentText & fieldSeparator & dateEpoch & fieldSeparator & my boolText(bodyUnavailable)
         return rowText & recordSeparator
     end tell
 end run

@@ -2742,7 +2742,7 @@
         "limit: integer (optional)",
         "account: string (optional)"
       ],
-      "description": "Search Apple Mail messages by query with optional account, mailbox and unread filters. Without account, accounts are searched in Mail's order and the limit can be filled by the first one; pass account (as returned by mail_list_mailboxes) to search a specific account.",
+      "description": "Search Apple Mail messages by query with optional account, mailbox and unread filters. Omit mailbox to search inboxes. Without account, accounts are searched in Mail's order and the limit can be filled by the first one; pass account (as returned by mail_list_mailboxes) to search a specific account.",
       "domain": "apple",
       "example_calls": [
         {
@@ -2772,15 +2772,15 @@
         "unread",
         "filters",
         "filter",
+        "omit",
+        "inboxes",
+        "inbox",
         "without",
         "accounts",
-        "are",
-        "searched",
-        "order",
-        "limit"
+        "are"
       ],
       "title": "Search Mail",
-      "usage_intent": "Search Apple Mail messages by query with optional account, mailbox and unread filters. Without account, accounts are searched in Mail's order and the limit can be filled by the first one; pass account (as returned by mail_list_mailboxes) to search a specific account."
+      "usage_intent": "Search Apple Mail messages by query with optional account, mailbox and unread filters. Omit mailbox to search inboxes. Without account, accounts are searched in Mail's order and the limit can be filled by the first one; pass account (as returned by mail_list_mailboxes) to search a specific account."
     },
     {
       "aliases": [
@@ -2937,7 +2937,7 @@
         "reply_all: boolean (optional)",
         "from_account: string (optional)"
       ],
-      "description": "Reply to an existing email message. Provide a message_id and body text. Set reply_all=true to reply to all recipients. Optionally specify from_account. In full_access the reply is sent; in safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
+      "description": "Reply to an existing email message. Provide a message_id and body text. Set reply_all=true to reply to all recipients. Optionally specify from_account. In full_access, a true `sent` means Mail accepted the reply for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
       "domain": "apple",
       "example_calls": [
         {
@@ -2975,7 +2975,7 @@
         "full"
       ],
       "title": "Reply to Message",
-      "usage_intent": "Reply to an existing email message. Provide a message_id and body text. Set reply_all=true to reply to all recipients. Optionally specify from_account. In full_access the reply is sent; in safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result)."
+      "usage_intent": "Reply to an existing email message. Provide a message_id and body text. Set reply_all=true to reply to all recipients. Optionally specify from_account. In full_access, a true `sent` means Mail accepted the reply for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result)."
     },
     {
       "aliases": [
@@ -2992,7 +2992,7 @@
         "from_account: string (optional)",
         "limit: integer (optional)"
       ],
-      "description": "Find the latest related message in the same mailbox thread and reply to that message. In full_access the reply is sent; in safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
+      "description": "Find the latest related message in the same mailbox thread and reply to that message. In full_access, a true `sent` means Mail accepted the reply for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
       "domain": "apple",
       "example_calls": [
         {
@@ -3024,13 +3024,13 @@
         "full",
         "access",
         "acces",
+        "true",
         "sent",
-        "safe",
-        "manage",
-        "saved"
+        "means",
+        "mean"
       ],
       "title": "Reply To Latest In Thread",
-      "usage_intent": "Find the latest related message in the same mailbox thread and reply to that message. In full_access the reply is sent; in safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result)."
+      "usage_intent": "Find the latest related message in the same mailbox thread and reply to that message. In full_access, a true `sent` means Mail accepted the reply for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result)."
     },
     {
       "aliases": [
@@ -3046,7 +3046,7 @@
         "body: string (optional)",
         "from_account: string (optional)"
       ],
-      "description": "Forward an existing email message to new recipients. Provide a message_id and the to list. Optionally prepend body text and specify from_account. In full_access the forward is sent; in safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
+      "description": "Forward an existing email message to new recipients. Provide a message_id and the to list. Optionally prepend body text and specify from_account. In full_access, a true `sent` means Mail accepted the forward for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
       "domain": "apple",
       "example_calls": [
         {
@@ -3084,7 +3084,7 @@
         "access"
       ],
       "title": "Forward Message",
-      "usage_intent": "Forward an existing email message to new recipients. Provide a message_id and the to list. Optionally prepend body text and specify from_account. In full_access the forward is sent; in safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result)."
+      "usage_intent": "Forward an existing email message to new recipients. Provide a message_id and the to list. Optionally prepend body text and specify from_account. In full_access, a true `sent` means Mail accepted the forward for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result)."
     },
     {
       "aliases": [
@@ -3282,7 +3282,7 @@
         "attachments: array (optional)",
         "from_account: string (optional)"
       ],
-      "description": "Send an email immediately via Apple Mail. Optionally specify from_account as an email address or account name to set the sender.",
+      "description": "Send an email immediately via Apple Mail. Optionally specify from_account as an email address or account name to set the sender. A true `sent` means Mail accepted the message for sending without confirming delivery.",
       "domain": "apple",
       "example_calls": [
         {
@@ -3314,10 +3314,13 @@
         "addres",
         "name",
         "set",
-        "sender"
+        "sender",
+        "true",
+        "sent",
+        "means"
       ],
       "title": "Send Email",
-      "usage_intent": "Send an email immediately via Apple Mail. Optionally specify from_account as an email address or account name to set the sender."
+      "usage_intent": "Send an email immediately via Apple Mail. Optionally specify from_account as an email address or account name to set the sender. A true `sent` means Mail accepted the message for sending without confirming delivery."
     },
     {
       "aliases": [
@@ -4825,7 +4828,7 @@
       "argument_summary": [
         "path: string (required)"
       ],
-      "description": "Open a file or folder in the default app. Requires safe_manage or full_access safety mode.",
+      "description": "Open a file or folder in the default app. Requires safe_manage or full_access. Opening launchable files requires full_access.",
       "domain": "apple",
       "example_calls": [
         {
@@ -4857,11 +4860,11 @@
         "full",
         "access",
         "acces",
-        "safety",
-        "mode"
+        "opening",
+        "launchable"
       ],
       "title": "Open Path",
-      "usage_intent": "Open a file or folder in the default app. Requires safe_manage or full_access safety mode."
+      "usage_intent": "Open a file or folder in the default app. Requires safe_manage or full_access. Opening launchable files requires full_access."
     },
     {
       "aliases": [

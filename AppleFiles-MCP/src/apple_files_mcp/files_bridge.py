@@ -11,10 +11,19 @@ import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from apple_files_mcp.config import load_settings
-from apple_files_mcp.models import FileEntry
+from apple_files_mcp.models import FileEntry, SkippedRoot
+from apple_files_mcp.permissions import SAFETY_ENV_VAR
 from apple_mcp_common.atomic import rename_without_replacement
+from apple_mcp_common.safety import safety_block_suggestion
+
+_LAUNCHABLE_SUFFIXES = {
+    "bundles": {".app", ".workflow", ".action", ".pkg", ".mpkg", ".osax", ".prefpane", ".scptd"},
+    "files": {".command", ".tool", ".terminal", ".jar", ".inetloc", ".fileloc", ".shortcut", ".scpt", ".applescript"},
+    "executable_scripts": {"", ".sh", ".zsh", ".bash", ".csh", ".fish", ".py", ".rb", ".pl", ".js"},
+}
 
 
 @dataclass(frozen=True)
@@ -50,7 +59,7 @@ class FilesBridge:
     def _location_kind(self, path: Path) -> str:
         return "icloud" if self._is_icloud_path(path) else "local"
 
-    def _ensure_allowed(self, path: str, *, allow_missing: bool = False, follow_leaf: bool = True) -> Path:
+    def _ensure_allowed(self, path: str, *, allow_missing: Literal["leaf", "parents"] | None = None, follow_leaf: bool = True) -> Path:
         self._validate_path(path)
         candidate = Path(path).expanduser()
         if not follow_leaf and candidate.name == "..":
@@ -64,8 +73,16 @@ class FilesBridge:
             )
         if not allow_missing and not (resolved.exists() or (not follow_leaf and resolved.is_symlink())):
             raise FilesBridgeError("PATH_NOT_FOUND", f"Path does not exist: {resolved}", "Choose an existing file or folder.")
-        if allow_missing and not resolved.parent.exists():
+        if allow_missing == "leaf" and not resolved.parent.exists():
             raise FilesBridgeError("PARENT_NOT_FOUND", f"Parent folder does not exist: {resolved.parent}", "Choose a destination inside an existing folder.")
+        if allow_missing == "parents" and not resolved.exists():
+            ancestor = next((parent for parent in resolved.parents if parent.exists()), None)
+            if ancestor is None or not any(ancestor.is_relative_to(root) for root in self.allowed_roots):
+                raise FilesBridgeError(
+                    "PATH_NOT_ALLOWED",
+                    f"Path has no existing parent inside the allowed roots: {path}",
+                    "Use files_list_allowed_roots to find an allowed base path.",
+                )
         return resolved
 
     def _entry(self, path: Path) -> FileEntry:
@@ -189,33 +206,30 @@ class FilesBridge:
         payload = raw[:max_bytes]
         return payload.decode("utf-8", errors="replace"), truncated
 
-    def recent_files(self, limit: int = 25) -> list[FileEntry]:
+    def recent_files(self, limit: int = 25) -> tuple[list[FileEntry], list[SkippedRoot]]:
         if limit <= 0:
-            return []
-        newest: list[tuple[int, str]] = []
+            return [], []
+        newest_by_path: dict[str, int] = {}
+        skipped_roots: list[SkippedRoot] = []
         for root in self.allowed_roots:
             try:
                 candidates = self._recent_files_for_root(root)
             except FilesBridgeError as exc:
                 if exc.error_code in {"COMMAND_TIMEOUT", "COMMAND_FAILED"}:
+                    reason = "timeout" if exc.error_code == "COMMAND_TIMEOUT" else "error"
+                    skipped_roots.append(SkippedRoot(path=str(root), reason=reason))
                     continue
                 raise
             for modified_ts, path_text in candidates:
-                if len(newest) < limit:
-                    heapq.heappush(newest, (modified_ts, path_text))
-                else:
-                    heapq.heappushpop(newest, (modified_ts, path_text))
+                newest_by_path[path_text] = max(modified_ts, newest_by_path.get(path_text, modified_ts))
         entries: list[FileEntry] = []
-        seen_paths: set[str] = set()
-        for _, path_text in sorted(newest, reverse=True):
-            if path_text in seen_paths:
-                continue
-            seen_paths.add(path_text)
+        newest = heapq.nlargest(limit, ((modified_ts, path) for path, modified_ts in newest_by_path.items()))
+        for _, path_text in newest:
             try:
                 entries.append(self._entry(self._ensure_allowed(path_text)))
             except (FilesBridgeError, OSError):
                 continue
-        return entries[:limit]
+        return entries, skipped_roots
 
     def _recent_files_for_root(self, root: Path) -> list[tuple[int, str]]:
         scanner = Path(__file__).with_name("_recent_files_scan.py")
@@ -240,6 +254,22 @@ class FilesBridge:
 
     def open_path(self, path: str) -> str:
         target = self._ensure_allowed(path)
+        if load_settings().safety_mode != "full_access":
+            suffix = target.suffix.lower()
+            try:
+                mode = target.stat().st_mode
+            except OSError as exc:
+                raise FilesBridgeError("COMMAND_FAILED", f"Could not inspect path before opening: {path}", "Check the path and retry.") from exc
+            if (
+                suffix in _LAUNCHABLE_SUFFIXES["bundles"]
+                or (not stat.S_ISDIR(mode) and suffix in _LAUNCHABLE_SUFFIXES["files"])
+                or (stat.S_ISREG(mode) and mode & 0o111 and suffix in _LAUNCHABLE_SUFFIXES["executable_scripts"])
+            ):
+                raise FilesBridgeError(
+                    "OPEN_REQUIRES_FULL_ACCESS",
+                    f"Opening {path} requires full access because this kind of file runs when opened.",
+                    "Use files_reveal_in_finder to show it. " + safety_block_suggestion(SAFETY_ENV_VAR, "full_access"),
+                )
         self._run("open", str(target))
         return str(target)
 
@@ -278,7 +308,7 @@ class FilesBridge:
         return str(target), self._read_tag_attribute(target), self._is_icloud_path(target)
 
     def list_recent_locations(self, limit: int = 15) -> list[FileEntry]:
-        files = self.recent_files(limit=max(limit * 4, limit))
+        files, _ = self.recent_files(limit=max(limit * 4, limit))
         latest_by_parent: dict[str, FileEntry] = {}
         for item in files:
             if item.parent not in latest_by_parent:
@@ -311,8 +341,13 @@ class FilesBridge:
         }
 
     def create_folder(self, path: str) -> str:
-        folder = self._ensure_allowed(path, allow_missing=True)
-        folder.mkdir(parents=True, exist_ok=True)
+        folder = self._ensure_allowed(path, allow_missing="parents")
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except FileExistsError as exc:
+            raise FilesBridgeError("PATH_ALREADY_EXISTS", f"A file already exists at {folder}.", "Choose a different folder path.") from exc
+        except NotADirectoryError as exc:
+            raise FilesBridgeError("NOT_A_DIRECTORY", f"A parent of {folder} is not a folder.", "Choose a different folder path.") from exc
         return str(folder)
 
     @staticmethod
@@ -351,7 +386,7 @@ class FilesBridge:
         self._validate_path(destination)
         source_path = self._ensure_allowed(source, follow_leaf=False)
         self._ensure_not_root(source_path)
-        destination_path = self._ensure_allowed(destination, allow_missing=True, follow_leaf=False)
+        destination_path = self._ensure_allowed(destination, allow_missing="leaf", follow_leaf=False)
         self._rename_without_replace(source_path, destination_path)
         return str(source_path), str(destination_path)
 

@@ -17,7 +17,7 @@ async def mail_send_message(
 ) -> Any:
     """Send Email
 
-    Send an email immediately via Apple Mail. Optionally specify from_account as an email address or account name to set the sender.
+    Send an email immediately via Apple Mail. Optionally specify from_account as an email address or account name to set the sender. A true `sent` means Mail accepted the message for sending without confirming delivery.
 
     Example:
         await mail_send_message(client, to=[], cc=[])

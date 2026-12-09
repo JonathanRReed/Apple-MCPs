@@ -85,15 +85,6 @@ def _error_response(error_code: str, message: str, suggestion: str | None = None
     return ErrorResponse(error=ToolError(error_code=error_code, message=message, suggestion=suggestion))
 
 
-def _capabilities() -> MessagesCapabilities:
-    history_access, _history_error, automation_access, _automation_error = _access_diagnostics()
-    return MessagesCapabilities(
-        can_read_history=history_access,
-        can_send_messages=automation_access,
-        can_reply_in_existing_chat=history_access and automation_access,
-    )
-
-
 def _access_diagnostics() -> tuple[bool, MessagesDBBridgeError | None, bool, MessagesAutomationBridgeError | None]:
     db = _db_bridge()
     automation = _automation_bridge()

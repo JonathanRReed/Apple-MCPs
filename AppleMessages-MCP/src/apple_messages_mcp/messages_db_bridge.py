@@ -90,10 +90,6 @@ class MessagesDBBridge:
             self._has_attributed_body = "attributedBody" in columns
         return "m.attributedBody" if self._has_attributed_body else "NULL"
 
-    def history_accessible(self) -> bool:
-        accessible, _ = self.history_access_diagnostic()
-        return accessible
-
     def history_access_diagnostic(self) -> tuple[bool, MessagesDBBridgeError | None]:
         try:
             with closing(self._connect()) as conn:

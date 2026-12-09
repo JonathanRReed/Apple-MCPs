@@ -4,9 +4,6 @@ from apple_messages_mcp.models import AttachmentRecord, ConversationRecord, Conv
 
 
 class FakeDBBridge:
-    def history_accessible(self) -> bool:
-        return True
-
     def history_access_diagnostic(self):
         return True, None
 
@@ -69,9 +66,6 @@ class FakeDBBridge:
 
 
 class FakeAutomationBridge:
-    def automation_accessible(self) -> bool:
-        return True
-
     def automation_access_diagnostic(self):
         return True, None
 

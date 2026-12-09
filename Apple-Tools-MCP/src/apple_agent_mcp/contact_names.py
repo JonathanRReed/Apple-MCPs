@@ -134,11 +134,6 @@ class ContactNameResolver:
                     found[key] = match
             return found, STATUS_OK
 
-    def invalidate(self) -> None:
-        with self._lock:
-            self._cache.clear()
-            self._failure = None
-
     def _fetch(self, handles: list[str]) -> tuple[ContactNamesStatus, dict[str, NameMatch]]:
         try:
             response = self._lookup(handles)

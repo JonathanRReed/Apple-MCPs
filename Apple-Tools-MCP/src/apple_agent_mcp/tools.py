@@ -462,8 +462,6 @@ SERVER_INSTRUCTIONS = (
 
 mcp = AppleMCPServer("Apple Tools MCP", env_prefix="APPLE_AGENT_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
 
-LOGGER = logging.getLogger("apple_agent_mcp")
-
 
 class MessageInputRequest(BaseModel):
     recipient: str
@@ -1154,7 +1152,7 @@ def mail_search_messages(
         query=query,
         mailbox=mailbox,
         unread_only=unread_only,
-        limit=_coerce_int_arg("limit", limit, minimum=1),
+        limit=limit,
         account=account,
     )
 
@@ -1164,7 +1162,7 @@ def mail_get_message(message_id: str) -> MailMessageRecord | MailErrorResponse:
 
 
 def mail_get_thread(message_id: str, limit: int | str = 25) -> MailThreadRecord | MailErrorResponse:
-    return _mail_get_thread(message_id=message_id, limit=_coerce_int_arg("limit", limit, minimum=1))
+    return _mail_get_thread(message_id=message_id, limit=limit)
 
 
 def mail_compose_draft(
@@ -1263,7 +1261,7 @@ def mail_reply_latest_in_thread(
         body=body,
         reply_all=reply_all,
         from_account=from_account,
-        limit=_coerce_int_arg("limit", limit, minimum=1),
+        limit=limit,
     )
 
 
@@ -1277,7 +1275,7 @@ def mail_archive_thread(
         message_id=message_id,
         archive_mailbox=archive_mailbox,
         archive_account=archive_account,
-        limit=_coerce_int_arg("limit", limit, minimum=1),
+        limit=limit,
     )
 
 
@@ -1652,10 +1650,9 @@ def _communication_plan_for(
         if preferred_channel is None and contact_preference is not None:
             recommended_channel = contact_preference.preferred_communication_channel
         if contact.phones or contact.emails:
-            if contact.phones or contact.emails:
-                channels_available.append("messages")
-            if contact.emails:
-                channels_available.append("mail")
+            channels_available.append("messages")
+        if contact.emails:
+            channels_available.append("mail")
         if not channels_available:
             return _apple_error_response(
                 "NO_CONTACT_METHOD",
@@ -3112,8 +3109,8 @@ def messages_list_conversations(
 def messages_get_conversation(chat_id: str, limit: int | str = 50, offset: int | str = 0) -> ConversationResponse | MessagesErrorResponse:
     response = _messages_get_conversation(
         chat_id=chat_id,
-        limit=_coerce_int_arg("limit", limit, minimum=1),
-        offset=_coerce_int_arg("offset", offset, minimum=0),
+        limit=limit,
+        offset=offset,
     )
     if isinstance(response, ConversationResponse):
         response.contact_names_status = annotate_conversations([response.conversation], _CONTACT_NAMES)
@@ -3416,64 +3413,6 @@ UNIFIED_TOOL_FUNCTIONS: list[FunctionType] = [
     messages_reply_in_conversation,
     messages_send_attachment,
 ]
-
-APPLE_AGENT_TOOL_NAMES = [
-    "apple_health",
-    "apple_overview",
-    "apple_get_preferences",
-    "apple_detect_defaults",
-    "apple_update_preferences",
-    "apple_update_contact_preferences",
-    "apple_permission_guide",
-    "apple_recheck_permissions",
-    "apple_list_prompts",
-    "apple_get_prompt",
-    "apple_prepare_communication",
-    "apple_preview_communication",
-    "apple_preview_create_reminder_with_defaults",
-    "apple_preview_create_note_with_defaults",
-    "apple_preview_follow_up_from_mail",
-    "apple_send_communication",
-    "apple_send_message_interactive",
-    "apple_create_event_interactive",
-    "apple_preview_archive_message",
-    "apple_archive_message",
-    "apple_list_recent_actions",
-    "apple_undo_action",
-    "apple_create_reminder_with_defaults",
-    "apple_create_note_with_defaults",
-    "apple_capture_follow_up_from_mail",
-    "apple_event_collaboration_summary",
-    "apple_maps_search_places_strict",
-    "apple_maps_get_directions_strict",
-    "apple_find_duplicate_contacts",
-    "apple_prepare_unique_contact",
-    "apple_detect_digest_folder",
-    "apple_set_digest_folder",
-    "apple_ensure_digest_folder",
-    "apple_list_shortcuts_for_capability",
-    "apple_route_or_run_shortcut",
-    "apple_get_focus_status",
-    "apple_get_system_context",
-    "apple_open_file_path",
-    "apple_reveal_in_finder",
-    "apple_tag_file",
-    "apple_open_application",
-    "apple_update_system_setting",
-    "apple_control_frontmost_app",
-    "apple_suggest_mailboxes",
-    "apple_suggest_calendars",
-    "apple_suggest_reminder_lists",
-    "apple_suggest_shortcuts",
-    "apple_suggest_contacts",
-    "apple_suggest_note_folders",
-    "apple_suggest_message_conversations",
-    "apple_suggest_files",
-    "apple_suggest_running_apps",
-    "apple_suggest_places",
-]
-
-REGISTERED_TOOL_NAMES = [*APPLE_AGENT_TOOL_NAMES, *[fn.__name__ for fn in UNIFIED_TOOL_FUNCTIONS]]
 
 # Delegated tools reuse the metadata registered on their standalone domain
 # server, so titles, descriptions, annotations, and parameter descriptions

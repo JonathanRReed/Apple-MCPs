@@ -92,10 +92,6 @@ class MessagesAutomationBridge:
     def __init__(self, allowed_roots: tuple[Path, ...] = ()) -> None:
         self.allowed_roots = allowed_roots
 
-    def automation_accessible(self) -> bool:
-        accessible, _ = self.automation_access_diagnostic()
-        return accessible
-
     def automation_access_diagnostic(self) -> tuple[bool, MessagesAutomationBridgeError | None]:
         try:
             # NSRunningApplication queries Launch Services without Apple Events.

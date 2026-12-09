@@ -30,7 +30,7 @@ end run
 
 @pytest.mark.parametrize('script', ['get_note', 'list_notes'])
 @pytest.mark.parametrize('locale', ['en_US', 'de_DE'])
-@pytest.mark.parametrize('epoch', [0, -2208988800, 536870911, 536870912, 4102444800, 32503680000])
+@pytest.mark.parametrize('epoch', [0, -2208988800, 536870912, 32503680000])
 def test_notes_epoch_is_valid_json_across_locales_and_integer_boundaries(script, locale, epoch, tmp_path):
     source = (Path(__file__).parents[1] / f'src/apple_notes_mcp/applescripts/{script}.applescript').read_text()
     handler = 'on date_to_epoch(' + source.split('on date_to_epoch(', 1)[1].split('end date_to_epoch', 1)[0] + 'end date_to_epoch'

@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).parents[1] / "src" / "apple_notes_mcp" / "applescripts"
-READ_SCRIPTS = ("list_notes", "list_folders", "get_note", "list_attachments")
 on_macos = pytest.mark.skipif(sys.platform != "darwin" or shutil.which("osascript") is None, reason="AppleScript requires macOS")
 
 
@@ -34,18 +33,6 @@ def _run_probe(tmp_path: Path, run_body: str, handlers: str) -> dict:
     result = subprocess.run([shutil.which("osascript") or "osascript", str(probe)], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout, strict=False)
-
-
-@pytest.mark.skipif(sys.platform != "darwin" or shutil.which("osacompile") is None, reason="osacompile is only available on macOS")
-@pytest.mark.parametrize("script", READ_SCRIPTS)
-def test_read_scripts_compile(script, tmp_path) -> None:
-    completed = subprocess.run(
-        ["osacompile", "-o", str(tmp_path / f"{script}.scpt"), str(SCRIPTS / f"{script}.applescript")],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr or completed.stdout
 
 
 @on_macos

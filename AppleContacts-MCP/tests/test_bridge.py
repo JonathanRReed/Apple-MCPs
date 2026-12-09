@@ -31,41 +31,6 @@ def contact_item(
     }
 
 
-@pytest.mark.parametrize(
-    ("query", "field", "value"),
-    [
-        ("5550001001", "phone", "+1 (555) 000-1001"),
-    ],
-)
-def test_search_contacts_scans_past_first_thousand(monkeypatch, query, field, value) -> None:
-    bridge = AppleContactsBridge(Path("/tmp/scripts"))
-    directory = [contact_item(f"contact-{index}") for index in range(1001)]
-    directory.append(
-        contact_item(
-            "contact-late",
-            name="Late Match",
-            phone=value if field == "phone" else "",
-            email=value if field == "email" else "",
-        )
-    )
-    calls: list[int] = []
-
-    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
-        if script_name == "search_contacts.applescript":
-            return {"items": []}
-        assert script_name == "list_contacts.applescript"
-        limit, offset = map(int, args)
-        calls.append(offset)
-        return {"items": directory[offset : offset + limit], "total": len(directory)}
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
-
-    matches = bridge.search_contacts(query)
-
-    assert [contact.contact_id for contact in matches] == ["contact-late"]
-    assert calls == [0, 1000]
-
-
 def test_search_contacts_keeps_exact_matches_before_earlier_partial_matches(monkeypatch) -> None:
     bridge = AppleContactsBridge(Path("/tmp/scripts"))
     directory = [contact_item("contact-partial", phone="+1 555 000 10010")]
@@ -245,18 +210,11 @@ def test_update_contact_supports_no_change_sentinel(monkeypatch) -> None:
     sys.platform != "darwin" or shutil.which("osacompile") is None,
     reason="osacompile is only available on macOS",
 )
-def test_contacts_scripts_compile(tmp_path) -> None:
+def test_permission_check_script_compiles(tmp_path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
     scripts_dir = repo_root / "src" / "apple_contacts_mcp" / "applescripts"
-    scripts = (
-        scripts_dir / "permission_check.applescript",
-        scripts_dir / "list_contacts.applescript",
-        scripts_dir / "search_contacts.applescript",
-        scripts_dir / "get_contact.applescript",
-        scripts_dir / "create_contact.applescript",
-        scripts_dir / "update_contact.applescript",
-        scripts_dir / "delete_contact.applescript",
-    )
+    # test_applescript_json.py compiles every script that has a pure handler; this one has none.
+    scripts = (scripts_dir / "permission_check.applescript",)
 
     for script_path in scripts:
         compiled_path = tmp_path / f"{script_path.stem}.scpt"

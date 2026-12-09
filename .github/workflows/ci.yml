@@ -347,7 +347,8 @@ jobs:
         run: uv sync --all-packages --all-extras
 
       - name: Test release scripts
-        run: uv run --no-sync python -m unittest discover -s scripts/tests -p 'test_*.py'
+        # pytest, not unittest discover: test_http_exposure.py has parametrized tests.
+        run: uv run --no-sync python -m pytest scripts/tests -q
 
       - name: Validate release source metadata
         run: uv run --no-sync python scripts/check_release.py

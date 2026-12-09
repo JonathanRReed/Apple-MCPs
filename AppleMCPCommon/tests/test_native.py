@@ -333,6 +333,7 @@ def stop(number, frame):
     sys.exit(1)
 
 signal.signal(signal.SIGTERM, stop)
+signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
 print(child.pid, flush=True)
 child.wait()
 """

@@ -115,6 +115,11 @@ on run argv
                         else
                             if queryText is "" then
                                 set matchedMessages to (every message of theMailbox)
+                            else if fullSearch then
+                                -- The unbounded scan serves thread lookup, which keeps only
+                                -- subject matches. A sender match (a subject of "Hello" and
+                                -- every mail from hello@...) would only add rows to read.
+                                set matchedMessages to (every message of theMailbox whose subject contains queryText)
                             else
                                 set matchedMessages to (every message of theMailbox whose (subject contains queryText or sender contains queryText))
                             end if

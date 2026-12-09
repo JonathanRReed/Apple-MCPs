@@ -347,6 +347,24 @@ def test_reply_latest_stops_when_a_message_has_no_received_time(thread_bridge) -
 
     assert replied_to == []
     assert result.error_code == "THREAD_REPLY_FAILED"
+    assert "mail_reply_message" in result.suggestion
+
+
+def test_reply_latest_sends_nothing_when_the_thread_search_fails(thread_bridge, monkeypatch) -> None:
+    bridge, replied_to = thread_bridge("2026-01-07", "1767776400", [])
+    run_script = bridge._run_script
+
+    def failing_search(script_name, args):
+        if script_name == "search_messages.applescript":
+            raise MailBridgeError("AppleScript 'search_messages.applescript' timed out after 30s.")
+        return run_script(script_name, args)
+
+    monkeypatch.setattr(bridge, "_run_script", failing_search)
+
+    result = mail_reply_latest_in_thread(MESSAGE_ID, "Thanks", bridge=bridge, settings=FULL_ACCESS)
+
+    assert replied_to == []
+    assert result.error_code == "THREAD_REPLY_FAILED"
 
 
 SEND_PATHS = [

@@ -471,7 +471,9 @@ def mail_reply_latest_in_thread_tool(
     _, _, matched = _find_thread_messages(bridge, message_id, search_limit=None)
     latest = matched[-1]
     if len(matched) > 1 and latest.received_at is None:
-        raise MailBridgeError("A thread message has no received timestamp. The newest message could not be determined.")
+        error = MailBridgeError("A thread message has no received timestamp, so the newest message could not be determined. Nothing was drafted or sent.")
+        error.suggestion = "Read the thread with mail_get_thread, then reply to the message you want with mail_reply_message."
+        raise error
     return mail_reply_message_tool(
         bridge,
         settings,

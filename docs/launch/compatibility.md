@@ -5,7 +5,7 @@ This repository is optimized for macOS and local MCP execution.
 ## Tested baseline
 
 - Python: `3.11` – `3.14`
-- MCP Python SDK: `2.x` (`mcp>=2.0.0,<3`)
+- MCP Python SDK: `2.x` (`mcp>=2.3.0,<3`)
 - MCP specification: `2026-07-28`, with SDK-level backward compatibility for clients speaking older protocol revisions
 - Pydantic: `>=2.12`
 

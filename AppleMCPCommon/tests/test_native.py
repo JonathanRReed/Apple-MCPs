@@ -328,7 +328,7 @@ import signal, subprocess, sys
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 
 def stop(number, frame):
-    child.send_signal(number)
+    child.kill()
     child.wait()
     sys.exit(1)
 

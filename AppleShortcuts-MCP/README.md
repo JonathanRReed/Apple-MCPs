@@ -87,7 +87,7 @@ claude mcp add --transport stdio --scope user apple-shortcuts -- uvx apple-short
 
 `stdio` is the default and recommended transport. Set `APPLE_SHORTCUTS_MCP_TRANSPORT=streamable-http` (with optional `APPLE_SHORTCUTS_MCP_HOST` and `APPLE_SHORTCUTS_MCP_PORT`) to serve Streamable HTTP instead.
 
-See [how to require a token over HTTP](../README.md#require-a-token-over-http).
+See [how to require a token over HTTP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/README.md#require-a-token-over-http).
 
 ## Output Folders
 

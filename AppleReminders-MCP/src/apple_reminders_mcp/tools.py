@@ -50,7 +50,7 @@ _OMIT_UNCHANGED = "Omit to leave unchanged."
 _PROMPT_NAME_DESCRIPTION = "Prompt name from reminders_list_prompts."
 _PROMPT_ARGUMENTS_DESCRIPTION = "Prompt arguments as a JSON object string; omit when the prompt takes none."
 
-mcp = AppleMCPServer("Apple Reminders MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer("Apple Reminders MCP", env_prefix="APPLE_REMINDERS_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
 
 
 def _bridge() -> RemindersBridge:

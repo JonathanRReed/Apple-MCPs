@@ -27,7 +27,7 @@ _OPEN_TIMEOUT_SECONDS = 15
 _PROMPT_NAME_DESCRIPTION = "Prompt name from maps_list_prompts."
 _PROMPT_ARGUMENTS_DESCRIPTION = "Optional JSON object string of prompt arguments, for example '{\"destination\": \"SFO\"}'."
 
-mcp = AppleMCPServer("Apple Maps MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer("Apple Maps MCP", env_prefix="APPLE_MAPS_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
 
 
 def _bridge() -> AppleMapsBridge:

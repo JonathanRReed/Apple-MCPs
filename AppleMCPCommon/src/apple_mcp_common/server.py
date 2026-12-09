@@ -7,6 +7,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, InputRequiredResult
 from starlette.applications import Starlette
 
+from apple_mcp_common.http_auth import RequireBearerToken, load_http_token
 from apple_mcp_common.runtime import loopback_transport_security
 
 
@@ -37,10 +38,19 @@ class AppleMCPServer(MCPServer[Any]):
     not only the three spellings the SDK protects by default.
     """
 
+    def __init__(self, *args: Any, env_prefix: str | None = None, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._env_prefix = env_prefix
+
     def streamable_http_app(self, *, transport_security: TransportSecuritySettings | None = None, host: str = "127.0.0.1", **kwargs: Any) -> Starlette:
         if transport_security is None:
             transport_security = loopback_transport_security(host)
-        return super().streamable_http_app(transport_security=transport_security, host=host, **kwargs)
+        app = super().streamable_http_app(transport_security=transport_security, host=host, **kwargs)
+        if self._env_prefix is not None:
+            token = load_http_token(self._env_prefix)
+            if token is not None:
+                app.add_middleware(RequireBearerToken, token=token)
+        return app
 
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None

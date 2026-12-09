@@ -8,6 +8,10 @@ and send requests in process: no socket is opened and no Apple app is involved.
 
 from __future__ import annotations
 
+import base64
+import os
+import stat
+
 import pytest
 from starlette.testclient import TestClient
 
@@ -67,3 +71,99 @@ def test_a_server_bound_to_another_loopback_address_still_answers_its_own_client
     assert _post("127.0.0.2", {"host": "127.0.0.2", "origin": "http://127.0.0.2"}) == 200
     assert _post("127.0.0.2", {"host": "127.0.0.20"}) == 421
     assert _post("127.0.0.1", {"host": "127.0.0.1.attacker.example"}) == 421
+
+
+@pytest.fixture
+def enabled_auth(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("APPLE_TEST_MCP_HTTP_AUTH", "1")
+    monkeypatch.delenv("APPLE_TEST_MCP_HTTP_TOKEN", raising=False)
+    return tmp_path / ".apple-mcps" / "http" / "APPLE_TEST_MCP.token"
+
+
+def _authenticated_app():
+    return AppleMCPServer("test", env_prefix="APPLE_TEST_MCP").streamable_http_app(json_response=True)
+
+
+@pytest.mark.parametrize("method", ["GET", "POST", "DELETE", "OPTIONS"])
+def test_missing_or_invalid_token_gets_the_same_challenge(method, enabled_auth, caplog) -> None:
+    app = _authenticated_app()
+    token = enabled_auth.read_text().strip()
+    with TestClient(app, base_url="http://localhost") as client:
+        accepted = client.post(
+            "/mcp", json=INITIALIZE,
+            headers={"accept": "application/json, text/event-stream", "authorization": f"Bearer {token}"},
+        )
+        session_id = accepted.headers["mcp-session-id"]
+        missing = client.request(method, "/mcp", headers={"mcp-session-id": session_id})
+        wrong = client.request(
+            method, "/mcp", headers={"mcp-session-id": session_id, "authorization": f"Bearer {token}x"},
+        )
+    assert accepted.json()["result"]["serverInfo"]["name"] == "test"
+    assert wrong.status_code == missing.status_code == 401
+    assert wrong.headers["www-authenticate"] == missing.headers["www-authenticate"] == "Bearer"
+    assert wrong.content == missing.content
+    assert token not in wrong.text
+    assert token not in caplog.text
+
+
+def test_auth_reuses_a_private_token_on_restart(enabled_auth) -> None:
+    _authenticated_app()
+    token = enabled_auth.read_text().strip()
+    assert len(base64.urlsafe_b64decode(token + "=")) == 32
+    assert stat.S_IMODE(enabled_auth.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(enabled_auth.stat().st_mode) == 0o600
+    with TestClient(_authenticated_app(), base_url="http://localhost") as client:
+        response = client.post(
+            "/mcp", json=INITIALIZE,
+            headers={"accept": "application/json, text/event-stream", "authorization": f"Bearer {token}"},
+        )
+    assert response.status_code == 200
+    assert enabled_auth.read_text().strip() == token
+
+
+@pytest.mark.parametrize("problem", ["symlink", "foreign owner", "group readable"])
+def test_auth_refuses_an_unsafe_token_file(problem, enabled_auth, monkeypatch) -> None:
+    _authenticated_app()
+    if problem == "symlink":
+        enabled_auth.rename(enabled_auth.with_suffix(".target"))
+        enabled_auth.symlink_to(enabled_auth.with_suffix(".target"))
+    elif problem == "foreign owner":
+        fstat = os.fstat
+        token_stat = enabled_auth.stat()
+
+        def foreign_owner(fd):
+            info = fstat(fd)
+            if os.path.samestat(info, token_stat):
+                fields = list(info)
+                fields[4] = os.geteuid() + 1
+                return os.stat_result(fields)
+            return info
+
+        monkeypatch.setattr(os, "fstat", foreign_owner)
+    else:
+        enabled_auth.chmod(0o640)
+    with pytest.raises(ValueError, match=r"regular file owned by you.*chmod 600"):
+        _authenticated_app()
+
+
+def test_invalid_explicit_token_fails_without_echoing_it(enabled_auth, monkeypatch, caplog) -> None:
+    invalid = "private value"
+    monkeypatch.setenv("APPLE_TEST_MCP_HTTP_TOKEN", invalid)
+    with pytest.raises(ValueError, match="APPLE_TEST_MCP_HTTP_TOKEN") as caught:
+        _authenticated_app()
+    assert invalid not in str(caught.value)
+    assert invalid not in caplog.text
+    assert not enabled_auth.exists()
+
+
+def test_a_token_without_the_switch_still_requires_it(enabled_auth, monkeypatch) -> None:
+    monkeypatch.delenv("APPLE_TEST_MCP_HTTP_AUTH")
+    monkeypatch.setenv("APPLE_TEST_MCP_HTTP_TOKEN", "test-server-token_" * 4)
+    with TestClient(_authenticated_app(), base_url="http://localhost") as client:
+        response = client.post("/mcp", json=INITIALIZE, headers={"accept": "application/json, text/event-stream"})
+    assert response.status_code == 401
+
+    monkeypatch.setenv("APPLE_TEST_MCP_HTTP_AUTH", "0")
+    with pytest.raises(ValueError, match="APPLE_TEST_MCP_HTTP_AUTH=1"):
+        _authenticated_app()

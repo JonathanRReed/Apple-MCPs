@@ -12,6 +12,26 @@ updates:
         patterns:
           - "*"
 
+  - package-ecosystem: "pip"
+    directory: "/scripts/release-build"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      python-build-dependencies:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "npm"
+    directory: "/scripts/release-build"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      mcpb-dependencies:
+        patterns:
+          - "*"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

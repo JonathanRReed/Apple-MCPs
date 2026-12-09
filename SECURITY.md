@@ -91,6 +91,8 @@ Paths are resolved before they are checked, so `..` and symbolic links can't lea
 
 `uvx` can pick up a new release without you asking for it, so a release is code that runs with your permissions. Releases are built by GitHub Actions from a tagged commit and published to PyPI through trusted publishing, with no stored upload token. Every action in the workflows is pinned to a commit. Each GitHub release carries the bundles, wheels and a `SHA256SUMS` file. To stay on a version you have reviewed, pin it in your client config, as in `uvx apple-tools-mcp@1.1.10`.
 
+Use `gh attestation verify` to check a downloaded file against the release workflow and tag. See [post-release verification](docs/publishing.md#post-release-verification) for the command. These attestations use classical ECDSA signatures through Sigstore, and GitHub releases before this change have no build attestations.
+
 ## How the claims are checked
 
 The tables above are backed by tests that run in CI on macOS and Linux with the app bridges replaced by fakes. Each server with a safety mode has a `tests/test_security_boundaries.py`, and so do the unified server and the shared HTTP code. The per-server ones read the server's real tool list, so a tool that isn't classified fails the suite. A blocked call has to return an error and make no write call to the bridge. Path tests cover `..`, symbolic links and the allowed folder itself.

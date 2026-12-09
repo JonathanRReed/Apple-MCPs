@@ -25,8 +25,9 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.13.6"
           # No cache here: these artifacts are published, so they are built
-          # from the lockfile alone and never from a cache another run wrote.
+          # without a cache another run wrote.
           enable-cache: false
 
       - name: Set up Node.js
@@ -40,7 +41,7 @@ jobs:
         run: python3 scripts/check_release.py --tag "$GITHUB_REF_NAME"
 
       - name: Build sdists and wheels for all packages
-        run: uv build --all-packages
+        run: uv build --all-packages --build-constraint scripts/release-build/requirements.txt --require-build-hashes
 
       - name: Build .mcpb bundles
         run: bash scripts/build_mcpb.sh
@@ -76,6 +77,27 @@ jobs:
           name: release-assets
           path: release-assets/
           if-no-files-found: error
+
+  attest-release-assets:
+    name: Attest release assets
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Download release assets artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release-assets/
+
+      - name: Attest every release asset
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release-assets/*
 
   publish-common:
     name: Publish apple-mcp-common to PyPI

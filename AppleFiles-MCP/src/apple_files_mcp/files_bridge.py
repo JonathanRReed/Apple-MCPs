@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import errno
 import heapq
+import json
 import os
 import plistlib
 import stat
 import subprocess
+import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -199,7 +201,7 @@ class FilesBridge:
     def recent_files(self, limit: int = 25) -> list[FileEntry]:
         if limit <= 0:
             return []
-        newest: list[tuple[float, str]] = []
+        newest: list[tuple[int, str]] = []
         for root in self.allowed_roots:
             try:
                 candidates = self._recent_files_for_root(root)
@@ -219,65 +221,31 @@ class FilesBridge:
                 continue
             seen_paths.add(path_text)
             try:
-                entries.append(self._entry(Path(path_text)))
-            except OSError:
+                entries.append(self._entry(self._ensure_allowed(path_text)))
+            except (FilesBridgeError, OSError):
                 continue
         return entries[:limit]
 
-    def _recent_files_for_root(self, root: Path) -> list[tuple[float, str]]:
-        if not root.exists():
-            return []
+    def _recent_files_for_root(self, root: Path) -> list[tuple[int, str]]:
+        scanner = Path(__file__).with_name("_recent_files_scan.py")
         try:
             completed = subprocess.run(
-                [
-                    "find",
-                    str(root),
-                    "-type",
-                    "d",
-                    "-name",
-                    ".*",
-                    "-prune",
-                    "-o",
-                    "-type",
-                    "f",
-                    "!",
-                    "-name",
-                    ".*",
-                    "-exec",
-                    "stat",
-                    "-f",
-                    "%m\t%N",
-                    "{}",
-                    "+",
-                ],
+                [sys.executable, "-I", "-S", str(scanner), str(root)],
                 capture_output=True,
                 text=True,
                 check=True,
                 timeout=8,
             )
         except FileNotFoundError as exc:
-            raise FilesBridgeError("COMMAND_NOT_FOUND", "Missing find/stat command.", "Run this server on macOS.") from exc
+            raise FilesBridgeError("COMMAND_NOT_FOUND", "Missing Python executable.", "Check the server installation.") from exc
         except OSError as exc:
-            raise FilesBridgeError("COMMAND_FAILED", f"Could not run find/stat: {exc}", "Run this server on macOS.") from exc
+            raise FilesBridgeError("COMMAND_FAILED", f"Could not start the recent file scan: {exc}", "Retry the request.") from exc
         except subprocess.CalledProcessError as exc:
             stderr = exc.stderr.strip() or exc.stdout.strip()
             raise FilesBridgeError("COMMAND_FAILED", stderr or f"Recent file scan failed for {root}.", "Retry the request.") from exc
         except subprocess.TimeoutExpired as exc:
             raise FilesBridgeError("COMMAND_TIMEOUT", f"Recent file scan timed out for {root}.", "Retry the request with fewer allowed roots.") from exc
-        candidates: list[tuple[float, str]] = []
-        for line in completed.stdout.splitlines():
-            if "\t" not in line:
-                continue
-            modified_text, path_text = line.split("\t", 1)
-            cleaned_path = path_text.strip().strip('"')
-            if not cleaned_path:
-                continue
-            try:
-                modified_ts = float(modified_text)
-            except ValueError:
-                continue
-            candidates.append((modified_ts, cleaned_path))
-        return candidates
+        return [(modified_ts, path) for modified_ts, path in json.loads(completed.stdout)]
 
     def open_path(self, path: str) -> str:
         target = self._ensure_allowed(path)
@@ -322,10 +290,11 @@ class FilesBridge:
         files = self.recent_files(limit=max(limit * 4, limit))
         latest_by_parent: dict[str, FileEntry] = {}
         for item in files:
-            parent_path = Path(item.parent)
-            parent_key = str(parent_path)
-            if parent_key not in latest_by_parent:
-                latest_by_parent[parent_key] = self._entry(parent_path)
+            if item.parent not in latest_by_parent:
+                try:
+                    latest_by_parent[item.parent] = self._entry(self._ensure_allowed(item.parent))
+                except (FilesBridgeError, OSError):
+                    continue
             if len(latest_by_parent) >= limit:
                 break
         locations = list(latest_by_parent.values())

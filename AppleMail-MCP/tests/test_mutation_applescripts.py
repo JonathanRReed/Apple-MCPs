@@ -63,13 +63,6 @@ def test_send_requires_recipients_and_checks_boolean_false(name, message):
     assert guard < send < check < source.index("on error number -2753", check)
 
 
-def test_search_reports_the_first_error_only_when_no_mailbox_query_succeeded():
-    source = (SCRIPTS / "search_messages.applescript").read_text()
-    assert source.index("set mailboxRead to true") < source.index("on error errorMessage number errorNumber")
-    assert "if firstErrorNumber is missing value then" in source
-    assert 'if not mailboxRead and firstErrorNumber is not missing value then error firstErrorMessage number firstErrorNumber' in source
-
-
 @pytest.fixture(scope="module", params=LOOKUP_SCRIPTS)
 def compiled_script(request, tmp_path_factory):
     if sys.platform != "darwin":

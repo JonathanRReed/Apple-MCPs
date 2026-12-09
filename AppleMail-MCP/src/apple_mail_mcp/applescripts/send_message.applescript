@@ -314,6 +314,7 @@ on run argv
         try
             if class of sendResult is boolean and sendResult is false then error "SEND_NOT_CONFIRMED"
         on error number -2753
+            -- Mail returned no result at all. That is not a refusal.
         end try
     end tell
     return "true" & fieldSeparator & my sanitizeText(subjectText) & fieldSeparator & resolvedAccountLabel & recordSeparator

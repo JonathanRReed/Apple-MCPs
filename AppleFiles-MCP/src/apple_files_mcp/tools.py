@@ -19,6 +19,7 @@ from apple_files_mcp.models import (
     FileTextResponse,
     HealthResponse,
     ICloudStatusResponse,
+    RecentFilesResponse,
     RecentLocationsResponse,
     RootsResponse,
     ToolError,
@@ -83,7 +84,7 @@ def files_allowed_roots_resource() -> str:
     annotations=Annotations(audience=["assistant"], priority=0.8),
 )
 def files_recent_resource() -> str:
-    entries = _bridge().recent_files(limit=25)
+    entries, _ = _bridge().recent_files(limit=25)
     return _resource_json({"files": [item.model_dump() for item in entries], "count": len(entries)})
 
 
@@ -274,18 +275,18 @@ def files_read_text_file(
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def files_recent_files(limit: Annotated[int, Field(description="Maximum number of recently modified files to return, newest first.")] = 25) -> FileListResponse | ErrorResponse:
+def files_recent_files(limit: Annotated[int, Field(description="Maximum number of recently modified files to return, newest first.")] = 25) -> RecentFilesResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_recent_files")
-        entries = _bridge().recent_files(limit=limit)
-        return FileListResponse(base_path="allowed-roots", entries=entries, count=len(entries))
+        entries, skipped_roots = _bridge().recent_files(limit=limit)
+        return RecentFilesResponse(base_path="allowed-roots", entries=entries, count=len(entries), skipped_roots=skipped_roots)
     except (SafetyError, FilesBridgeError) as exc:
         return _error_response(exc.error_code, exc.message, getattr(exc, "suggestion", None))
 
 
 @mcp.tool(
     title="Open Path",
-    description="Open a file or folder in the default app. Requires safe_manage or full_access safety mode.",
+    description="Open a file or folder in the default app. Requires safe_manage or full_access. Opening launchable files requires full_access.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )

@@ -12,6 +12,7 @@ import base64
 import os
 import stat
 
+import anyio
 import pytest
 from starlette.testclient import TestClient
 
@@ -89,15 +90,24 @@ def _authenticated_app():
 def test_missing_or_invalid_token_gets_the_same_challenge(method, enabled_auth, caplog) -> None:
     app = _authenticated_app()
     token = enabled_auth.read_text().strip()
-    with TestClient(app, base_url="http://localhost") as client:
+
+    async def app_with_deadline(scope, receive, send):
+        if scope.get("method") == "GET":
+            with anyio.fail_after(2):
+                await app(scope, receive, send)
+        else:
+            await app(scope, receive, send)
+
+    with TestClient(app_with_deadline, base_url="http://localhost") as client:
         accepted = client.post(
             "/mcp", json=INITIALIZE,
             headers={"accept": "application/json, text/event-stream", "authorization": f"Bearer {token}"},
         )
         session_id = accepted.headers["mcp-session-id"]
-        missing = client.request(method, "/mcp", headers={"mcp-session-id": session_id})
+        headers = {"mcp-session-id": session_id, "accept": "application/json, text/event-stream"}
+        missing = client.request(method, "/mcp", headers=headers)
         wrong = client.request(
-            method, "/mcp", headers={"mcp-session-id": session_id, "authorization": f"Bearer {token}x"},
+            method, "/mcp", headers={**headers, "authorization": f"Bearer {token}x"},
         )
     assert accepted.json()["result"]["serverInfo"]["name"] == "test"
     assert wrong.status_code == missing.status_code == 401

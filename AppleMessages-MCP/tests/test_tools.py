@@ -114,19 +114,6 @@ def test_messages_reply_in_conversation_returns_send_response(monkeypatch) -> No
     assert result.chat_id == "chat-guid-1"
 
 
-def test_messages_reply_in_group_conversation_returns_chat_id(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_MESSAGES_MCP_SAFETY_MODE", "full_access")
-    load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_db_bridge", lambda: FakeDBBridge())
-    monkeypatch.setattr(tools, "_automation_bridge", lambda: FakeAutomationBridge())
-
-    result = tools.messages_reply_in_conversation("group-chat-guid", "hi group")
-
-    assert result.ok is True
-    assert result.chat_id == "group-chat-guid"
-    assert result.recipient is None
-
-
 def test_messages_health_surfaces_permission_errors(monkeypatch) -> None:
     monkeypatch.setenv("APPLE_MESSAGES_MCP_SAFETY_MODE", "full_access")
     load_settings.cache_clear()

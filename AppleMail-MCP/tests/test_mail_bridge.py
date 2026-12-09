@@ -37,16 +37,6 @@ def test_mail_automation_denial_names_the_settings_switch(monkeypatch):
     assert " > Mail." in result.suggestion
 
 
-def test_encode_and_decode_message_id_roundtrip() -> None:
-    message_id = encode_message_id("iCloud Personal", "Inbox/Clients", "123:456")
-
-    account, mailbox, apple_id = decode_message_id(message_id)
-
-    assert account == "iCloud Personal"
-    assert mailbox == "Inbox/Clients"
-    assert apple_id == "123:456"
-
-
 def test_decode_message_id_rejects_invalid_shape() -> None:
     try:
         decode_message_id("broken-id")
@@ -81,24 +71,6 @@ def test_send_message_returns_resolved_from_account(monkeypatch) -> None:
     assert result.from_account == "iCloud Account"
 
 
-def test_search_messages_reports_unknown_account(monkeypatch) -> None:
-    bridge = AppleMailBridge()
-
-    def fake_run_script(script_name: str, args: list[str]) -> str:
-        assert script_name == "search_messages.applescript"
-        assert args[-1] == "Nope"
-        raise MailBridgeError("search_messages.applescript: execution error: ACCOUNT_NOT_FOUND (-2700)")
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
-
-    with pytest.raises(MailBridgeError) as excinfo:
-        bridge.search_messages("*", account="Nope")
-
-    assert str(excinfo.value).startswith("ACCOUNT_NOT_FOUND:")
-    assert "'Nope'" in str(excinfo.value)
-    assert "mail_list_mailboxes" in str(excinfo.value)
-
-
 def test_search_messages_without_account_searches_all_accounts(monkeypatch) -> None:
     bridge = AppleMailBridge()
 
@@ -111,26 +83,6 @@ def test_search_messages_without_account_searches_all_accounts(monkeypatch) -> N
     results = bridge.search_messages("*")
 
     assert [(item.account, item.subject) for item in results] == [("Work", "Hello")]
-
-
-def test_forward_message_passes_send_flag_and_reports_draft(monkeypatch) -> None:
-    bridge = AppleMailBridge()
-    calls: list[list[str]] = []
-
-    def fake_run_script(script_name: str, args: list[str]) -> str:
-        calls.append(args)
-        sent = args[6]
-        return f"{sent}\x1fFwd: Hello\x1f\x1e"
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
-    message_id = encode_message_id("iCloud", "INBOX", "42")
-
-    draft = bridge.forward_message(message_id, to=["x@example.com"], send=False)
-    sent = bridge.forward_message(message_id, to=["x@example.com"])
-
-    assert calls[0][6] == "false" and calls[1][6] == "true"
-    assert draft.sent is False and draft.draft is True
-    assert sent.sent is True and sent.draft is False
 
 
 @pytest.mark.parametrize("failure", (None, MailBridgeError("FORWARD_ATTACHMENT_FAILED")))

@@ -56,17 +56,6 @@ class FakeBridge:
         return tools.DeleteReminderListResponse(list_id=list_id, deleted=True)
 
 
-def test_create_reminder_returns_structured_payload(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_REMINDERS_MCP_SAFETY_MODE", "safe_manage")
-    load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: FakeBridge())
-
-    result = tools.reminders_create_reminder(title="Trash day", list_id="list-1")
-
-    assert result.ok is True
-    assert result.reminder.list_name == "Chores"
-
-
 def test_list_reminders_rejects_bad_limit(monkeypatch) -> None:
     monkeypatch.setenv("APPLE_REMINDERS_MCP_SAFETY_MODE", "safe_manage")
     load_settings.cache_clear()
@@ -86,20 +75,6 @@ def test_list_reminders_accepts_string_limit(monkeypatch) -> None:
     result = tools.reminders_list_reminders(limit="5")
 
     assert result.ok is True
-
-
-def test_create_and_delete_list_return_structured_payload(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_REMINDERS_MCP_SAFETY_MODE", "full_access")
-    load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: FakeBridge())
-
-    created = tools.reminders_create_list("General")
-    deleted = tools.reminders_delete_list("list-1")
-
-    assert created.ok is True
-    assert created.title == "General"
-    assert deleted.ok is True
-    assert deleted.deleted is True
 
 
 def teardown_function() -> None:

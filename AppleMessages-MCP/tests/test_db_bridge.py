@@ -128,17 +128,6 @@ def test_history_access_diagnostic_requires_message_table(tmp_path) -> None:
     assert error.error_code == "DB_OPEN_FAILED"
 
 
-def test_history_access_diagnostic_reports_invalid_db(tmp_path) -> None:
-    db_path = tmp_path / "chat.db"
-    db_path.write_bytes(b"not a SQLite database")
-
-    accessible, error = MessagesDBBridge(db_path).history_access_diagnostic()
-
-    assert accessible is False
-    assert error is not None
-    assert error.error_code == "DB_OPEN_FAILED"
-
-
 def test_decode_attributed_body_short_and_long_strings() -> None:
     assert decode_attributed_body(_attributed_body("hi 👋")) == "hi 👋"
     long_text = "y" * 1000

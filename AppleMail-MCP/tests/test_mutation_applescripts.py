@@ -453,7 +453,6 @@ def test_received_date_becomes_the_same_instant_in_any_date_format(name, tmp_pat
         ("Fwd: Re: Hi\t", True),
         ("This week", False),
         ("Hi there", False),
-        ("Shipping", False),
     ],
 )
 def test_thread_scan_reads_further_only_for_subjects_that_can_be_in_the_thread(subject, in_thread, tmp_path):

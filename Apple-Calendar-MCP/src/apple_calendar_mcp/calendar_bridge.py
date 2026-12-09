@@ -1288,7 +1288,7 @@ function run(argv) {
         seen_calendar_ids: set[str] = set()
         items: list[dict[str, object]] = []
         read_calendar = False
-        timeout_error: CalendarBridgeError | None = None
+        skipped: CalendarBridgeError | None = None
         for calendar in self.list_calendars():
             calendar_key = calendar.calendar_id or calendar.name
             if not calendar_key or calendar_key in seen_calendar_ids:
@@ -1304,16 +1304,13 @@ function run(argv) {
                 if exc.apple_event_failure and exc.apple_event_failure.kind in {"automation_denied", "automation_consent_required"}:
                     raise
                 if exc.error_code in {"APPLESCRIPT_FALLBACK_FAILED", "APPLESCRIPT_FALLBACK_TIMEOUT"}:
-                    if exc.error_code == "APPLESCRIPT_FALLBACK_TIMEOUT" or (
-                        exc.apple_event_failure and exc.apple_event_failure.kind == "timeout"
-                    ):
-                        timeout_error = exc
+                    skipped = exc
                     continue
                 raise
             read_calendar = True
             items.extend(self._dedupe_event_items(payload.get("items", []), limit=remaining))
-        if not read_calendar and timeout_error is not None:
-            raise timeout_error
+        if not read_calendar and skipped is not None:
+            raise skipped
         items.sort(key=lambda item: (str(item.get("start", "")), str(item.get("title", ""))))
         return {"items": self._dedupe_event_items(items, limit=limit)}
 

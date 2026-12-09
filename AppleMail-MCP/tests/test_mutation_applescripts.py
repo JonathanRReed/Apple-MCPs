@@ -465,3 +465,20 @@ def test_thread_scan_reads_further_only_for_subjects_that_can_be_in_the_thread(s
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == str(in_thread).lower()
+
+
+
+@pytest.mark.parametrize("compiled_script", ["reply_message.applescript"], indirect=True)
+@pytest.mark.parametrize(("actual", "unapproved"), [
+    ('{"A@Example.com", "b@example.com"}', ""),
+    ('{"a@example.com", "stranger@example.net"}', "stranger@example.net"),
+    ("{}", ""),
+])
+def test_reply_is_held_to_the_approved_recipients(compiled_script, actual, unapproved):
+    result = run_pure_handler(
+        compiled_script,
+        f"return subjectScript's firstUnapprovedAddress({actual}, (item 2 of argv))",
+        "a@example.com\x1db@example.com",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == unapproved

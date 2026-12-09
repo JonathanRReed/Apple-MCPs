@@ -93,14 +93,15 @@ def confirmation_required(variable: str, enabled: bool) -> bool:
     return True
 
 
-def _quoted(value: str, limit: int) -> str:
-    if len(value) > limit:
-        value = value[:limit] + "…"
-    return "".join(
+def _quoted(value: str, limit: int | None = None) -> str:
+    hidden = 0 if limit is None else max(len(value) - limit, 0)
+    quoted = "".join(
         char if unicodedata.category(char)[0] != "C" and char not in "\u2028\u2029"
         else f"\\u{ord(char):04x}"
-        for char in json.dumps(value, ensure_ascii=False)
+        for char in json.dumps(value[:limit], ensure_ascii=False)
     )
+    # The count sits outside the quotes so text cannot imitate it.
+    return f"{quoted} (+{hidden} more characters not shown)" if hidden else quoted
 
 
 def _list_line(label: str, values: Sequence[str]) -> str:
@@ -108,24 +109,25 @@ def _list_line(label: str, values: Sequence[str]) -> str:
         raise ConfirmationError("CONFIRMATION_INVALID_DETAILS", f"The {label} field contains a control character.")
     if sum(len(value) + 4 for value in values) > 600:
         raise ConfirmationError("CONFIRMATION_DETAILS_TOO_LONG", f"The {label} field is too long to show in a confirmation.")
-    return f"{label}: " + (", ".join(_quoted(value, 600) for value in values) or "(none)")
+    return f"{label}: " + (", ".join(_quoted(value) for value in values) or "(none)")
 
 
 def send_question(
     question: str,
     to: Sequence[str],
     *,
-    cc: Sequence[str] = (),
-    bcc: Sequence[str] = (),
+    cc: Sequence[str] | None = None,
+    bcc: Sequence[str] | None = None,
     from_account: str | None = None,
     subject: str | None = None,
     body: str | None = None,
     attachments: Sequence[str] = (),
-    mail: bool = False,
 ) -> str:
     lines = [question, _list_line("To", to)]
-    if mail:
-        lines.extend((_list_line("Cc", cc), _list_line("Bcc", bcc)))
+    if cc is not None:
+        lines.append(_list_line("Cc", cc))
+    if bcc is not None:
+        lines.append(_list_line("Bcc", bcc))
     if from_account:
         lines.append(f"From account: {_quoted(from_account, 150)}")
     if subject is not None:
@@ -137,8 +139,8 @@ def send_question(
     return "\n".join(lines)
 
 
-def delete_question(subject: str, sender: str) -> str:
-    return f"Delete this email?\nSubject: {_quoted(subject, 150)}\nSender: {_quoted(sender, 250)}"
+def message_question(question: str, subject: str, sender: str) -> str:
+    return f"{question}\nSubject: {_quoted(subject, 150)}\nSender: {_quoted(sender, 250)}"
 
 
 def _declined() -> ConfirmationError:

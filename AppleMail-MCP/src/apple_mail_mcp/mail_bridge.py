@@ -324,17 +324,17 @@ class AppleMailBridge:
             message.received_at = _parse_received_at(row[11])
         return message
 
-    def reply_recipients(self, message_id: str, reply_all: bool) -> tuple[list[str], list[str], list[str]]:
+    def reply_recipients(self, message_id: str, reply_all: bool) -> tuple[list[str], list[str]]:
         account, mailbox, apple_id = decode_message_id(message_id)
         raw = self._run_script("reply_recipients.applescript", [account, mailbox, apple_id, str(reply_all).lower()])
         parts = raw.split(FIELD_SEPARATOR)
-        if len(parts) != 4:
+        if len(parts) != 3:
             raise MailBridgeError("Could not read the reply recipients.")
-        address, to, cc, bcc = parts
+        address, to, cc = parts
         reply_to = [addr for _, addr in getaddresses([address]) if addr]
         if not reply_to:
             raise MailBridgeError("Could not determine the reply address.")
-        return [*dict.fromkeys([*reply_to, *_split_list(to)])], _split_list(cc), _split_list(bcc)
+        return [*dict.fromkeys([*reply_to, *_split_list(to)])], _split_list(cc)
 
     def compose_draft(
         self,
@@ -423,6 +423,7 @@ class AppleMailBridge:
         from_account: str | None = None,
         send: bool = True,
         visible: bool = True,
+        approved_recipients: list[str] | None = None,
     ) -> ReplyRecord:
         account, mailbox, apple_id = decode_message_id(message_id)
         refuse_hidden_draft_from_drafts(message_id, "reply", send, visible)
@@ -438,6 +439,8 @@ class AppleMailBridge:
                     from_account or "",
                     "true" if send else "false",
                     "true" if visible else "false",
+                    # Present only after a confirmation, so every other reply runs as before.
+                    *([LIST_SEPARATOR.join(approved_recipients)] if approved_recipients else []),
                 ],
             )
         except MailScriptTimeoutError as exc:
@@ -446,6 +449,13 @@ class AppleMailBridge:
                 exc.suggestion = DRAFT_TIMEOUT_SUGGESTION
                 raise
             raise _send_status_unknown(exc, "sent the reply", from_account or account) from exc
+        except MailBridgeError as exc:
+            if "REPLY_RECIPIENTS_NOT_APPROVED" not in str(exc):
+                raise
+            raise MailBridgeError(
+                "Mail addressed the reply to someone the confirmation did not show. Nothing was sent.",
+                "The unsent reply is open in Mail. Check who it goes to there, then send or discard it yourself.",
+            ) from exc
         rows = _split_records(raw)
         if not rows or len(rows[0]) < 3:
             raise MailBridgeError("Reply payload was incomplete.")

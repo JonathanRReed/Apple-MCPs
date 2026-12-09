@@ -4,7 +4,7 @@ import json
 import logging
 from email.utils import getaddresses
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import Context
 from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
@@ -36,7 +36,7 @@ from apple_mail_mcp.permissions import SAFETY_ENV_VAR, SafetyPolicyError, ensure
 from apple_mcp_common.confirmation import (
     ConfirmationError,
     confirmation_required,
-    delete_question,
+    message_question,
     require_approval,
     send_question,
 )
@@ -264,11 +264,9 @@ def mail_send_message_tool(
     confirm = confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions)
     attachments = _validate_attachments(attachments, settings.allowed_attachment_root)
     if confirm:
-        if any("\x1d" in path for path in attachments or []):
-            raise ConfirmationError("CONFIRMATION_INVALID_DETAILS", "An attachment path contains a control character.")
         question = send_question(
             "Send this email?", to, cc=cc or [], bcc=bcc or [], subject=subject, body=body,
-            from_account=from_account, attachments=[Path(path).name for path in attachments or []], mail=True,
+            from_account=from_account, attachments=[Path(path).name for path in attachments or []],
         )
         require_approval(
             question, "mail_send_message", to=to, cc=cc, bcc=bcc, subject=subject, body=body,
@@ -308,17 +306,20 @@ def mail_reply_message_tool(
     # it, so like a forward it is only sent directly in full_access. Below that
     # it is left in Mail as a draft, which keeps safe_manage from sending mail.
     send = settings.safety_profile == SafetyProfile.FULL_ACCESS
+    approved: dict[str, list[str]] = {}
     if send and confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions):
         original = bridge.get_message(message_id)
-        to, cc, bcc = bridge.reply_recipients(message_id, reply_all)
+        to, cc = bridge.reply_recipients(message_id, reply_all)
         question = send_question(
             "Reply to all on this email?" if reply_all else "Reply to this email?",
-            to, cc=cc, bcc=bcc, subject=original.subject, body=body, from_account=from_account, mail=True,
+            to, cc=cc, subject=original.subject, body=body, from_account=from_account,
         )
         require_approval(
-            question, "mail_reply_message", message=original.to_dict(), to=to, cc=cc, bcc=bcc,
+            question, "mail_reply_message", message=_approved_message(original), to=to, cc=cc,
             body=body, reply_all=reply_all, from_account=from_account,
         )
+        # Mail picks the reply's recipients itself, so the script refuses to send to anyone not shown here.
+        approved = {"approved_recipients": [*to, *cc]}
     result = bridge.reply_message(
         message_id=message_id,
         body=body,
@@ -326,6 +327,7 @@ def mail_reply_message_tool(
         from_account=from_account,
         send=send,
         visible=settings.visible_drafts,
+        **approved,
     )
     if not result.sent:
         result.note = (
@@ -354,9 +356,9 @@ def mail_forward_message_tool(
         original = bridge.get_message(message_id)
         question = send_question(
             "Forward this email?", to, subject=original.subject, body=body or original.body_text,
-            from_account=from_account, attachments=[item.name for item in original.attachments], mail=True,
+            from_account=from_account, attachments=[item.name for item in original.attachments],
         )
-        require_approval(question, "mail_forward_message", message=original.to_dict(), to=to, body=body, from_account=from_account)
+        require_approval(question, "mail_forward_message", message=_approved_message(original), to=to, body=body, from_account=from_account)
     result = bridge.forward_message(
         message_id=message_id,
         to=to,
@@ -403,15 +405,39 @@ def _ensure_not_outbox(settings: Settings, target_mailbox: str) -> None:
     )
 
 
+def _approved_message(message: MessageRecord) -> dict[str, Any]:
+    """What an approval covers. Opening the email to check it marks it read, which must not void the approval."""
+    return {key: value for key, value in message.to_dict().items() if key not in {"is_read", "preview"}}
+
+
+def _move_needs_approval(settings: Settings, target_mailbox: str) -> bool:
+    """A move into Trash deletes and a move into Outbox may send, so both ask like a delete.
+
+    The mailbox is matched by these English names only, as in `_ensure_not_outbox`.
+    """
+    name = target_mailbox.rsplit("/", 1)[-1].strip().casefold()
+    if name not in {"trash", "bin", "deleted messages", "deleted items", "outbox"}:
+        return False
+    return confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions)
+
+
 def mail_move_message_tool(
     bridge: AppleMailBridge,
     settings: Settings,
     message_id: str,
     target_mailbox: str,
     target_account: str | None = None,
+    *,
+    confirm: bool = True,
 ) -> MoveRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_move_message")
     _ensure_not_outbox(settings, target_mailbox)
+    if confirm and _move_needs_approval(settings, target_mailbox):
+        message = bridge.get_message(message_id)
+        require_approval(
+            message_question(f"Move this email to {target_mailbox.strip()}?", message.subject, message.sender),
+            "mail_move_message", message=_approved_message(message), target_mailbox=target_mailbox, target_account=target_account,
+        )
     result = bridge.move_message(
         message_id=message_id,
         target_mailbox=target_mailbox,
@@ -429,7 +455,10 @@ def mail_delete_message_tool(
     ensure_tool_allowed(settings.safety_profile, "mail_delete_message")
     if confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions):
         message = bridge.get_message(message_id)
-        require_approval(delete_question(message.subject, message.sender), "mail_delete_message", message=message.to_dict())
+        require_approval(
+            message_question("Delete this email?", message.subject, message.sender),
+            "mail_delete_message", message=_approved_message(message),
+        )
     result = bridge.delete_message(message_id=message_id)
     LOGGER.info("mail_delete_message ok message_id=%s", message_id)
     return result
@@ -505,8 +534,6 @@ def mail_reply_latest_in_thread_tool(
 ) -> ReplyRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_reply_latest_in_thread")
     sends = settings.safety_profile == SafetyProfile.FULL_ACCESS
-    if sends:
-        confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions)
     # The thread is looked up in the anchor's own mailbox, so an anchor in
     # Drafts means a reply to a message in Drafts. Refuse the hidden one here,
     # before the lookup reaches Mail (issue #110).
@@ -550,6 +577,16 @@ def mail_archive_thread_tool(
 ) -> ThreadMutationRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_archive_thread")
     thread = mail_get_thread_tool(bridge, settings, message_id=message_id, limit=limit)
+    if thread.messages and _move_needs_approval(settings, archive_mailbox):
+        # One question for the whole thread, then the moves below skip their own.
+        require_approval(
+            message_question(
+                f"Move {len(thread.messages)} emails with this subject to {archive_mailbox.strip()}?",
+                thread.normalized_subject, ", ".join(dict.fromkeys(item.sender for item in thread.messages)),
+            ),
+            "mail_archive_thread", messages=[item.message_id for item in thread.messages],
+            archive_mailbox=archive_mailbox, archive_account=archive_account,
+        )
     affected: list[str] = []
     for item in thread.messages:
         result = mail_move_message_tool(
@@ -558,6 +595,7 @@ def mail_archive_thread_tool(
             message_id=item.message_id,
             target_mailbox=archive_mailbox,
             target_account=archive_account,
+            confirm=False,
         )
         if result.moved:
             affected.append(result.message_id)
@@ -788,6 +826,8 @@ def mail_move_message(
             target_mailbox=target_mailbox,
             target_account=target_account,
         )
+    except ConfirmationError as exc:
+        return error_response(exc.code, str(exc), exc.suggestion)
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailBridgeError as exc:
@@ -890,6 +930,8 @@ def mail_archive_thread(
             archive_account=archive_account,
             limit=limit_value,
         )
+    except ConfirmationError as exc:
+        return error_response(exc.code, str(exc), exc.suggestion)
     except ValueError as exc:
         return error_response("INVALID_INPUT", str(exc))
     except SafetyPolicyError as exc:

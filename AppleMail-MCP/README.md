@@ -109,7 +109,7 @@ Defaults depend on how you installed the server:
 
 To change it in Claude Desktop, open Settings > Extensions, choose Apple Mail, click Configure, and set "Mail safety mode". In other clients, set `APPLE_MAIL_MCP_SAFETY_PROFILE` in the server's `env` block and restart the client. If a tool is blocked, its error names the setting and the value to use. An invalid or blank value selects `safe_readonly`, and `mail_health` explains it in `safety_mode_warning`.
 
-To ask before sending or deleting email, add `"APPLE_MAIL_MCP_CONFIRM_ACTIONS": "1"` to the server's `env` block and restart the client. This also applies to replies and forwards that send in `full_access`. Drafts still save without a question. With confirmation on, clients that can't show MCP forms cannot send or delete through these tools. Confirmation is off by default. Use `"0"` to turn it off. A blank or mistyped value keeps it on.
+To ask before sending or deleting email, add `"APPLE_MAIL_MCP_CONFIRM_ACTIONS": "1"` to the server's `env` block and restart the client. This also applies to replies and forwards that send in `full_access`, and to moves into Trash or Outbox. Drafts still save without a question. With confirmation on, clients that can't show MCP forms cannot send or delete through these tools. Confirmation is off by default. Use `"0"` to turn it off. A blank or mistyped value keeps it on.
 
 Attachments are off until you set `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT` (bundle setting: "Mail attachment folder") to a dedicated folder.
 

@@ -7,7 +7,6 @@ on run argv
     set AppleScript's text item delimiters to ASCII character 29
     set originalTo to {}
     set originalCc to {}
-    set originalBcc to {}
     tell application "Mail"
         set accountsFound to every account whose name is accountName
         if (count of accountsFound) is not 1 then error "Cannot identify the source account"
@@ -19,8 +18,7 @@ on run argv
         if replyAll then
             set originalTo to address of every to recipient of targetMessage
             set originalCc to address of every cc recipient of targetMessage
-            set originalBcc to address of every bcc recipient of targetMessage
         end if
     end tell
-    return (replyAddress as text) & fieldSeparator & (originalTo as text) & fieldSeparator & (originalCc as text) & fieldSeparator & (originalBcc as text)
+    return (replyAddress as text) & fieldSeparator & (originalTo as text) & fieldSeparator & (originalCc as text)
 end run

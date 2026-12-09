@@ -65,9 +65,9 @@ Set Mail to `safe_manage` to get drafts you send yourself. In Claude Desktop the
 
 Set `APPLE_MAIL_MCP_CONFIRM_ACTIONS=1` to confirm direct email sends and deletes, including replies and forwards that would send. Set `APPLE_MESSAGES_MCP_CONFIRM_SENDS=1` to confirm Messages sends, replies and files. Apple-Tools uses these same settings, including when it picks the app for you. Both settings default to off. Use `0` to turn a setting off. A mistyped or blank value keeps confirmation on.
 
-The server shows the action in an MCP form and waits for your answer. If the client can't show forms, the server blocks the action. Mail can still save drafts in `safe_manage`. An injected instruction in an email or message can still make the agent request an action. The form lets you decide whether it goes through.
+The server shows the action in an MCP form and waits for your answer. If the client can't show forms, the server blocks the action. For a reply, the form lists the addresses the reply may go to, and the reply is left unsent if Mail addresses it to anyone else. Long text is cut off in the form with a count of what is not shown. Mail can still save drafts in `safe_manage`. An injected instruction in an email or message can still make the agent request an action. The form lets you decide whether it goes through.
 
-Use a client that shows you the form. A client that auto-approves can grant permission for any action. An agent with another way to send or delete, such as a shortcut or another server, can bypass this check. Moving messages into Trash or Outbox uses Mail's move tools and is outside this confirmation setting.
+Use a client that shows you the form. A client that auto-approves can grant permission for any action. An agent with another way to send or delete, such as a shortcut or another server, can bypass this check. A move into a mailbox named Trash, Bin, Deleted Messages, Deleted Items or Outbox asks too, because it deletes or may send. A trash mailbox with any other name is not recognised, and other moves do not ask.
 
 ## What the allowlists limit
 

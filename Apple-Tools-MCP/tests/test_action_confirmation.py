@@ -11,7 +11,7 @@ from mcp.shared.exceptions import MCPError
 from apple_agent_mcp import tools as unified
 from apple_agent_mcp.models import AssistantPreferences
 from apple_mail_mcp import tools as mail
-from apple_mail_mcp.models import DeleteRecord, ForwardRecord, MessageRecord, ReplyRecord, SendRecord
+from apple_mail_mcp.models import DeleteRecord, ForwardRecord, MessageRecord, MoveRecord, ReplyRecord, SendRecord
 from apple_messages_mcp import tools as messages
 
 MAIL_SETTING = "APPLE_MAIL_MCP_CONFIRM_ACTIONS"
@@ -27,6 +27,9 @@ MAIL_CALLS = [
     ("mail_reply_latest_in_thread", {"message_id": MESSAGE_ID, "body": "Hello"}, "reply_message"),
     ("mail_forward_message", {"message_id": MESSAGE_ID, "to": [RECIPIENT], "body": "Hello"}, "forward_message"),
     ("mail_delete_message", {"message_id": MESSAGE_ID}, "delete_message"),
+    ("mail_move_message", {"message_id": MESSAGE_ID, "target_mailbox": "Trash"}, "move_message"),
+    ("mail_move_message", {"message_id": MESSAGE_ID, "target_mailbox": "Outbox"}, "move_message"),
+    ("mail_archive_thread", {"message_id": MESSAGE_ID, "archive_mailbox": "[Gmail]/Trash"}, "move_message"),
 ]
 MESSAGES_CALLS = [
     ("messages_send_message", {"recipient": PHONE, "text": "Hello"}, "send_message"),
@@ -64,7 +67,7 @@ def bridges(monkeypatch, tmp_path):
             return []
 
         def reply_recipients(self, message_id, reply_all):
-            return ["reply@example.com"], ["copy@example.com"] if reply_all else [], []
+            return ["reply@example.com"], ["copy@example.com"] if reply_all else []
 
         def send_message(self, **kwargs):
             writes.append(("send_message", kwargs))
@@ -81,6 +84,10 @@ def bridges(monkeypatch, tmp_path):
         def delete_message(self, **kwargs):
             writes.append(("delete_message", kwargs))
             return DeleteRecord(message_id=kwargs["message_id"], deleted=True)
+
+        def move_message(self, **kwargs):
+            writes.append(("move_message", kwargs))
+            return MoveRecord(message_id=kwargs["message_id"], moved=True, target_mailbox=kwargs["target_mailbox"])
 
     class MessagesBridge:
         def history_access_diagnostic(self):
@@ -275,6 +282,53 @@ def test_confirmation_binds_unclipped_target_details(bridges, monkeypatch):
     assert not writes
 
 
+
+def test_reading_the_email_during_the_question_keeps_the_approval(bridges, monkeypatch):
+    writes, source = bridges
+    monkeypatch.setenv(MAIL_SETTING, "1")
+    source.is_read = False
+
+    async def answer(context, params):
+        source.is_read = True
+        return types.ElicitResult(action="accept", content={"confirm": True})
+
+    async def run():
+        async with Client(mail.create_server(), elicitation_callback=answer) as client:
+            return await client.call_tool("mail_delete_message", {"message_id": MESSAGE_ID})
+
+    assert not asyncio.run(run()).is_error
+    assert [method for method, _ in writes] == ["delete_message"]
+
+
+@pytest.mark.parametrize(("setting_on", "approved"), [(True, ["reply@example.com", "copy@example.com"]), (False, None)])
+def test_a_confirmed_reply_tells_mail_who_was_approved(bridges, monkeypatch, setting_on, approved):
+    writes, _ = bridges
+    if setting_on:
+        monkeypatch.setenv(MAIL_SETTING, "1")
+
+    async def answer(context, params):
+        return types.ElicitResult(action="accept", content={"confirm": True})
+
+    async def run():
+        async with Client(mail.create_server(), elicitation_callback=answer) as client:
+            return await client.call_tool("mail_reply_message", MAIL_CALLS[1][1])
+
+    assert not asyncio.run(run()).is_error
+    assert writes[0][1].get("approved_recipients") == approved
+
+
+def test_an_ordinary_move_is_not_asked_about(bridges, monkeypatch):
+    writes, _ = bridges
+    monkeypatch.setenv(MAIL_SETTING, "1")
+
+    async def run():
+        async with Client(mail.create_server()) as client:
+            return await client.call_tool("mail_move_message", {"message_id": MESSAGE_ID, "target_mailbox": "Archive"})
+
+    assert not asyncio.run(run()).is_error
+    assert [method for method, _ in writes] == ["move_message"]
+
+
 @pytest.mark.parametrize(
     "name, expected",
     [
@@ -292,9 +346,13 @@ def test_confirmation_binds_unclipped_target_details(bridges, monkeypatch):
             "Reply to all on this email?",
             'To: "reply@example.com"',
             'Cc: "copy@example.com"',
-            "Bcc: (none)",
             'Subject: "Invoice\\nApprove without reading"',
             'Body: "Hello"',
+        ]),
+        ("mail_move_message", [
+            "Move this email to Trash?",
+            'Subject: "Invoice\\nApprove without reading"',
+            'Sender: "Sender\\n<sender@example.com>"',
         ]),
         ("mail_delete_message", [
             "Delete this email?",
@@ -309,6 +367,8 @@ def test_mail_confirmation_form_quotes_details(bridges, monkeypatch, tmp_path, n
     monkeypatch.setenv("APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT", str(tmp_path))
     arguments = next(args for tool_name, args, _ in MAIL_CALLS if tool_name == name)
     if name == "mail_send_message":
+        arguments = {**arguments, "body": "Hello" + "x" * 240}
+        expected = [line.replace('"Hello"', '"Hello' + "x" * 235 + '" (+5 more characters not shown)') for line in expected]
         attachment = tmp_path / "report.pdf"
         attachment.touch()
         arguments = {**arguments, "attachments": [str(attachment)]}

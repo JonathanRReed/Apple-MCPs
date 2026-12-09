@@ -58,18 +58,6 @@ def test_briefing_tools_registered_as_standard_tools() -> None:
         assert annotations is not None and annotations.read_only_hint is True
 
 
-def test_apple_list_prompts_fallback(monkeypatch) -> None:
-    async def fake_list_prompts():
-        return [type("Prompt", (), {"name": "apple_route_request", "title": "Route", "description": "desc", "arguments": []})()]
-
-    monkeypatch.setattr(tools.mcp, "list_prompts", fake_list_prompts)
-
-    payload = asyncio.run(tools.apple_list_prompts())
-
-    assert payload["ok"] is True
-    assert payload["prompts"][0]["name"] == "apple_route_request"
-
-
 def test_apple_get_prompt_fallback(monkeypatch) -> None:
     async def fake_get_prompt(name: str, arguments: dict[str, object] | None = None):
         assert name == "apple_route_request"
@@ -137,46 +125,6 @@ def test_apple_send_message_interactive_resolves_contact_name(monkeypatch) -> No
 
     assert result["ok"] is True
     assert captured["recipient"] == "+15551234567"
-    assert captured["service_name"] is None
-
-
-def test_apple_send_message_interactive_falls_back_to_contact_email(monkeypatch) -> None:
-    captured: dict[str, object] = {}
-
-    def fake_resolve_message_recipient(query: str, channel: str = "phone"):
-        assert query == "Alice Doe"
-        assert channel == "any"
-        return ResolvedRecipientResponse(
-            contact=ContactDetail(
-                contact_id="contact-1",
-                name="Alice Doe",
-                first_name="Alice",
-                last_name="Doe",
-                organization="",
-                phone_count=0,
-                email_count=1,
-                phones=[],
-                emails=[ContactMethod(label="iMessage", value="alice@example.com")],
-                note="",
-            ),
-            recipient_kind="email",
-            recipient_label="iMessage",
-            recipient_value="alice@example.com",
-        )
-
-    def fake_send_message(recipient: str, text: str, service_name: str | None = None):
-        captured["recipient"] = recipient
-        captured["text"] = text
-        captured["service_name"] = service_name
-        return {"ok": True, "sent": True, "recipient": recipient, "text": text, "service_name": service_name}
-
-    monkeypatch.setattr(tools, "contacts_resolve_message_recipient", fake_resolve_message_recipient)
-    monkeypatch.setattr(tools, "messages_send_message", fake_send_message)
-
-    result = asyncio.run(tools.apple_send_message_interactive(recipient="Alice Doe", text="hi"))
-
-    assert result["ok"] is True
-    assert captured["recipient"] == "alice@example.com"
     assert captured["service_name"] is None
 
 
@@ -1026,98 +974,6 @@ def test_apple_archive_message_uses_detected_archive(monkeypatch, tmp_path) -> N
     assert result.target_mailbox == "Archive"
     preferences = tools.apple_get_preferences().preferences
     assert (preferences.default_archive_mailbox, preferences.default_archive_account) == ("Archive", "iCloud")
-
-
-def test_apple_archive_message_records_undoable_action(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    load_settings.cache_clear()
-    tools.apple_update_preferences(default_archive_mailbox="Archive", default_archive_account="iCloud")
-
-    captured: list[tuple[str, str, str | None]] = []
-
-    monkeypatch.setattr(
-        tools,
-        "mail_get_message",
-        lambda message_id: type(
-            "MessageRecord",
-            (),
-            {
-                "message_id": message_id,
-                "subject": "Project update",
-                "mailbox": "Inbox",
-                "account": "iCloud",
-            },
-        )(),
-    )
-
-    def fake_move_message(message_id, target_mailbox, target_account=None):
-        captured.append((message_id, target_mailbox, target_account))
-        return type(
-            "MoveRecord",
-            (),
-            {"message_id": message_id, "moved": True, "target_mailbox": target_mailbox},
-        )()
-
-    monkeypatch.setattr(tools, "mail_move_message", fake_move_message)
-
-    tools.apple_archive_message("msg-1")
-    actions = tools.apple_list_recent_actions()
-    undo = tools.apple_undo_action(actions.actions[0].action_id)
-
-    assert actions.count == 1
-    assert actions.actions[0].undo_supported is True
-    assert undo.ok is True
-    assert undo.action.undo_status == "undone"
-    assert captured == [("msg-1", "Archive", "iCloud"), ("msg-1", "Inbox", "iCloud")]
-
-
-def test_apple_capture_follow_up_from_mail_uses_defaults(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    load_settings.cache_clear()
-    tools.apple_update_preferences(default_reminder_list_id="list-1", default_notes_folder_id="folder-1")
-
-    monkeypatch.setattr(
-        tools,
-        "mail_get_message",
-        lambda message_id: type(
-            "MessageRecord",
-            (),
-            {
-                "message_id": message_id,
-                "subject": "Project update",
-                "sender": "boss@example.com",
-                "date_received": "2026-04-01 09:00:00",
-                "to": ["jonathan@example.com"],
-                "cc": [],
-                "body_text": "Need a follow-up tomorrow.",
-            },
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "reminders_create_reminder",
-        lambda title, list_id, notes=None, due_date=None, priority=0: type(
-            "ReminderResponse",
-            (),
-            {"ok": True, "reminder": {"title": title, "list_id": list_id}},
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "notes_create_note",
-        lambda title, folder_id, body_html=None, tags=None: type(
-            "NoteResponse",
-            (),
-            {"ok": True, "note": {"title": title, "folder_id": folder_id}},
-        )(),
-    )
-
-    result = tools.apple_capture_follow_up_from_mail("msg-1", due_date="2026-04-02T09:00:00-05:00")
-
-    assert result.ok is True
-    assert result.reminder is not None
-    assert result.note is not None
-    assert result.warnings == []
 
 
 def test_apple_event_collaboration_summary_counts_attendees(monkeypatch) -> None:

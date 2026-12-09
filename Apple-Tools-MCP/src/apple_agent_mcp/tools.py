@@ -2107,7 +2107,7 @@ def apple_undo_action(action_id: Annotated[str, Field(description="action_id fro
             return _apple_error_response(
                 "UNDO_NOT_SUPPORTED",
                 f"Archive cannot be undone automatically. The message was moved to {mailbox}.",
-                "Find the message in Mail and move it back manually.",
+                "Mail gave the message a new id when it moved. Find it with mail_search_messages in that mailbox, then move it back with mail_move_message.",
             )
         if not action.undo_supported or not action.undo_tool or action.undo_arguments is None:
             return _apple_error_response(

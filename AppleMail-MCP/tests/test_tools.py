@@ -29,7 +29,6 @@ from apple_mail_mcp.tools import (
     mail_reply_latest_in_thread_tool,
     mail_reply_message_tool,
     mail_search_messages,
-    mail_search_messages_tool,
     mail_send_message_tool,
 )
 
@@ -161,14 +160,6 @@ class FakeBridge:
 
     def delete_message(self, message_id: str) -> DeleteRecord:
         return DeleteRecord(message_id=message_id, deleted=True)
-
-
-def test_search_tool_passes_account_scope_to_bridge() -> None:
-    bridge = FakeBridge()
-
-    mail_search_messages_tool(bridge, Settings(), query="*", mailbox="Inbox", account="Work")
-
-    assert bridge.search_calls[-1] == {"query": "*", "mailbox": "Inbox", "account": "Work"}
 
 
 def test_search_wrapper_forwards_account() -> None:

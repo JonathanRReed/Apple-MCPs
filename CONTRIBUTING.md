@@ -10,3 +10,6 @@ uv run --project . python -m pytest
 uv run python scripts/generate_tool_search_artifacts.py
 bash scripts/check_bridge_sync.sh
 ```
+
+- Add or update tests for behavior changes.
+- Document user-facing changes in every README that covers the tool.

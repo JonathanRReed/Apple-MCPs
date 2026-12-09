@@ -85,7 +85,7 @@ def test_execution_uses_the_path_returned_by_ensure(monkeypatch, bridge, tmp_pat
         return subprocess.CompletedProcess(command, 0, '{"ok":true}', "")
 
     monkeypatch.setattr(bridge, "_ensure_helper", ensure)
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr("apple_calendar_mcp.calendar_bridge.run_helper", run)
     assert bridge._run_helper("test") == {"ok": True}
 
 

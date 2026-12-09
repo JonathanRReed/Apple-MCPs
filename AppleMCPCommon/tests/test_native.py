@@ -2,6 +2,7 @@ import errno
 import os
 import stat
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
@@ -15,6 +16,7 @@ from apple_mcp_common.native import (
     ensure_helper_bundle,
     ensure_swift_helper,
     helper_bundle_executable,
+    run_helper,
     swift_helper_path,
 )
 
@@ -319,3 +321,33 @@ def test_same_source_fallback_publish_never_replaces_the_winner(monkeypatch, tmp
     assert len(set(paths)) == 1
     assert paths[0].read_text() == "same source"
     assert not list(tmp_path.rglob(".*"))
+
+
+RELAUNCHING_HELPER = """
+import signal, subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+open(sys.argv[1], "w").write(str(child.pid))
+
+def stop(number, frame):
+    child.send_signal(number)
+    child.wait()
+    sys.exit(1)
+
+signal.signal(signal.SIGTERM, stop)
+child.wait()
+"""
+
+
+def test_a_timed_out_helper_takes_its_relaunched_child_with_it(tmp_path) -> None:
+    pid_file = tmp_path / "child.pid"
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_helper([sys.executable, "-c", RELAUNCHING_HELPER, str(pid_file)], timeout=1)
+
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_file.read_text()), 0)
+
+
+def test_run_helper_returns_output_and_status() -> None:
+    completed = run_helper([sys.executable, "-c", "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"], timeout=30)
+
+    assert (completed.returncode, completed.stdout, completed.stderr) == (3, "out\n", "err\n")

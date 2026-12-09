@@ -54,7 +54,7 @@ def test_access_status_reads_without_requesting(monkeypatch, bridge):
         return subprocess.CompletedProcess(command, 0, '{"ok":true,"status":"not_determined"}', "")
 
     monkeypatch.setattr(bridge, "_ensure_helper", lambda: Path("/tmp/helper"))
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr("apple_reminders_mcp.reminders_bridge.run_helper", run)
 
     assert bridge.access_status()["status"] == "not_determined"
     assert seen == [["reminders-access-status"]]
@@ -66,7 +66,10 @@ def test_permission_denied_passes_helper_guidance_through(monkeypatch, bridge):
         '"suggestion":"Open System Settings > Privacy & Security > Reminders and turn on \'Apple Reminders MCP Helper\'."}'
     )
     monkeypatch.setattr(bridge, "_ensure_helper", lambda: Path("/tmp/helper"))
-    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: subprocess.CompletedProcess(command, 1, payload, ""))
+    monkeypatch.setattr(
+        "apple_reminders_mcp.reminders_bridge.run_helper",
+        lambda command, **kwargs: subprocess.CompletedProcess(command, 1, payload, ""),
+    )
 
     with pytest.raises(RemindersBridgeError) as error:
         bridge.list_lists()

@@ -10,7 +10,7 @@ from urllib.parse import unquote
 from apple_calendar_mcp.alarm_validation import validate_alarms
 from apple_calendar_mcp.models import CalendarInfo, EventDetail, EventSummary
 from apple_mcp_common.apple_events import AppleEventFailure, classify_apple_event_error
-from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable
+from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable, run_helper
 
 
 class CalendarBridgeError(Exception):
@@ -554,13 +554,7 @@ class CalendarBridge:
     def _run_helper(self, command: str, *args: str) -> dict[str, Any]:
         helper_binary = self._ensure_helper()
         try:
-            completed = subprocess.run(
-                [str(helper_binary), command, *args],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=self._HELPER_TIMEOUT_SECONDS,
-            )
+            completed = run_helper([str(helper_binary), command, *args], timeout=self._HELPER_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired as exc:
             message = "Apple Calendar helper timed out while waiting for EventKit."
             suggestion = "Retry the request, or confirm Calendar access is available on this Mac."

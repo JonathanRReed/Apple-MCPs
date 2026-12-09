@@ -9,6 +9,7 @@ from urllib.parse import quote, unquote
 
 import pytest
 
+from apple_calendar_mcp import calendar_bridge as calendar_bridge_module
 from apple_calendar_mcp.calendar_bridge import CalendarBridge, CalendarBridgeError
 
 _EVENT_PAYLOAD = {
@@ -1192,13 +1193,15 @@ def test_calendar_helper_times_out_without_automation_fallback(monkeypatch, tmp_
     bridge = CalendarBridge(tmp_path / "source.swift", tmp_path)
     monkeypatch.setattr(bridge, "_ensure_helper", lambda: tmp_path / "helper")
 
-    def run(command, **kwargs):
-        assert command[0] == str(tmp_path / "helper"), "Timeout triggered an automation fallback"
-        timeout = kwargs.get("timeout")
-        assert timeout is not None and timeout > 60
+    def run_helper(command, *, timeout):
+        assert timeout > 60
         raise subprocess.TimeoutExpired(command, timeout)
 
-    monkeypatch.setattr(subprocess, "run", run)
+    def no_fallback(command, **kwargs):
+        raise AssertionError("Timeout triggered an automation fallback")
+
+    monkeypatch.setattr(calendar_bridge_module, "run_helper", run_helper)
+    monkeypatch.setattr(subprocess, "run", no_fallback)
     with pytest.raises(CalendarBridgeError) as failure:
         if write:
             bridge.delete_event("event-id")

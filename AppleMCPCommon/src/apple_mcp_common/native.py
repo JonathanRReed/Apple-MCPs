@@ -22,6 +22,7 @@ _BUILD_DIR_VARIABLES = {
 }
 _SWIFTC_SUGGESTION = "Run `xcode-select --install` in Terminal to install the Xcode Command Line Tools, then retry."
 _SIGN_SUGGESTION = "Make sure the Xcode Command Line Tools are installed (run `xcode-select --install`), then retry. Nothing was installed, so the next call rebuilds and signs the helper again."
+_TERMINATE_GRACE_SECONDS = 5
 
 
 class NativeHelperError(Exception):
@@ -91,6 +92,27 @@ def _cached_executable(build_dir: Path, executable: Path, suggestion: str) -> bo
             suggestion,
         )
     return True
+
+
+def run_helper(command: list[str], *, timeout: float) -> subprocess.CompletedProcess[str]:
+    """Run a compiled helper and capture its output.
+
+    On timeout the helper is sent SIGTERM and given a moment before SIGKILL. A
+    helper that relaunched itself to carry its own privacy identity passes
+    SIGTERM on to that child. SIGKILL alone would leave the child running, and
+    it could still finish a write after the caller was told the call timed out.
+    """
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            try:
+                process.wait(timeout=_TERMINATE_GRACE_SECONDS)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            raise
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
 def swift_helper_path(source: Path, binary: Path) -> Path:

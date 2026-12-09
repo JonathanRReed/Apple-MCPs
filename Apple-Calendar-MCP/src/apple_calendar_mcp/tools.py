@@ -8,7 +8,6 @@ from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.resolve import Elicit, Resolve
 from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
-from mcp_types.version import is_version_at_least
 from pydantic import BaseModel, Field, WithJsonSchema
 
 from apple_calendar_mcp.alarm_validation import coerce_alarm_minutes, validate_alarms
@@ -19,7 +18,7 @@ from apple_calendar_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_a
 from apple_calendar_mcp.utils import parse_iso_datetime
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.privacy import helper_permission_guide
-from apple_mcp_common.runtime import notify_resources_changed, require_loopback_host
+from apple_mcp_common.runtime import client_answers_forms, notify_resources_changed, require_loopback_host
 from apple_mcp_common.safety import safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
 
@@ -163,16 +162,6 @@ def _calendar_name_from_id(calendar_id: str | None) -> str | None:
         raise
 
 
-def _client_answers_forms(ctx: Context) -> bool:
-    capabilities = ctx.client_capabilities
-    elicitation = capabilities.elicitation if capabilities is not None else None
-    if elicitation is None or (elicitation.form is None and elicitation.url is not None):
-        return False
-    # Before 2026-07-28 the question is a server-to-client request mid-call.
-    version = ctx.protocol_version
-    return (version is not None and is_version_at_least(version, "2026-07-28")) or ctx.session.can_send_request
-
-
 def _scope_question(
     tool_name: str, verb: str, event_id: str, scope: str | None, occurrence_start_iso: str | None, ctx: Context,
 ) -> Elicit[RecurringScopeChoice] | None:
@@ -183,7 +172,7 @@ def _scope_question(
     Returns None when there is nothing to ask or no way to ask; the helper then
     rejects an unscoped write to a repeating event with RECURRING_EVENT_SCOPE_REQUIRED.
     """
-    if scope is not None or not _client_answers_forms(ctx):
+    if scope is not None or not client_answers_forms(ctx):
         return None
     try:
         event = _bridge().get_event(event_id)

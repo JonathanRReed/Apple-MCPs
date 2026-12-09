@@ -331,6 +331,9 @@ class SearchFirstDiscovery:
         for name, definition in properties.items():
             if name in required or len(arguments) < 2:
                 arguments[name] = self._example_value(name, definition)
+        if {"start_iso", "end_iso"} <= arguments.keys():
+            arguments["start_iso"] = "2026-04-07T18:00:00Z"
+            arguments["end_iso"] = "2026-04-07T19:00:00Z"
         return {"tool": tool.name, "arguments": arguments}
 
     def _example_value(self, name: str, definition: Mapping[str, Any]) -> Any:

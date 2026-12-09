@@ -6,6 +6,7 @@ against pypi.org, so a relative link that works on GitHub is a 404 on PyPI.
 
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -25,6 +26,15 @@ class PackageMetadataTests(unittest.TestCase):
             relative = RELATIVE_TARGET.findall(readme) + HTML_RELATIVE_TARGET.findall(readme)
             with self.subTest(package=package.name):
                 self.assertEqual(relative, [], f"use {REPOSITORY}/blob/main/... so the link also works on pypi.org")
+
+    def test_readme_carries_the_registry_ownership_marker(self) -> None:
+        # The MCP Registry looks for this exact comment on the PyPI page.
+        for server in ROOT.glob("*/server.json"):
+            package = server.parent
+            with self.subTest(package=package.name):
+                marker = f"<!-- mcp-name: {json.loads(server.read_text())['name']} -->"
+                self.assertTrue(marker in (package / "README.md").read_text(), f"README.md must contain {marker}")
+                self.assertIn('readme = "README.md"', (package / "pyproject.toml").read_text())
 
 
 if __name__ == "__main__":

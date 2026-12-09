@@ -1,0 +1,25 @@
+name: PR title
+
+# Squash merges use the PR title as the commit subject. A separate workflow so
+# that editing a title re-runs only this check.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional-title:
+    name: Conventional PR title
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      - name: Check the title reads type(scope) and subject
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! printf '%s\n' "$TITLE" | grep -Eq '^(feat|fix|docs|chore|refactor|test|ci|build|perf|revert)(\([a-z0-9,_-]+\))?!?: [^ ]'; then
+            echo "PR title '$TITLE' must look like 'fix(mail): refuse a hidden reply'."
+            exit 1
+          fi

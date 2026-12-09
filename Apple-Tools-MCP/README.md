@@ -228,12 +228,12 @@ APPLE_AGENT_MCP_CONFORMANCE_MODE=1 \
 ./start.sh
 ```
 
-Then run the official active suite:
+Then run the official suite:
 
 ```bash
-npx -y @modelcontextprotocol/conformance server \
+npx -y @modelcontextprotocol/conformance@0.2.0-alpha.12 server \
   --url http://127.0.0.1:8765/mcp \
-  --suite active
+  --requirements 2026-07-28
 ```
 
 `APPLE_AGENT_MCP_CONFORMANCE_MODE=1` adds an opt-in MCP conformance surface covering content types, resources, resource templates, prompts, progress, and completion (fixtures for features removed by spec 2026-07-28 are intentionally absent). It is intended for CI and protocol testing, not normal assistant use.
@@ -242,9 +242,6 @@ The briefing and triage tools (`apple_generate_daily_briefing`, `apple_generate_
 
 ## Launch Docs
 
-- [Golden Workflows](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/golden-workflows.md)
-- [Failure Modes](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/failure-modes.md)
-- [Compatibility and Version Pinning](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/compatibility.md)
 - [Code Mode](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/code-mode.md)
 - [Demo Script](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/demo-script.md)
 - [Checklist Template Prompt](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/prompts/checklist-template.md)

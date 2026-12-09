@@ -1,5 +1,6 @@
 import errno
 import os
+import stat
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -7,17 +8,160 @@ from threading import Barrier
 
 import pytest
 
-from apple_mcp_common.native import NativeHelperError, ensure_swift_helper, swift_helper_path
+from apple_mcp_common.native import (
+    CODESIGN,
+    HelperBundle,
+    NativeHelperError,
+    ensure_helper_bundle,
+    ensure_swift_helper,
+    helper_bundle_executable,
+    swift_helper_path,
+)
 
 
 def compile_fixture(monkeypatch, calls):
     def compile(command, **kwargs):
-        assert kwargs["timeout"] == 300
         calls.append(command)
-        Path(command[-1]).write_bytes(Path(command[-3]).read_bytes())
+        if command[0] == CODESIGN:
+            assert kwargs["timeout"] == 60
+        else:
+            assert kwargs["timeout"] == 300
+            Path(command[-1]).write_bytes(Path(command[-3]).read_bytes())
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", compile)
+
+
+@pytest.fixture(params=["standalone", "bundle"])
+def helper(tmp_path, request):
+    source = tmp_path / "source.swift"
+    source.write_text("helper source")
+    build_dir = tmp_path / "build"
+    spec = HelperBundle("apple-contacts-bridge", "Test Helper", "example.test.helper")
+    binary = build_dir / spec.executable
+    if request.param == "bundle":
+        return (
+            build_dir,
+            helper_bundle_executable(source, build_dir, spec),
+            lambda: ensure_helper_bundle(source, build_dir, spec),
+        )
+    return build_dir, swift_helper_path(source, binary), lambda: ensure_swift_helper(source, binary)
+
+
+def test_new_helper_cache_is_owner_only(monkeypatch, helper):
+    build_dir, _, ensure = helper
+    compile_fixture(monkeypatch, [])
+
+    previous_umask = os.umask(0o002)
+    try:
+        ensure()
+    finally:
+        os.umask(previous_umask)
+
+    assert stat.S_IMODE(build_dir.stat().st_mode) == 0o700
+
+
+@pytest.mark.parametrize("mode", [0o755, 0o775])
+def test_existing_helper_cache_is_made_private_and_reused(monkeypatch, helper, mode):
+    build_dir, executable, ensure = helper
+    executable.parent.mkdir(parents=True)
+    build_dir.chmod(mode)
+    executable.write_text("already compiled")
+    executable.chmod(0o755)
+    calls = []
+    compile_fixture(monkeypatch, calls)
+
+    assert ensure() == executable
+    assert stat.S_IMODE(build_dir.stat().st_mode) == 0o700
+    assert calls == []
+
+
+def test_foreign_owned_helper_cache_is_refused(monkeypatch, helper):
+    build_dir, executable, ensure = helper
+    executable.parent.mkdir(parents=True)
+    executable.write_text("already compiled")
+    executable.chmod(0o755)
+    original_stat = Path.stat
+
+    def foreign_owner(path, **kwargs):
+        info = original_stat(path, **kwargs)
+        if path == build_dir:
+            fields = list(info)
+            fields[4] = os.geteuid() + 1
+            return os.stat_result(fields)
+        return info
+
+    monkeypatch.setattr(Path, "stat", foreign_owner)
+    calls = []
+    compile_fixture(monkeypatch, calls)
+
+    with pytest.raises(NativeHelperError) as raised:
+        ensure()
+
+    assert raised.value.error_code == "HELPER_CACHE_UNAVAILABLE"
+    assert "APPLE_CONTACTS_MCP_HELPER_BUILD_DIR" in (raised.value.suggestion or "")
+    assert "home" in (raised.value.suggestion or "")
+    assert calls == []
+
+
+@pytest.mark.parametrize("entry", ["symlink", "writable", "nonexecutable"])
+def test_unsafe_cached_helper_is_refused(monkeypatch, tmp_path, helper, entry):
+    _, executable, ensure = helper
+    executable.parent.mkdir(parents=True)
+    if entry == "symlink":
+        target = tmp_path / "elsewhere"
+        target.write_text("unexpected helper")
+        target.chmod(0o755)
+        executable.symlink_to(target)
+    else:
+        executable.write_text("unexpected helper")
+        executable.chmod(0o775 if entry == "writable" else 0o644)
+    calls = []
+    compile_fixture(monkeypatch, calls)
+
+    with pytest.raises(NativeHelperError) as raised:
+        ensure()
+
+    assert raised.value.error_code == "HELPER_CACHE_INSTALL_FAILED"
+    assert "APPLE_CONTACTS_MCP_HELPER_BUILD_DIR" in (raised.value.suggestion or "")
+    assert calls == []
+
+
+def test_bundle_cache_rejects_symlinked_version_directory(monkeypatch, tmp_path):
+    source = tmp_path / "source.swift"
+    source.write_text("helper source")
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    spec = HelperBundle("apple-contacts-bridge", "Test Helper", "example.test.helper")
+    executable = helper_bundle_executable(source, build_dir, spec)
+    version = executable.relative_to(build_dir).parts[0]
+    elsewhere = tmp_path / "elsewhere"
+    target = elsewhere / executable.relative_to(build_dir / version)
+    target.parent.mkdir(parents=True)
+    target.touch(mode=0o755)
+    (build_dir / version).symlink_to(elsewhere, target_is_directory=True)
+    calls = []
+    compile_fixture(monkeypatch, calls)
+
+    with pytest.raises(NativeHelperError) as raised:
+        ensure_helper_bundle(source, build_dir, spec)
+
+    assert raised.value.error_code == "HELPER_CACHE_INSTALL_FAILED"
+    assert calls == []
+
+
+def test_missing_swiftc_suggests_install_command(monkeypatch, helper):
+    _, _, ensure = helper
+
+    def missing(*args, **kwargs):
+        raise FileNotFoundError("swiftc")
+
+    monkeypatch.setattr(subprocess, "run", missing)
+    with pytest.raises(NativeHelperError) as raised:
+        ensure()
+
+    assert raised.value.error_code == "SWIFTC_UNAVAILABLE"
+    assert "xcode-select --install" in (raised.value.suggestion or "")
 
 
 def test_legacy_cache_and_changed_source_with_older_mtime_recompile(monkeypatch, tmp_path):

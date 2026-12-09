@@ -86,7 +86,23 @@ For calls from Python, use the metadata in `generated/tool_catalogs/` and wrappe
 
 `stdio` is the default. To use Streamable HTTP, set `APPLE_<DOMAIN>_MCP_TRANSPORT=streamable-http` and the matching `_HOST` and `_PORT` variables.
 
-HTTP must bind to a loopback address such as `127.0.0.1`, `::1`, or `localhost`; network and wildcard binds are refused. Requests with a foreign `Host` header, or a foreign or `null` `Origin`, are rejected, which stops ordinary websites and DNS rebinding; a page served from `localhost` or `127.0.0.1` is accepted. HTTP has no authentication: while it runs, any program or user account on the same Mac can call the tools. Prefer `stdio`, and do not expose HTTP through a tunnel or public proxy.
+HTTP binds only to a loopback address such as `127.0.0.1`, `::1`, or `localhost`. It rejects a foreign `Host` and a foreign or `null` `Origin`. Prefer `stdio`, and do not expose HTTP through a tunnel or public proxy.
+
+### Require a token over HTTP
+
+Set `APPLE_<DOMAIN>_MCP_HTTP_AUTH=1` alongside the server's HTTP transport setting. For example, set `APPLE_AGENT_MCP_HTTP_AUTH=1` for the unified server or `APPLE_MAIL_MCP_HTTP_AUTH=1` for Mail. On first start the server generates a token in `~/.apple-mcps-http/APPLE_<DOMAIN>_MCP.token` and keeps using it on restart. Configure your client to send `Authorization: Bearer <token>` on every request. Authentication is off by default and applies only to HTTP.
+
+If your launcher already supplies secrets through environment variables, set `APPLE_<DOMAIN>_MCP_HTTP_TOKEN` along with `_HTTP_AUTH=1`. Use a token generated from at least 32 random bytes, for example with `openssl rand -hex 32`. The server uses that value in place of the token file.
+
+For Codex, add the following to `~/.codex/config.toml`. If the unified server uses its generated token, run `export APPLE_TOOLS_BEARER_TOKEN="$(cat ~/.apple-mcps-http/APPLE_AGENT_MCP.token)"` in the shell you use to start Codex. See the [Codex MCP configuration reference](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#streamable-http-servers).
+
+```toml
+[mcp_servers.apple_tools]
+url = "http://127.0.0.1:8000/mcp"
+bearer_token_env_var = "APPLE_TOOLS_BEARER_TOKEN"
+```
+
+### Stored state
 
 Apple-Tools-MCP stores defaults in `~/.apple-tools-mcp/preferences.json`, configurable through `APPLE_AGENT_MCP_STATE_FILE`. It stores recent actions in `~/.apple-tools-mcp/actions.json` for audit and undo.
 

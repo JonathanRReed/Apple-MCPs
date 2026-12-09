@@ -126,6 +126,8 @@ On a Mac nobody watches, those windows pile up. Set `APPLE_MAIL_MCP_VISIBLE_DRAF
 
 `stdio` is the default and recommended transport. Set `APPLE_MAIL_MCP_TRANSPORT=streamable-http` (with optional `APPLE_MAIL_MCP_HOST` and `APPLE_MAIL_MCP_PORT`) to serve Streamable HTTP instead.
 
+See [how to require a token over HTTP](../README.md#require-a-token-over-http).
+
 ## macOS Permissions
 
 - Automation access to Mail is required

@@ -88,6 +88,8 @@ claude mcp add --transport stdio --scope user apple-messages -- uvx apple-messag
 
 `stdio` is the default and recommended transport. Set `APPLE_MESSAGES_MCP_TRANSPORT=streamable-http` (with optional `APPLE_MESSAGES_MCP_HOST` and `APPLE_MESSAGES_MCP_PORT`) to serve Streamable HTTP instead.
 
+See [how to require a token over HTTP](../README.md#require-a-token-over-http).
+
 ## macOS Permissions
 
 - Automation access to Messages is required for send and reply

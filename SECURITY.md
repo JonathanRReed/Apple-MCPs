@@ -76,6 +76,12 @@ Set Mail to `safe_manage` to get drafts you send yourself. In Claude Desktop the
 
 Paths are resolved before they are checked, so `..` and symbolic links can't leave an allowed folder. The check happens just before the path is handed to the app, so something that swaps a link in that instant is not covered. Calendars, lists, accounts and folders are matched by name, so two with the same name are treated alike, and a Notes folder allowlist matches a nested folder by its own name.
 
+## Streamable HTTP authentication
+
+`stdio` is the default. Streamable HTTP binds to loopback and keeps the Host and Origin checks whether authentication is on or off. With authentication off, other accounts on the Mac and pages served from localhost can reach the server.
+
+Enable token authentication on every HTTP server you run to keep other accounts and localhost pages without the token from calling your tools. Each server generates its own token in a file with permissions `0600` in the `0700` directory `~/.apple-mcps-http`. Software running as your user can still read the token file. Keep the token directory outside any folders you expose through a Files tool. See [how to set up HTTP authentication](README.md#require-a-token-over-http).
+
 ## What this does not prevent
 
 - **Reading is not limited by the modes.** In every mode the agent can read your mail, messages, notes, contacts, clipboard and the files in your allowed folders. Text it reads can ask it to read more, and anything else your client is connected to, such as a browser or another MCP server, can carry that data out. This server can't see or limit those tools.
@@ -83,7 +89,6 @@ Paths are resolved before they are checked, so `..` and symbolic links can't lea
 - **Some allowed actions run code.** `shortcuts_run_shortcut` runs whatever the shortcut does, which can include shell scripts, and a shortcut reads and writes wherever its own actions say. In `safe_manage`, `files_open_path` opens a file with its default app, and for an app or a script inside an allowed folder that means running it. `system_open_application` opens any installed app, and listing an app's menus brings that app to the front.
 - **Mail's Outbox is only partly covered.** Below `full_access` no tool sends, and a move into a mailbox named `Outbox` is refused, because Mail may send what is placed there. That check uses the English name, and whether Mail sends a message moved there has not been tested against the app.
 - **Local does not mean private.** The servers run on your Mac. Your client may send what the tools return to its model provider, and Apple apps may sync through iCloud or another account.
-- **Streamable HTTP has no authentication.** It is off by default. It binds only to a loopback address and rejects a foreign `Host` and a foreign or `null` `Origin`, which stops ordinary websites and DNS rebinding. A page served from a loopback address such as `localhost` or `127.0.0.1` is accepted, and any program or user account on the same Mac can call the tools while it runs. `stdio`, the default, has no such exposure.
 - **Other software running as you is outside the model.** The settings live in your client's config. The unified server keeps saved defaults and the last 100 recorded actions in `~/.apple-tools-mcp`. From 1.1.8 it writes those files so only your account can read them; a file from an older version stays as it was until it is next written. The action history holds each action's result, which can include recipients, titles and text. Anything running as you can read or edit those files, and the unified server's own tools can change saved defaults, such as the archive mailbox or default calendar, in any mode. Those defaults only steer actions the app's mode already allows.
 - **macOS permissions are granted to the host app.** Automation, Full Disk Access and the rest go to the app that starts the server, such as Claude Desktop or a terminal, and cover everything that app runs. The Calendar, Reminders and Contacts helpers are built into `~/.apple-mcps/build` and can hold their own grant.
 

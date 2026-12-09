@@ -57,7 +57,7 @@ SERVER_INSTRUCTIONS = (
     + untrusted_content_note("Clipboard contents and text read from other apps")
 )
 
-mcp = AppleMCPServer("Apple System MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer("Apple System MCP", env_prefix="APPLE_SYSTEM_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
 
 
 def _bridge():

@@ -212,6 +212,8 @@ Archive discovery stays within the selected account. An explicit account overrid
 
 `stdio` is the default and recommended transport. Set `APPLE_AGENT_MCP_TRANSPORT=streamable-http` (with optional `APPLE_AGENT_MCP_HOST` and `APPLE_AGENT_MCP_PORT`) to serve Streamable HTTP instead — used below for protocol validation.
 
+See [how to require a token over HTTP](../README.md#require-a-token-over-http).
+
 ### Official MCP conformance
 
 Start Apple-Tools-MCP in conformance mode:

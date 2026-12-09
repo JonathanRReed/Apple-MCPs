@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -19,6 +20,7 @@ from typing import Any
 
 import pytest
 from mcp import Client
+from starlette.testclient import TestClient
 
 import apple_agent_mcp.config as agent_config
 import apple_calendar_mcp.config as calendar_config
@@ -546,3 +548,35 @@ def test_route_or_run_shortcut_input_paths_stay_in_the_allowed_folders(sandbox, 
 
     assert runs == []
     assert result is not None and result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
+
+
+def test_http_token_is_absent_from_health_and_logs(monkeypatch, caplog) -> None:
+    token = "test-health-token_" * 4
+    monkeypatch.setenv("APPLE_AGENT_MCP_HTTP_AUTH", "1")
+    monkeypatch.setenv("APPLE_AGENT_MCP_HTTP_TOKEN", token)
+    monkeypatch.setattr(tools, "_domain_health", lambda: {"mail": {"available": True}})
+    caplog.set_level(logging.DEBUG)
+    app = tools.mcp.streamable_http_app(json_response=True)
+    headers = {"accept": "application/json, text/event-stream", "authorization": f"Bearer {token}"}
+    with TestClient(app, base_url="http://localhost") as client:
+        initialized = client.post(
+            "/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}},
+            },
+        )
+        response = client.post(
+            "/mcp",
+            headers={
+                **headers,
+                "mcp-session-id": initialized.headers["mcp-session-id"],
+                "mcp-protocol-version": initialized.json()["result"]["protocolVersion"],
+            },
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "apple_health"}},
+        )
+    assert response.status_code == 200
+    assert response.json()["result"]["structuredContent"]["domains"] == {"mail": {"available": True}}
+    assert token not in response.text
+    assert token not in caplog.text

@@ -94,6 +94,8 @@ claude mcp add --transport stdio --scope user apple-notes -- uvx apple-mcp-notes
 
 `stdio` is the default and recommended transport. Set `APPLE_NOTES_MCP_TRANSPORT=streamable-http` (with optional `APPLE_NOTES_MCP_HOST` and `APPLE_NOTES_MCP_PORT`) to serve Streamable HTTP instead.
 
+See [how to require a token over HTTP](../README.md#require-a-token-over-http).
+
 ## Reading and Searching Notes
 
 List and search results include available note plaintext, so search can match body text as well as titles and tags. Note properties are read in Notes.app's AppleScript context. Folder metadata is resolved at most once per listing request when it is missing from a note payload.

@@ -10,7 +10,8 @@ streams remain available. MCP 2026-07-28 requests still use the SDK's
 self-contained stateless request path. HTTP remains restricted to loopback addresses,
 and from 1.1.8 the `Host` and `Origin` checks are on for every loopback host, not only
 the three spellings the SDK protects by default.
-Remote access would require a separate authentication and deployment design.
+Remote access is not supported. The release after 1.1.10 adds an opt-in bearer
+token for loopback HTTP, described in [Streamable HTTP authentication](../SECURITY.md#streamable-http-authentication).
 
 Calendar asks the user which occurrences of a repeating event to change through
 form elicitation. It uses the SDK's `Resolve`/`Elicit` resolvers, which send the
@@ -76,8 +77,8 @@ Checked on November 30, 2026 for 1.1.8 and not repeated:
   the `Host` and `Origin` responses are checked by tests that build the same app
   in process, for `127.0.0.1`, `localhost`, `::1`, `127.0.0.2`, `127.42.0.9` and
   other spellings of them; the curl probe was not repeated. The SDK closes idle sessions after
-  30 minutes. HTTP has no authentication, so other programs and user accounts on
-  the same Mac can call it; `stdio` is the default.
+  30 minutes. HTTP had no authentication in these releases, so other programs and
+  user accounts on the same Mac could call it; `stdio` is the default.
 - Both GitHub workflows pass `zizmor` 1.32.0 with no findings at low severity
   or above.
 

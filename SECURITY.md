@@ -106,7 +106,26 @@ Set `APPLE_<DOMAIN>_MCP_HTTP_AUTH=1` on each HTTP server you run to require a be
 
 `uvx` can pick up a new release without you asking for it, so a release is code that runs with your permissions. Releases are built by GitHub Actions from a tagged commit and published to PyPI through trusted publishing, with no stored upload token. Every action in the workflows is pinned to a commit. Each GitHub release carries the bundles, wheels and a `SHA256SUMS` file. To stay on a version you have reviewed, pin it in your client config, as in `uvx apple-tools-mcp@1.1.10`.
 
-Use `gh attestation verify` to check a downloaded file against the release workflow and tag. See [post-release verification](docs/publishing.md#post-release-verification) for the command. These attestations use classical ECDSA signatures through Sigstore, and GitHub releases before this change have no build attestations.
+Use `gh attestation verify` to check a downloaded file against the release workflow and tag. See [post-release verification](docs/publishing.md#post-release-verification) for the command. GitHub releases up to 1.1.10 have no build attestations. [Signatures and post-quantum safety](#signatures-and-post-quantum-safety) says which of these checks a quantum computer could someday forge.
+
+## Signatures and post-quantum safety
+
+The servers do almost no cryptography of their own and make no network requests, with one exception. The Maps helper asks Apple's MapKit, which sends your searches and directions requests to Apple. So the part a future quantum computer could attack is mostly the chain that delivers a release to you, and most of that chain belongs to PyPI, GitHub and Sigstore.
+
+| What you rely on | Who owns it | Post-quantum status |
+| --- | --- | --- |
+| SHA-256 hashes: the `SHA256SUMS` file on each GitHub release, the `fileSha256` of each bundle in the MCP Registry records, and the hash PyPI lists for each file | This project writes the first two in the release workflow. PyPI writes its own | Quantum-safe today. A hash shows a file is unchanged. It can't show who made the file |
+| Attestations on the PyPI files, made by the PyPI publish action through trusted publishing | PyPI and Sigstore | Classical ECDSA signatures |
+| Attestations on every file attached to a GitHub release, from the release after 1.1.10 on | GitHub and Sigstore | Classical ECDSA signatures |
+| The GitHub OIDC token, a short-lived sign-in the release workflow uses to publish to PyPI and the MCP Registry | GitHub issues it. PyPI and the Registry check it | Classical RSA signature |
+| The encrypted connections that carry downloads, tool results on their way to your model provider, Maps requests, and anything Apple's apps sync or send | PyPI, GitHub, your client and model provider, and Apple | Each owner picks its own key exchange |
+| On your Mac: the HTTP bearer token, the random state in a confirmation form, and the SHA-256 that picks which compiled Swift helper to run | This project | Quantum-safe. The generated token (32 random bytes) and the form's state are random values, and the helper check is a hash. The helpers are signed ad hoc, which uses no key and only gives macOS a stable identity for privacy permissions |
+
+Classical signatures are the weak spot. The ones above are made by GitHub's and PyPI's own tools, so when Sigstore and GitHub move to post-quantum signatures, new releases can pick that up by updating those tools. That move is theirs to make, and this project doesn't set its timing.
+
+Adding post-quantum encryption to the servers themselves would protect nothing, because there is no traffic to protect. `stdio` is a pipe between two processes on your Mac, and Streamable HTTP only listens on a loopback address, so neither leaves the machine. A signature of the project's own on top of the attestations would protect nothing either, since no client checks it. The `cryptography` package in `uv.lock` comes in through the MCP SDK (`mcp` needs `pyjwt[crypto]` for its OAuth support), and these servers don't use it.
+
+To check a file you downloaded, use the steps in [How releases reach you](#how-releases-reach-you). A wheel or sdist from PyPI is the same file that is attached to the GitHub release, so the same command checks it.
 
 ## How the claims are checked
 

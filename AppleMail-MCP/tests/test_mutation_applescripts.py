@@ -8,6 +8,7 @@ Neither kind of check replaces a live Mail/Gmail round-trip test.
 import re
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -412,3 +413,55 @@ def test_reply_and_forward_keep_the_draft_window_unless_told_to_hide_it(name, po
     code = (SCRIPTS / name).read_text()
     assert "set showDraft to true" in code
     assert f'if (count of argv) ≥ {position} then set showDraft to ((item {position} of argv) is not "false")' in code
+
+
+def compile_script(name, tmp_path):
+    if sys.platform != "darwin":
+        pytest.skip("AppleScript compilation and execution require macOS")
+    destination = tmp_path / (name + ".scpt")
+    result = subprocess.run(
+        ["osacompile", "-o", str(destination), str(SCRIPTS / name)],
+        capture_output=True, text=True, timeout=45, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return destination
+
+
+@pytest.mark.parametrize("name", ["search_messages.applescript", "get_message.applescript"])
+def test_received_date_becomes_the_same_instant_in_any_date_format(name, tmp_path):
+    result = run_pure_handler(
+        compile_script(name, tmp_path),
+        "set theDate to current date\n"
+        "    set day of theDate to 1\n"
+        "    set year of theDate to 2026\n"
+        "    set month of theDate to (item 2 of argv) as integer\n"
+        "    set day of theDate to (item 3 of argv) as integer\n"
+        "    set time of theDate to 9 * hours\n"
+        "    return subjectScript's date_to_epoch(theDate)",
+        "2", "9",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert float(result.stdout) == datetime(2026, 2, 9, 9).timestamp()
+
+
+@pytest.mark.parametrize(
+    ("subject", "in_thread"),
+    [
+        ("Hi", True),
+        ("RE: hi  ", True),
+        ("Fwd: Re: Hi\t", True),
+        ("This week", False),
+        ("Hi there", False),
+        ("Shipping", False),
+    ],
+)
+def test_thread_scan_reads_further_only_for_subjects_that_can_be_in_the_thread(subject, in_thread, tmp_path):
+    result = run_pure_handler(
+        compile_script("search_messages.applescript", tmp_path),
+        "return subjectScript's is_thread_subject(item 2 of argv, item 3 of argv)",
+        subject, "Hi",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str(in_thread).lower()

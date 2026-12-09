@@ -18,6 +18,7 @@ from apple_mail_mcp.tools import (
     mail_compose_draft,
     mail_forward_message,
     mail_get_message,
+    mail_get_thread,
     mail_reply_latest_in_thread,
     mail_reply_message,
     mail_send_message,
@@ -271,6 +272,131 @@ def _bridge_timing_out_on(monkeypatch, *timing_out: str) -> AppleMailBridge:
 
 FULL_ACCESS = Settings(safety_profile=SafetyProfile.FULL_ACCESS)
 SAFE_MANAGE = Settings(safety_profile=SafetyProfile.SAFE_MANAGE)
+
+
+@pytest.fixture
+def thread_bridge(monkeypatch):
+    def make_bridge(anchor_date, anchor_epoch, search_messages, anchor_cc=""):
+        bridge = AppleMailBridge()
+        replied_to = []
+
+        def fake_run_script(script_name, args):
+            if script_name == "get_message.applescript":
+                return "\x1f".join(["Work", "INBOX", "42", "Hello", "Ann <a@example.com>", "me@example.com", anchor_cc, anchor_date, "true", "Body", "", anchor_epoch])
+            if script_name == "search_messages.applescript":
+                assert args[:3] == ["Hello", "INBOX", "false"]
+                assert args[4] == "Work"
+                rows = search_messages if args[3] == "all" else search_messages[:int(args[3])]
+                return "\x1e".join(
+                    "\x1f".join(["Work", "INBOX", apple_id, "Re: Hello", sender[0] if sender else "A@Example.com", display_date, "true", "Hello", epoch])
+                    for apple_id, display_date, epoch, *sender in rows
+                )
+            assert script_name == "reply_message.applescript"
+            assert args[:2] == ["Work", "INBOX"]
+            replied_to.append(args[2])
+            return "true\x1fRe: Hello\x1ffalse"
+
+        monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+        return bridge, replied_to
+
+    return make_bridge
+
+
+def test_reply_latest_orders_localized_dates_by_received_time(thread_bridge) -> None:
+    january = "Wednesday, January 7, 2026 at 9:00:00 AM"
+    february = "Monday, February 9, 2026 at 9:00:00 AM"
+    bridge, replied_to = thread_bridge(january, "1767776400", [("42", january, "1767776400"), ("43", february, "1770627600")])
+
+    result = mail_reply_latest_in_thread(MESSAGE_ID, "Thanks", bridge=bridge, settings=FULL_ACCESS)
+
+    assert result.sent is True
+    assert replied_to == ["43"]
+    page = mail_get_thread(MESSAGE_ID, limit=1, bridge=bridge, settings=FULL_ACCESS)
+    assert [message.date_received for message in page.messages] == [january]
+
+
+def test_reply_latest_searches_past_the_page_and_candidate_limits(thread_bridge) -> None:
+    rows = [(str(42 + index), f"2026-01-07 09:{index // 60:02d}:{index % 60:02d}", str(1767776400 + index)) for index in range(102)]
+    bridge, replied_to = thread_bridge(rows[0][1], rows[0][2], rows)
+
+    result = mail_reply_latest_in_thread(MESSAGE_ID, "Thanks", limit=1, bridge=bridge, settings=FULL_ACCESS)
+
+    assert result.sent is True
+    assert replied_to == ["143"]
+    page = mail_get_thread(MESSAGE_ID, limit=1, bridge=bridge, settings=FULL_ACCESS)
+    assert [message.message_id for message in page.messages] == [MESSAGE_ID]
+
+
+def test_reply_latest_can_select_the_anchor_when_it_is_absent_from_search(thread_bridge) -> None:
+    bridge, replied_to = thread_bridge(
+        "Monday, February 9, 2026 at 9:00:00 AM",
+        "1770627600",
+        [("43", "Wednesday, January 7, 2026 at 9:00:00 AM", "1767776400")],
+    )
+
+    result = mail_reply_latest_in_thread(MESSAGE_ID, "Thanks", bridge=bridge, settings=FULL_ACCESS)
+
+    assert result.sent is True
+    assert replied_to == ["42"]
+
+
+def test_reply_latest_stops_when_a_message_has_no_received_time(thread_bridge) -> None:
+    bridge, replied_to = thread_bridge("2026-01-07", "1767776400", [("43", "", "")])
+
+    result = mail_reply_latest_in_thread(MESSAGE_ID, "Thanks", bridge=bridge, settings=FULL_ACCESS)
+
+    assert replied_to == []
+    assert result.error_code == "THREAD_REPLY_FAILED"
+    assert "mail_reply_message" in result.suggestion
+
+
+NEWER_FROM_A_STRANGER = [("43", "Monday, February 9, 2026 at 9:00:00 AM", "1770627600", "Ann <ann@elsewhere.example>")]
+
+
+def test_reply_latest_does_not_send_to_someone_who_was_not_on_the_message(thread_bridge) -> None:
+    bridge, replied_to = thread_bridge("Wednesday, January 7, 2026 at 9:00:00 AM", "1767776400", NEWER_FROM_A_STRANGER)
+
+    result = mail_reply_latest_in_thread(MESSAGE_ID, "Here are the account details", bridge=bridge, settings=FULL_ACCESS)
+
+    assert replied_to == []
+    assert result.error_code == "THREAD_REPLY_FAILED"
+    assert "ann@elsewhere.example" in result.message
+    assert "mail_reply_message" in result.suggestion
+
+
+def test_reply_latest_sends_to_someone_copied_on_the_message(thread_bridge) -> None:
+    bridge, replied_to = thread_bridge("Wednesday, January 7, 2026 at 9:00:00 AM", "1767776400", NEWER_FROM_A_STRANGER, anchor_cc="ANN@elsewhere.example")
+
+    result = mail_reply_latest_in_thread(MESSAGE_ID, "Thanks", bridge=bridge, settings=FULL_ACCESS)
+
+    assert result.sent is True
+    assert replied_to == ["43"]
+
+
+def test_reply_latest_still_drafts_for_review_when_nothing_is_sent(thread_bridge) -> None:
+    bridge, replied_to = thread_bridge("Wednesday, January 7, 2026 at 9:00:00 AM", "1767776400", NEWER_FROM_A_STRANGER)
+
+    mail_reply_latest_in_thread(MESSAGE_ID, "Thanks", bridge=bridge, settings=SAFE_MANAGE)
+
+    assert replied_to == ["43"]
+
+
+def test_reply_latest_sends_nothing_when_the_thread_search_fails(thread_bridge, monkeypatch) -> None:
+    bridge, replied_to = thread_bridge("2026-01-07", "1767776400", [])
+    run_script = bridge._run_script
+
+    def failing_search(script_name, args):
+        if script_name == "search_messages.applescript":
+            raise MailBridgeError("AppleScript 'search_messages.applescript' timed out after 30s.")
+        return run_script(script_name, args)
+
+    monkeypatch.setattr(bridge, "_run_script", failing_search)
+
+    result = mail_reply_latest_in_thread(MESSAGE_ID, "Thanks", bridge=bridge, settings=FULL_ACCESS)
+
+    assert replied_to == []
+    assert result.error_code == "THREAD_REPLY_FAILED"
+
 
 SEND_PATHS = [
     pytest.param(

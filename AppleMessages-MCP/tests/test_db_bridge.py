@@ -1,5 +1,6 @@
 import random
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from apple_messages_mcp.messages_db_bridge import MessagesDBBridge, decode_attributed_body
@@ -109,6 +110,33 @@ def test_history_access_diagnostic_reports_missing_db(tmp_path) -> None:
     assert accessible is False
     assert error is not None
     assert error.error_code == "DB_NOT_FOUND"
+
+
+def test_history_access_diagnostic_requires_message_table(tmp_path) -> None:
+    db_path = tmp_path / "chat.db"
+    _build_fixture(db_path)
+    bridge = MessagesDBBridge(db_path)
+    assert bridge.history_access_diagnostic() == (True, None)
+
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.execute("DROP TABLE message")
+
+    accessible, error = bridge.history_access_diagnostic()
+
+    assert accessible is False
+    assert error is not None
+    assert error.error_code == "DB_OPEN_FAILED"
+
+
+def test_history_access_diagnostic_reports_invalid_db(tmp_path) -> None:
+    db_path = tmp_path / "chat.db"
+    db_path.write_bytes(b"not a SQLite database")
+
+    accessible, error = MessagesDBBridge(db_path).history_access_diagnostic()
+
+    assert accessible is False
+    assert error is not None
+    assert error.error_code == "DB_OPEN_FAILED"
 
 
 def test_decode_attributed_body_short_and_long_strings() -> None:

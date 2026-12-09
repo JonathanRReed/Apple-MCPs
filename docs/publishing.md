@@ -82,6 +82,24 @@ of them before publishing any record. It uses `mcp-publisher` v1.8.23, verifies
 the Linux archive against its pinned upstream SHA-256, and authenticates through
 GitHub OIDC. The job needs no registry secret or browser session.
 
+### Post-release verification
+
+- Check a downloaded asset against the SHA-256 in `SHA256SUMS`.
+- Verify that the downloaded file came from the release workflow. Replace the
+  example filename and tag with the file and version you downloaded.
+
+  ```bash
+  gh attestation verify ./apple-mail-X.Y.Z.mcpb \
+    --repo JonathanRReed/Apple-MCPs \
+    --signer-workflow JonathanRReed/Apple-MCPs/.github/workflows/release.yml \
+    --source-ref refs/tags/vX.Y.Z
+  ```
+
+  The same command works for wheels, sdists, registry metadata, and
+  `SHA256SUMS`. Check the release run's **Attest release assets** job if
+  verification reports a missing attestation. Publication can succeed when
+  that job fails.
+
 ## 3. Manual recovery
 
 Use the manual path only to recover from a failed registry job after PyPI and
@@ -153,7 +171,7 @@ For a manual release, generate the same metadata only after building every
 artifact:
 
 ```bash
-uv build --all-packages
+uv build --all-packages --build-constraint scripts/release-build/requirements.txt --require-build-hashes
 bash scripts/build_mcpb.sh
 python3 scripts/check_release.py --tag vX.Y.Z --artifacts
 ```

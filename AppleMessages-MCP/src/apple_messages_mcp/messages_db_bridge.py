@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -95,11 +96,13 @@ class MessagesDBBridge:
 
     def history_access_diagnostic(self) -> tuple[bool, MessagesDBBridgeError | None]:
         try:
-            with self._connect() as conn:
-                conn.execute("SELECT 1").fetchone()
+            with closing(self._connect()) as conn:
+                conn.execute("SELECT ROWID FROM message NOT INDEXED LIMIT 1").fetchone()
             return True, None
         except MessagesDBBridgeError as exc:
             return False, exc
+        except sqlite3.DatabaseError as exc:
+            return False, self._database_error(exc)
 
     def list_conversations(self, limit: int = 25, offset: int = 0, unread_only: bool = False) -> list[ConversationSummary]:
         with self._connect() as conn:
@@ -321,17 +324,25 @@ class MessagesDBBridge:
         try:
             conn = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
         except sqlite3.OperationalError as exc:
-            message = str(exc)
-            lowered = message.lower()
-            if "authorization denied" in lowered or ("unable to open database file" in lowered and self.db_path.exists()):
-                raise MessagesDBBridgeError(
-                    "PERMISSION_DENIED",
-                    "Full Disk Access is required to read Apple Messages history.",
-                    "Grant Full Disk Access to the host app or terminal and retry.",
-                ) from exc
-            raise MessagesDBBridgeError("DB_OPEN_FAILED", message, "Inspect the Messages database path and retry.") from exc
+            raise self._database_error(exc) from exc
         conn.row_factory = sqlite3.Row
         return conn
+
+    def _database_error(self, exc: sqlite3.DatabaseError) -> MessagesDBBridgeError:
+        message = str(exc)
+        lowered = message.lower()
+        if (
+            getattr(exc, "sqlite_errorcode", None) in {sqlite3.SQLITE_AUTH, sqlite3.SQLITE_PERM}
+            or "authorization denied" in lowered
+            or "permission denied" in lowered
+            or ("unable to open database file" in lowered and self.db_path.exists())
+        ):
+            return MessagesDBBridgeError(
+                "PERMISSION_DENIED",
+                "Full Disk Access is required to read Apple Messages history.",
+                "Grant Full Disk Access to the host app or terminal and retry.",
+            )
+        return MessagesDBBridgeError("DB_OPEN_FAILED", message, "Inspect the Messages database path and retry.")
 
     def _conversation_summary(self, conn: sqlite3.Connection, row: sqlite3.Row) -> ConversationSummary:
         chat_rowid = int(row["rowid"])

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from importlib.resources import as_file, files
+from math import isfinite
 from pathlib import Path
 from subprocess import CompletedProcess, TimeoutExpired, run
 from tempfile import TemporaryDirectory
@@ -148,6 +149,14 @@ def _parse_bool(value: str) -> bool:
     return value.strip().lower() == "true"
 
 
+def _parse_received_at(value: str) -> float | None:
+    try:
+        epoch = float(value)
+    except ValueError:
+        return None
+    return epoch if isfinite(epoch) else None
+
+
 def _split_records(raw: str) -> list[list[str]]:
     if not raw:
         return []
@@ -239,13 +248,13 @@ class AppleMailBridge:
         query: str,
         mailbox: str | None = None,
         unread_only: bool = False,
-        limit: int = 10,
+        limit: int | None = 10,
         account: str | None = None,
     ) -> list[MessageSummary]:
         try:
             raw = self._run_script(
                 "search_messages.applescript",
-                [query, mailbox or "", "true" if unread_only else "false", str(limit), account or ""],
+                [query, mailbox or "", "true" if unread_only else "false", "all" if limit is None else str(limit), account or ""],
             )
         except MailBridgeError as exc:
             if account and "ACCOUNT_NOT_FOUND" in str(exc):
@@ -258,18 +267,19 @@ class AppleMailBridge:
             if len(row) < 8:
                 continue
             account, mailbox_name, apple_id, subject, sender, date_received, is_read, preview = row[:8]
-            results.append(
-                MessageSummary(
-                    message_id=encode_message_id(account, mailbox_name, apple_id),
-                    subject=_restore_text(subject),
-                    sender=_restore_text(sender),
-                    date_received=_restore_text(date_received),
-                    mailbox=_restore_text(mailbox_name),
-                    account=_restore_text(account),
-                    is_read=_parse_bool(is_read),
-                    preview=_restore_text(preview),
-                )
+            message = MessageSummary(
+                message_id=encode_message_id(account, mailbox_name, apple_id),
+                subject=_restore_text(subject),
+                sender=_restore_text(sender),
+                date_received=_restore_text(date_received),
+                mailbox=_restore_text(mailbox_name),
+                account=_restore_text(account),
+                is_read=_parse_bool(is_read),
+                preview=_restore_text(preview),
             )
+            if len(row) > 8:
+                message.received_at = _parse_received_at(row[8])
+            results.append(message)
         return results
 
     def get_message(self, message_id: str) -> MessageRecord:
@@ -286,7 +296,7 @@ class AppleMailBridge:
         account_name, mailbox_name, apple_id, subject, sender, to_raw, cc_raw, date_received, is_read, body_text, attachments_raw = row[:11]
         restored_body_text = _restore_text(body_text)
         attachments = [AttachmentRecord(name=name) for name in _split_list(attachments_raw)]
-        return MessageRecord(
+        message = MessageRecord(
             message_id=encode_message_id(account_name, mailbox_name, apple_id),
             subject=_restore_text(subject),
             sender=_restore_text(sender),
@@ -300,6 +310,9 @@ class AppleMailBridge:
             body_text=restored_body_text,
             attachments=attachments,
         )
+        if len(row) > 11:
+            message.received_at = _parse_received_at(row[11])
+        return message
 
     def compose_draft(
         self,

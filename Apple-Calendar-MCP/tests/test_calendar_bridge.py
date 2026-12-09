@@ -1324,22 +1324,18 @@ def test_calendar_fallback_mutation_keeps_automation_guidance(monkeypatch, tmp_p
     assert "outcome is unknown" in failure.value.suggestion
 
 
-@pytest.mark.parametrize(("number", "guidance"), [
-    (-1743, "System Settings > Privacy & Security > Automation > "),
-    (-1712, "Check the result in Calendar before retrying."),
-])
-def test_calendar_wide_fallback_surfaces_apple_event_denial_or_timeout(monkeypatch, tmp_path, number, guidance):
+def test_calendar_wide_fallback_surfaces_an_automation_denial(monkeypatch, tmp_path):
     bridge = CalendarBridge(tmp_path / "source.swift", tmp_path)
     monkeypatch.setattr(bridge, "calendar_access_status", lambda: {"can_read_events": False})
     monkeypatch.setattr(bridge, "_fallback_list_calendars", lambda: {"items": [{"calendar_id": "Work", "title": "Work"}]})
     monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: subprocess.CompletedProcess(
-        command, 1, "", f"execution error: Error: Error: An error occurred. ({number})",
+        command, 1, "", "execution error: Error: Error: An error occurred. (-1743)",
     ))
     with pytest.raises(CalendarBridgeError) as failure:
         bridge.list_events("2026-03-27T09:00:00Z", "2026-03-27T11:00:00Z")
 
     assert failure.value.error_code == "APPLESCRIPT_FALLBACK_FAILED"
-    assert guidance in failure.value.suggestion
+    assert "System Settings > Privacy & Security > Automation > " in failure.value.suggestion
 
 
 @pytest.mark.parametrize('argument', ['-e', '-s', '--', '-eJSON.stringify({injected:true})'])

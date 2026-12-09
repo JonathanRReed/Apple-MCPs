@@ -1289,7 +1289,8 @@ function run(argv) {
             try:
                 payload = self._fallback_list_events(start_iso, end_iso, calendar_id=calendar_key, limit=remaining)
             except CalendarBridgeError as exc:
-                if exc.apple_event_failure and exc.apple_event_failure.kind in {"automation_denied", "automation_consent_required", "timeout"}:
+                # Every calendar would fail the same way, so say why instead of returning nothing.
+                if exc.apple_event_failure and exc.apple_event_failure.kind in {"automation_denied", "automation_consent_required"}:
                     raise
                 if exc.error_code in {"APPLESCRIPT_FALLBACK_FAILED", "APPLESCRIPT_FALLBACK_TIMEOUT"}:
                     continue

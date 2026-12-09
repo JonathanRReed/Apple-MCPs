@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from email.utils import getaddresses
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -394,6 +395,10 @@ def mail_delete_message_tool(
     return result
 
 
+def _addresses(*values: str) -> set[str]:
+    return {address.lower() for _, address in getaddresses(list(values)) if "@" in address}
+
+
 def _find_thread_messages(
     bridge: AppleMailBridge,
     message_id: str,
@@ -468,11 +473,20 @@ def mail_reply_latest_in_thread_tool(
         send=settings.safety_profile == SafetyProfile.FULL_ACCESS,
         visible=settings.visible_drafts,
     )
-    _, _, matched = _find_thread_messages(bridge, message_id, search_limit=None)
+    anchor, _, matched = _find_thread_messages(bridge, message_id, search_limit=None)
     latest = matched[-1]
     if len(matched) > 1 and latest.received_at is None:
         error = MailBridgeError("A thread message has no received timestamp, so the newest message could not be determined. Nothing was drafted or sent.")
         error.suggestion = "Read the thread with mail_get_thread, then reply to the message you want with mail_reply_message."
+        raise error
+    # A thread is matched by subject alone, so anyone who knows the subject can
+    # mail in a newer "latest" message. A reply that goes out on its own is held
+    # to the people on the message the caller pointed at.
+    sends = settings.safety_profile == SafetyProfile.FULL_ACCESS
+    if sends and latest.message_id != anchor.message_id and not _addresses(latest.sender) & _addresses(anchor.sender, *anchor.to, *anchor.cc):
+        stranger = next(iter(_addresses(latest.sender)), "an unreadable address")
+        error = MailBridgeError(f"The newest message with this subject is from {stranger}, which is not on the message you gave. Nothing was sent.")
+        error.suggestion = "Check that message with mail_get_thread, then reply to the message you want with mail_reply_message."
         raise error
     return mail_reply_message_tool(
         bridge,

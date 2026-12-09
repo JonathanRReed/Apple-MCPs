@@ -276,20 +276,20 @@ SAFE_MANAGE = Settings(safety_profile=SafetyProfile.SAFE_MANAGE)
 
 @pytest.fixture
 def thread_bridge(monkeypatch):
-    def make_bridge(anchor_date, anchor_epoch, search_messages):
+    def make_bridge(anchor_date, anchor_epoch, search_messages, anchor_cc=""):
         bridge = AppleMailBridge()
         replied_to = []
 
         def fake_run_script(script_name, args):
             if script_name == "get_message.applescript":
-                return "\x1f".join(["Work", "INBOX", "42", "Hello", "a@example.com", "", "", anchor_date, "true", "Body", "", anchor_epoch])
+                return "\x1f".join(["Work", "INBOX", "42", "Hello", "Ann <a@example.com>", "me@example.com", anchor_cc, anchor_date, "true", "Body", "", anchor_epoch])
             if script_name == "search_messages.applescript":
                 assert args[:3] == ["Hello", "INBOX", "false"]
                 assert args[4] == "Work"
                 rows = search_messages if args[3] == "all" else search_messages[:int(args[3])]
                 return "\x1e".join(
-                    "\x1f".join(["Work", "INBOX", apple_id, "Re: Hello", "a@example.com", display_date, "true", "Hello", epoch])
-                    for apple_id, display_date, epoch in rows
+                    "\x1f".join(["Work", "INBOX", apple_id, "Re: Hello", sender[0] if sender else "A@Example.com", display_date, "true", "Hello", epoch])
+                    for apple_id, display_date, epoch, *sender in rows
                 )
             assert script_name == "reply_message.applescript"
             assert args[:2] == ["Work", "INBOX"]
@@ -348,6 +348,37 @@ def test_reply_latest_stops_when_a_message_has_no_received_time(thread_bridge) -
     assert replied_to == []
     assert result.error_code == "THREAD_REPLY_FAILED"
     assert "mail_reply_message" in result.suggestion
+
+
+NEWER_FROM_A_STRANGER = [("43", "Monday, February 9, 2026 at 9:00:00 AM", "1770627600", "Ann <ann@elsewhere.example>")]
+
+
+def test_reply_latest_does_not_send_to_someone_who_was_not_on_the_message(thread_bridge) -> None:
+    bridge, replied_to = thread_bridge("Wednesday, January 7, 2026 at 9:00:00 AM", "1767776400", NEWER_FROM_A_STRANGER)
+
+    result = mail_reply_latest_in_thread(MESSAGE_ID, "Here are the account details", bridge=bridge, settings=FULL_ACCESS)
+
+    assert replied_to == []
+    assert result.error_code == "THREAD_REPLY_FAILED"
+    assert "ann@elsewhere.example" in result.message
+    assert "mail_reply_message" in result.suggestion
+
+
+def test_reply_latest_sends_to_someone_copied_on_the_message(thread_bridge) -> None:
+    bridge, replied_to = thread_bridge("Wednesday, January 7, 2026 at 9:00:00 AM", "1767776400", NEWER_FROM_A_STRANGER, anchor_cc="ANN@elsewhere.example")
+
+    result = mail_reply_latest_in_thread(MESSAGE_ID, "Thanks", bridge=bridge, settings=FULL_ACCESS)
+
+    assert result.sent is True
+    assert replied_to == ["43"]
+
+
+def test_reply_latest_still_drafts_for_review_when_nothing_is_sent(thread_bridge) -> None:
+    bridge, replied_to = thread_bridge("Wednesday, January 7, 2026 at 9:00:00 AM", "1767776400", NEWER_FROM_A_STRANGER)
+
+    mail_reply_latest_in_thread(MESSAGE_ID, "Thanks", bridge=bridge, settings=SAFE_MANAGE)
+
+    assert replied_to == ["43"]
 
 
 def test_reply_latest_sends_nothing_when_the_thread_search_fails(thread_bridge, monkeypatch) -> None:

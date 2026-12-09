@@ -259,7 +259,7 @@ class FilesBridge:
 
     def open_path(self, path: str) -> str:
         target = self._ensure_allowed(path)
-        if load_settings().safety_mode == "safe_manage":
+        if load_settings().safety_mode != "full_access":
             suffix = target.suffix.lower()
             try:
                 mode = target.stat().st_mode

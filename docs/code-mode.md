@@ -63,7 +63,7 @@ health = await apple_health(client)
 
 result = await mail_send_message(
     client,
-    to=[{"email": "target@domain.test"}],
+    to=["target@domain.test"],
     subject="Apple-Tools code mode test",
     body="test",
     from_account="mail-account@example.test",

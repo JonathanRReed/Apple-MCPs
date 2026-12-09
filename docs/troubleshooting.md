@@ -92,7 +92,7 @@ transparently falls back to AppleScript:
 - To lift both limits, grant Full Access, restart the client, and list
   calendars and events again. Ids from before the change still go through
   AppleScript, so use the newly listed ones.
-- `calendar_access_status` shows the current tier (`can_read_events` /
+- `calendar_health` shows the current tier (`can_read_events` /
   `can_write_events`). For full-fidelity ids and faster operations, grant
   Full Access.
 

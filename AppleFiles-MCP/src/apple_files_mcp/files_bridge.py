@@ -65,9 +65,6 @@ class FilesBridge:
         if not follow_leaf and candidate.name == "..":
             raise FilesBridgeError("INVALID_INPUT", "A mutation path cannot end in '..'.")
         resolved = candidate.resolve(strict=False) if follow_leaf else candidate.parent.resolve(strict=False) / candidate.name
-        # Scope comes first, and the refusal names the path as it was given. Checking
-        # existence first, or echoing the resolved path, would tell a caller whether
-        # a path outside the roots exists and where a link inside them points.
         if not any(resolved.is_relative_to(root) for root in self.allowed_roots):
             raise FilesBridgeError(
                 "PATH_NOT_ALLOWED",
@@ -172,8 +169,6 @@ class FilesBridge:
         directory = self._ensure_allowed(path)
         if not directory.is_dir():
             raise FilesBridgeError("NOT_A_DIRECTORY", f"Path is not a directory: {directory}", "Choose a folder path.")
-        # Sorted on what each entry reports about itself. Following a link here
-        # would order it by whether its target, possibly outside the roots, is a folder.
         entries = [self._entry(item) for item in directory.iterdir()]
         return sorted(entries, key=lambda entry: (not entry.is_directory, entry.name.lower()))
 
@@ -408,7 +403,6 @@ class FilesBridge:
 
 
 def _same_entry(first: Path, second: Path) -> bool:
-    # lstat, so a symbolic link that points at a root stays movable.
     try:
         return os.path.samestat(first.lstat(), second.lstat())
     except OSError:

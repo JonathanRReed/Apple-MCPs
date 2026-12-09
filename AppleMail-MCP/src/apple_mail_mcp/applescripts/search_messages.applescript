@@ -67,7 +67,6 @@ on run argv
         set accountFilter to item 5 of argv
     end if
 
-    -- Treat "*" or "%" as match-all (no filter)
     if queryText is "*" or queryText is "%" then
         set queryText to ""
     end if
@@ -83,8 +82,6 @@ on run argv
     end if
 
     tell application "Mail"
-        -- Same (case-insensitive) account match as get_message; an unknown
-        -- account is an error, not an empty result.
         if accountFilter is not "" then
             if (count of (get every account whose name is accountFilter)) is 0 then error "ACCOUNT_NOT_FOUND"
         end if

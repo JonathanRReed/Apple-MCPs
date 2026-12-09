@@ -52,7 +52,5 @@ def test_same_phone_rejects(a, b) -> None:
     ],
 )
 def test_separated_north_american_country_code(a, b, expected):
-    # A US number saved with its country code but no "+" still matches the
-    # 10-digit form; unseparated 11-digit numbers (Chinese mobiles) do not.
     assert same_phone(a, b) is expected
     assert same_phone(b, a) is expected

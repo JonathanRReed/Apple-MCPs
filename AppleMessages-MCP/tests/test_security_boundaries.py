@@ -130,11 +130,10 @@ def test_safe_readonly_sends_nothing(monkeypatch) -> None:
 
 @pytest.mark.parametrize("mode", ["safe_manage", "full_access"])
 def test_safe_manage_and_full_access_both_send(monkeypatch, mode) -> None:
-    # Documented: "safe_manage: also send messages, replies, and attachments. full_access: same as safe_manage".
     _configure(monkeypatch, mode)
     bridge, _ = _sweep(monkeypatch)
     assert set(bridge.sends()) == {"send_message", "send_attachment"}
-    assert bridge.sends().count("send_message") == 2  # a new message and a one-to-one reply
+    assert bridge.sends().count("send_message") == 2
 
 
 @pytest.fixture
@@ -155,8 +154,6 @@ def folders(tmp_path: Path, monkeypatch) -> dict[str, Any]:
         reached.append("outgoing_transfers")
         raise BridgeReached("the attachment passed the folder check and reached Messages")
 
-    # The first thing send_attachment does after the folder check is ask Messages
-    # about its transfers; stopping there proves the check passed without sending.
     monkeypatch.setattr(MessagesAutomationBridge, "_outgoing_transfers", reach_messages)
     return {"files": files_root, "messages": messages_root, "private": private, "reached": reached}
 

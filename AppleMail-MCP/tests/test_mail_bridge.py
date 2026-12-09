@@ -158,8 +158,6 @@ def test_reply_message_passes_send_flag_and_reports_draft(monkeypatch) -> None:
     ],
 )
 def test_draft_replies_and_forwards_pass_the_window_setting(monkeypatch, script, call, position) -> None:
-    # Issue #103: the scripts read this flag by position to decide whether the
-    # saved draft's window stays on screen.
     bridge = AppleMailBridge()
     calls: list[list[str]] = []
 

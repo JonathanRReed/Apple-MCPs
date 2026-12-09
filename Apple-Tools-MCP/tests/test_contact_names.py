@@ -82,11 +82,11 @@ def test_resolver_asks_contacts_only_for_unknown_handles_and_caches_both_hits_an
     names, status = resolver.resolve(["+61402797945", "+15550000000", "ana@example.com"])
     assert status == "ok"
     assert names == {"+61402797945": ("c-michael", "Michael"), "ana@example.com": ("c-ana", "Ana Silva")}
-    assert contacts.calls[1] == ["ana@example.com"]  # the hit and the miss were both cached
+    assert contacts.calls[1] == ["ana@example.com"]
 
     now[0] = 301.0
     resolver.resolve(["+61402797945"])
-    assert contacts.calls[2] == ["+61402797945"]  # refreshed after the TTL
+    assert contacts.calls[2] == ["+61402797945"]
 
 
 def test_resolver_reports_permission_denied_and_backs_off() -> None:
@@ -96,7 +96,7 @@ def test_resolver_reports_permission_denied_and_backs_off() -> None:
 
     assert resolver.resolve(["+61402797945"]) == ({}, "permission_denied")
     assert resolver.resolve(["ana@example.com"]) == ({}, "permission_denied")
-    assert len(contacts.calls) == 1  # backing off, not retried yet
+    assert len(contacts.calls) == 1
 
     now[0] = 61.0
     contacts.result = None
@@ -149,7 +149,7 @@ def test_annotate_conversations_names_participants_senders_and_unnamed_one_to_on
     assert conversation.participants[0].contact_id == "c-michael"
     assert conversation.messages[0].sender.display_name == "Michael"
     assert conversation.messages[1].sender.display_name == "Ana Silva"
-    assert contacts.calls == [["+61402797945", "ana@example.com"]]  # one Contacts call per response
+    assert contacts.calls == [["+61402797945", "ana@example.com"]]
 
 
 def test_annotate_conversations_keeps_group_titles_and_existing_names() -> None:
@@ -173,7 +173,6 @@ def test_annotate_conversations_uses_organization_and_leaves_unknown_handles_alo
     annotate_conversations([shop, stranger], resolver)
 
     assert shop.display_name == "Corner Shop"
-    # +1 312 555 1234 is not Mom (212 555 1234): Contacts returned no owner, so nothing is guessed.
     assert stranger.display_name == "+13125551234"
     assert stranger.participants[0].display_name is None
 
@@ -259,7 +258,7 @@ def test_end_to_end_a_stranger_never_gets_a_saved_contacts_name(monkeypatch) -> 
 
     def fake_run_script(script_name: str, *args: str, **kwargs: object) -> dict[str, object]:
         helper_calls.append(script_name)
-        return {"items": [mom]}  # the helper's cheap last-7-digits candidate set includes Mom for both
+        return {"items": [mom]}
 
     monkeypatch.setattr(bridge, "_run_script", fake_run_script)
     monkeypatch.setattr(bridge, "helper_built", lambda: True)
@@ -277,9 +276,6 @@ def test_end_to_end_a_stranger_never_gets_a_saved_contacts_name(monkeypatch) -> 
 
 
 def test_international_and_national_handles_with_same_digits_keep_separate_names() -> None:
-    # Release review round 2: "+44 20 7946 0958" (Alice, saved as 020 7946 0958)
-    # and the national "442079460958" (Bob, saved as +49 442079460958) have the
-    # same digits; a digits-only cache key showed Alice's name on Bob's messages.
     from apple_contacts_mcp.phone_matching import same_phone
 
     alice = _contact("c-alice", "Alice", phones=("020 7946 0958",))

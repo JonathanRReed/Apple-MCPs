@@ -224,8 +224,6 @@ def test_create_note_uses_update_path_when_body_or_tags_present(monkeypatch) -> 
 
 
 def test_run_script_times_out_with_structured_error(monkeypatch, tmp_path) -> None:
-    # Regression for issue #6: subprocess.run had no timeout, so a stalled
-    # osascript blocked the MCP response forever.
     (tmp_path / "list_accounts.applescript").write_text("on run argv\nend run\n")
     bridge = AppleNotesBridge(tmp_path, script_timeout_seconds=5)
 

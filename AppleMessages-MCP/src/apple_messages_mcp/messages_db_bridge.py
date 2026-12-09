@@ -193,9 +193,6 @@ class MessagesDBBridge:
             # matches.
             body_col = self._body_column(conn)
             conn.create_function(_BODY_MATCH_FUNCTION, 2, _body_contains, deterministic=True)
-            # No byte-level prefilter: case folding can match text whose bytes
-            # differ from the query (STRASSE finds Straße), so only the decoded,
-            # case-folded comparison decides.
             body_clause = f"{_BODY_MATCH_FUNCTION}({body_col}, ?)"
             escaped_query = query.replace("!", "!!").replace("%", "!%").replace("_", "!_")
             pattern = f"%{escaped_query}%"

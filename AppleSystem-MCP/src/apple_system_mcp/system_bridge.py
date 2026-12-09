@@ -31,9 +31,6 @@ class SystemBridgeError(Exception):
 class SystemBridge:
     _RECORD_SEPARATOR = "\x1e"
     _FIELD_SEPARATOR = "\x1f"
-    # Terminals, script editors and automation apps (IDEs with an integrated terminal,
-    # launchers that run commands). GUI input to them is refused even when they are
-    # allow-listed, because typed text there can run code.
     _REFUSED_APP_NAMES: ClassVar[frozenset[str]] = frozenset(
         {
             "terminal", "iterm2", "iterm", "warp", "ghostty", "kitty", "alacritty", "wezterm",
@@ -55,8 +52,6 @@ class SystemBridge:
             "com.barebones.bbedit", "com.panic.nova", "com.google.android.studio",
         }
     )
-    # Bundle id prefixes that cover every edition of a product family
-    # (JetBrains IDEs, VS Code Insiders, Warp channels, Automator applets, ...).
     _REFUSED_BUNDLE_PREFIXES: ClassVar[tuple[str, ...]] = (
         "com.googlecode.iterm2", "dev.warp.", "com.mitchellh.ghostty", "com.microsoft.vscode",
         "com.vscodium", "com.exafunction.windsurf", "dev.zed.", "com.jetbrains.", "com.sublimetext.",
@@ -274,8 +269,6 @@ class SystemBridge:
         if self._is_refused_target(application, bundle_id):
             raise self._refused_target_error((application or bundle_id or "").strip())
         allowed = load_settings().gui_allowed_apps
-        # A named bundle id is checked before System Events is asked about it, so an
-        # app that is not allow-listed gets this error even when it isn't running.
         if bundle_id and bundle_id.strip().lower() not in allowed:
             raise self._not_allowed_error(bundle_id.strip(), bundle_id.strip())
         try:

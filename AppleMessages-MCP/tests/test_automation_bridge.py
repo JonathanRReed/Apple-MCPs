@@ -60,7 +60,7 @@ def test_messages_send_has_numbered_error_guidance(monkeypatch, stderr, code, gu
 def test_explicit_send_keeps_automation_and_bounds_execution(monkeypatch):
     def run(command, **kwargs):
         assert 'send "hello" to targetParticipant' in command[-1]
-        assert 'service type = iMessage' in command[-1]  # default stays iMessage
+        assert 'service type = iMessage' in command[-1]
         assert 'service type = SMS' not in command[-1]
         assert kwargs['timeout'] == 30
         return subprocess.CompletedProcess(command, 0, '', '')

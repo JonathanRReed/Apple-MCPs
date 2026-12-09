@@ -63,7 +63,7 @@ def inclusive_recurrence_end(recurrence: dict[str, object]) -> dict[str, object]
         return recurrence
     try:
         day = date.fromisoformat(text)
-    except ValueError:  # e.g. 2026-13-45: left for the helper to reject
+    except ValueError:
         return recurrence
     return {**recurrence, "end_date": datetime.combine(day, time(23, 59, 59)).astimezone().isoformat()}
 
@@ -314,7 +314,6 @@ class CalendarBridge:
                     not event_id.startswith("applescript::") or self._is_jxa_token(event_id)
                 ):
                     resolved[event_id] = None
-                # Permission, transport, or other lookup failures are unknown.
                 continue
             except ValueError:
                 continue
@@ -328,8 +327,6 @@ class CalendarBridge:
     def _confirm_batch_alias(
         self, requested_id: str, canonical_id: str, resolved: dict[str, EventDetail | None],
     ) -> None:
-        # A batch's canonical ID may differ from the lookup ID. Confirm their
-        # association through a separate lookup; a conflicting miss is unknown.
         try:
             event = self.get_event(requested_id)
         except (CalendarBridgeError, ValueError):

@@ -20,8 +20,6 @@ concurrency:
 
 jobs:
   bridge-sync:
-    # The EventKit Swift bridge is vendored into Apple-Calendar-MCP and
-    # AppleReminders-MCP; the copies must stay byte-identical.
     name: Bridge sync
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -36,8 +34,6 @@ jobs:
         run: bash scripts/check_bridge_sync.sh
 
   swift-typecheck:
-    # The Swift helpers are compiled on user machines at first run, so a
-    # type error would only surface after install. Catch it here instead.
     name: Swift typecheck
     runs-on: macos-15
     timeout-minutes: 10
@@ -81,13 +77,10 @@ jobs:
       - name: Run ruff
         run: uv run --no-sync ruff check .
 
-      # Keeps the workflows that build and publish releases hardened: actions
-      # pinned to commits, no stored checkout token, no cache in the release.
       - name: Audit GitHub workflows
         run: uvx zizmor==1.33.1 --no-progress --min-severity low .github/workflows
 
   typecheck:
-    # Config, version pin and test/bridge overrides live in the root pyproject.toml.
     name: ty
     runs-on: ubuntu-latest
     timeout-minutes: 10

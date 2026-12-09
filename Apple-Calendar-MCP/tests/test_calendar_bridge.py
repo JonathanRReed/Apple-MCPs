@@ -72,9 +72,6 @@ def test_get_event_falls_back_on_event_not_found(monkeypatch) -> None:
 
 
 def test_create_event_falls_back_when_calendar_id_is_a_name(monkeypatch) -> None:
-    # The exact repro Robin hit: create_event("Privat", ...) fails natively
-    # with CALENDAR_NOT_FOUND because "Privat" is a calendar NAME from the
-    # JXA list fallback, not a real EKCalendar.calendarIdentifier.
     bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
 
     def fake_run_helper(command: str, *args: str) -> dict[str, object]:
@@ -123,9 +120,6 @@ def test_delete_event_falls_back_on_event_not_found(monkeypatch) -> None:
 
 
 def test_not_found_skips_jxa_fallback_with_full_read_access(monkeypatch) -> None:
-    # Live repro: with full Calendar access, getting or deleting an event that
-    # no longer exists retried through JXA, which scanned every calendar and
-    # returned APPLESCRIPT_FALLBACK_TIMEOUT instead of EVENT_NOT_FOUND.
     bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
 
     def fake_run_helper(command: str, *args: str) -> dict[str, object]:
@@ -395,8 +389,8 @@ def test_get_events_omits_unrecognized_entry_shapes(monkeypatch) -> None:
     bridge = _batch_bridge(monkeypatch, captured, {
         "count": 2,
         "items": [
-            {"event_id": "a", "found": True},                             # no event
-            {"event_id": "b", "found": False, "error_code": "SOMETHING"},  # unknown code
+            {"event_id": "a", "found": True},
+            {"event_id": "b", "found": False, "error_code": "SOMETHING"},
         ],
     })
 
@@ -495,7 +489,6 @@ def _run_jxa_update_in_node(script: str, event_id: str, fields_json: str) -> dic
 
 
 def test_update_event_fallback_moves_event_later_without_invalid_intermediate_state(monkeypatch) -> None:
-    # The reproduced bug: the new start (17:00) is after the OLD end (14:30).
     bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
     captured: dict[str, str] = {}
 
@@ -521,7 +514,6 @@ def test_update_event_fallback_moves_event_later_without_invalid_intermediate_st
 
 
 def test_update_event_fallback_moves_event_earlier_without_invalid_intermediate_state(monkeypatch) -> None:
-    # The mirrored case: the new end (12:30) is before the OLD start (13:30).
     bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
 
     def fake_run_jxa(script: str, *args: str, timeout: int | None = None) -> dict[str, object]:
@@ -824,8 +816,6 @@ def test_legacy_metadata_identifier_cannot_confirm_fallback_miss(monkeypatch) ->
     event_id = "applescript::Work::2026-03-27T10:00:00.000Z::Missing"
     assert bridge.get_events([event_id]) == {}
 
-# Execute generated scripts against deterministic app objects in automatic CI.
-# The harness records every write and filtered query; it never opens Calendar.
 _JXA_IDENTITY_STUB = """
 const fixture = __FIXTURE__;
 const writes = [];
@@ -1742,7 +1732,6 @@ def test_empty_fallback_mutation_output_reports_unknown_outcome(monkeypatch):
     assert 'unknown' in error.value.suggestion
 
 
-# Issue #41: calendar names must resolve to native EventKit identifiers.
 _NATIVE_CALENDARS = [
     {"calendar_id": "native-termine", "title": "Termine", "source_title": "iCloud", "allows_content_modifications": True},
     {"calendar_id": "native-work-icloud", "title": "Work", "source_title": "iCloud", "allows_content_modifications": True},
@@ -1920,8 +1909,6 @@ def test_delete_event_sends_the_scope_and_reports_what_was_deleted(monkeypatch) 
 
 
 def test_unscoped_write_to_a_series_is_not_retried_through_automation(monkeypatch) -> None:
-    # Issue #79: the old helper "deleted" one occurrence and reported success.
-    # Its refusal now has to reach the caller instead of falling back to JXA.
     bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
 
     def fake_run_helper(command: str, *args: str) -> dict[str, object]:
@@ -1947,7 +1934,6 @@ def _automation_bridge(monkeypatch, *, recurring: bool) -> tuple[CalendarBridge,
         raise CalendarBridgeError("PERMISSION_DENIED", "no access")
 
     def fake_run_jxa(script: str, *args: str, timeout: int | None = None) -> dict[str, object]:
-        # Mirrors the scripts' guard: a write to a repeating event stops before mutating.
         deleting = ".delete()" in script
         assert "refusesRepeatingWrite(found.event, " in script
         if recurring:
@@ -1961,8 +1947,6 @@ def _automation_bridge(monkeypatch, *, recurring: bool) -> tuple[CalendarBridge,
 
 
 def test_automation_ignores_scope_for_events_that_do_not_repeat(monkeypatch) -> None:
-    # The scope parameter is documented as ignored for non-repeating events, and
-    # its discovery example passes one, so automation users must not be refused.
     for event_id in ("event-1", "applescript::v2::token"):
         bridge, mutations = _automation_bridge(monkeypatch, recurring=False)
         assert bridge.delete_event(event_id, scope="occurrence").deleted is True
@@ -2045,8 +2029,6 @@ def _generated_automation_scripts(monkeypatch) -> dict[str, str]:
 
 @pytest.mark.parametrize("scoped", [False, True])
 def test_generated_automation_scripts_leave_a_repeating_event_untouched(monkeypatch, scoped: bool) -> None:
-    # Executes the real generated scripts, so the guard itself is under test and
-    # not a Python copy of it.
     scripts = _generated_automation_scripts(monkeypatch)
     fields = json.dumps({"scoped": scoped, "title": "Renamed", "calendar_id": None, "start": None, "end": None,
                          "notes": None, "location": None, "all_day": None, "alarms": None})
@@ -2063,8 +2045,6 @@ def test_generated_automation_scripts_still_write_events_that_do_not_repeat(monk
     fields = json.dumps({"scoped": False, "title": "Renamed", "calendar_id": None, "start": None, "end": None,
                          "notes": None, "location": None, "all_day": None, "alarms": None})
 
-    # An event Calendar can't describe is still writable when no scope was asked
-    # for; refusing it would break ordinary edits on setups that never report recurrence.
     for recurrence in (_DOES_NOT_REPEAT, _CANNOT_SAY):
         updated = _run_jxa_write_in_node(scripts["update"], "event-1", fields, recurrence=recurrence)
         assert updated["title"] == "Renamed"

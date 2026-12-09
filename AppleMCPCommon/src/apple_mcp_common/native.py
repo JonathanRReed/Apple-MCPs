@@ -138,7 +138,6 @@ def ensure_swift_helper(source: Path, binary: Path) -> Path:
     temporary = Path(temporary_name)
     source_temporary = temporary.with_name(temporary.name + ".swift")
     try:
-        # Compile the bytes we hashed, even if the package is upgraded in place.
         source_temporary.write_bytes(source_bytes)
         try:
             result = subprocess.run(
@@ -282,7 +281,6 @@ def ensure_helper_bundle(source: Path, build_dir: Path, spec: HelperBundle) -> P
         staged_version = staging / version_dir.name
         staged_executable = _bundle_executable(staged_version, spec)
         try:
-            # Compile the bytes we hashed, even if the package is upgraded in place.
             source_snapshot.write_bytes(source_bytes)
             staged_executable.parent.mkdir(parents=True)
             with (staged_executable.parent.parent / "Info.plist").open("wb") as stream:

@@ -15,9 +15,6 @@ on run argv
 end run
 
 on find_note_location(targetNoteId)
-	-- Look the note up by id, then find its folder's account. Only if that
-	-- fails, scan folder by folder, reading every note id of a folder in one
-	-- Apple Event instead of one event per note.
 	try
 		tell application "Notes"
 			set directNote to note id targetNoteId
@@ -48,7 +45,6 @@ on find_note_location(targetNoteId)
 					if my safe_text(item i of folderNoteIds) is targetNoteId then
 						set candidateNote to note i of fld
 						if my safe_text(id of candidateNote) is targetNoteId then return {accId, accName, fldId, fldName, candidateNote}
-						-- The folder changed since its ids were read; check note by note.
 						repeat with n in notes of fld
 							if my safe_text(id of n) is targetNoteId then return {accId, accName, fldId, fldName, n}
 						end repeat

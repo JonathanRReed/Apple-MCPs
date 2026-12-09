@@ -110,7 +110,6 @@ def test_safe_manage_reaches_no_delete(monkeypatch) -> None:
     bridge, outcomes = _sweep(monkeypatch)
     assert "delete_path" not in bridge.calls
     assert f"{SAFETY_ENV_VAR}=full_access" in outcomes["files_delete_path"]
-    # Control: every other write does reach the bridge in safe_manage.
     assert set(bridge.calls) >= WRITE_METHODS - {"delete_path"}
 
 
@@ -144,8 +143,6 @@ def _snapshot(*folders: Path) -> dict[str, tuple[bool, str | None]]:
     return state
 
 
-# Spellings of a path outside the root. "dir-link/secret.txt" goes through a
-# link inside the root whose target is outside it.
 OUTSIDE = {
     "absolute": lambda root, private: str(private / "secret.txt"),
     "dotdot": lambda root, private: f"{root}/../private/secret.txt",
@@ -433,8 +430,6 @@ def test_recent_locations_checks_scope_before_reading_parent_metadata(monkeypatc
 
 
 def test_listing_order_does_not_depend_on_where_a_link_points(tmp_path) -> None:
-    # A link to a folder outside the roots used to sort among the folders, so the
-    # order of a listing told a caller whether that outside path was a folder.
     root = tmp_path / "root"
     private = tmp_path / "private"
     (root / "zeta").mkdir(parents=True)

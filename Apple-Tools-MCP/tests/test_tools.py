@@ -206,8 +206,6 @@ def _stub_notes_folders(monkeypatch, tmp_path) -> list[str]:
 
 
 def test_ensure_digest_folder_finds_the_custom_folder_it_created(monkeypatch, tmp_path) -> None:
-    # "Ensure" has to be safe to call twice. It used to look only for folders
-    # named Digests or Digest, so a second call with a custom name made a second folder.
     created = _stub_notes_folders(monkeypatch, tmp_path)
 
     first = tools.apple_ensure_digest_folder(folder_name="Weekly Briefs")
@@ -233,7 +231,6 @@ def test_ensure_digest_folder_does_not_adopt_a_same_named_folder_in_another_acco
 
 @pytest.mark.parametrize("folder_name", ["Digests", "Reports"])
 def test_ensure_digest_folder_does_not_fall_back_to_a_digests_folder_in_another_account(monkeypatch, tmp_path, folder_name) -> None:
-    # Notes meant for one account must not be routed into another account's folder.
     created = _stub_notes_folders(monkeypatch, tmp_path)
     monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: SimpleNamespace(
         ok=True, folders=[SimpleNamespace(folder_id="icloud-digests", name="Digests", account_name="iCloud")]))
@@ -270,7 +267,6 @@ def test_ensure_digest_folder_matches_the_account_without_regard_to_case(monkeyp
 
 @pytest.mark.parametrize("failing_page", [0, 1])
 def test_ensure_digest_folder_creates_nothing_when_notes_cannot_list_every_folder(monkeypatch, tmp_path, failing_page) -> None:
-    # The folder may be among the ones Notes failed to list. Creating it anyway made a duplicate.
     created = _stub_notes_folders(monkeypatch, tmp_path)
     library = [SimpleNamespace(folder_id=f"f-{index}", name=f"Folder {index}", account_name="iCloud") for index in range(100)]
 
@@ -319,18 +315,16 @@ def test_ensure_digest_folder_finds_a_folder_past_the_first_page(monkeypatch, tm
 
 
 def test_state_files_are_readable_only_by_their_owner(monkeypatch, tmp_path) -> None:
-    # Preferences and action history can hold recipients, titles and message text.
     prefs = tmp_path / "prefs.json"
     history = tmp_path / "actions.json"
     history.write_text("[]", encoding="utf-8")
-    history.chmod(0o644)  # a file left by an earlier version
+    history.chmod(0o644)
     monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(prefs))
     load_settings.cache_clear()
 
     with history.open(encoding="utf-8") as already_open:
         tools.apple_update_preferences(default_archive_mailbox="Archive")
         tools._record_action("create_reminder", "Created reminder 'Call Sam'.", undo_supported=False)
-        # Whoever had the old readable file open does not get the new content.
         assert already_open.read() == "[]"
 
     assert prefs.stat().st_mode & 0o777 == 0o600
@@ -371,8 +365,6 @@ def test_a_linked_state_file_keeps_its_link(tmp_path) -> None:
 
 
 def test_ensure_digest_folder_reports_the_folder_when_preferences_cannot_be_saved(monkeypatch, tmp_path) -> None:
-    # The folder is made before the preference is saved. A failed save used to
-    # come back as an error, which an agent answers by creating the folder again.
     created = _stub_notes_folders(monkeypatch, tmp_path)
 
     save_preferences = tools._save_preferences
@@ -392,7 +384,6 @@ def test_ensure_digest_folder_reports_the_folder_when_preferences_cannot_be_save
     assert "do not create it again" in result.warnings[0]
     assert "STATE_WRITE_FAILED" in result.warnings[0]
 
-    # The retry the warning asks for, once the file is fixed, creates nothing new.
     monkeypatch.setattr(tools, "_save_preferences", save_preferences)
     retry = tools.apple_ensure_digest_folder(folder_name="Weekly Briefs")
     assert (retry.created, retry.folder_id, retry.warnings) == (False, "folder-0", [])
@@ -1016,8 +1007,6 @@ def test_apple_event_collaboration_summary_counts_attendees(monkeypatch) -> None
 
 
 def test_tools_import_without_the_domain_packages_installed() -> None:
-    # start.sh without uv installs only requirements.txt and finds the domain
-    # packages through ensure_domain_paths. -S skips the editable installs here.
     root = Path(tools.__file__).resolve().parents[3]
     paths = [sysconfig.get_path("purelib"), str(root / "AppleMCPCommon" / "src"), str(root / "Apple-Tools-MCP" / "src")]
     code = f"import sys; sys.path[:0] = {paths!r}; import apple_agent_mcp.tools"

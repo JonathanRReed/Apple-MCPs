@@ -47,7 +47,6 @@ _NO_ACCOUNT_ERROR_NUMBER = 9001
 # Messages to report how the transfer ended.
 _TRANSFER_WAIT_SECONDS = 20
 _TRANSFER_POLL_SECONDS = 1
-# After these a send may still be in progress or may already have gone out.
 _UNCERTAIN_SEND_CODES = frozenset({"SEND_STATUS_UNKNOWN", "AUTOMATION_TIMEOUT"})
 # Messages' scripting dictionary gained the RCS service type in macOS 15.
 _RCS_MIN_MACOS = 15
@@ -199,8 +198,6 @@ class MessagesAutomationBridge:
             if staged != attachment and not exc.send_outcome_unknown:
                 shutil.rmtree(staged.parent, ignore_errors=True)
             raise
-        # The text follows only a confirmed file, so a failed send leaves no
-        # caption for a file that never arrived.
         if text and text.strip():
             try:
                 self.send_message(recipient, text, service_name=used)
@@ -304,9 +301,6 @@ class MessagesAutomationBridge:
             time.sleep(_TRANSFER_POLL_SECONDS)
 
     def resolve_attachment(self, path: str) -> Path:
-        # An attachment leaves this Mac, so like every other file tool it stays
-        # inside the allowed folders. The resolved path is what gets sent, so
-        # `..` and symbolic links cannot leave them.
         try:
             resolved = Path(path).expanduser().resolve(strict=False)
         except (OSError, RuntimeError, ValueError) as exc:
@@ -316,7 +310,6 @@ class MessagesAutomationBridge:
             folders = ", ".join(str(root) for root in roots)
             raise MessagesAutomationBridgeError(
                 "PATH_NOT_ALLOWED",
-                # Named as given: the resolved path would show where a link inside a folder points.
                 f"Attachment is outside the allowed folders: {path}",
                 f"Send a file inside one of these folders: {folders}. Set APPLE_MESSAGES_MCP_ALLOWED_ROOTS (in Claude Desktop: \"Folders Messages may send files from\") to change them.",
             )

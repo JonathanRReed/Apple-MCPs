@@ -29,7 +29,6 @@ DIRECTORY = [
     contact_item("c-mom", "Mom", phones=("(212) 555-1234",)),
     contact_item("c-uk", "UK Office", phones=("+44 20 7946 0958",)),
     contact_item("c-bank", "Bank", phones=("88911",)),
-    # Two different contacts hold the same complete number: never guess between them.
     contact_item("c-dup1", "Dup One", phones=("+33 7911 123456",)),
     contact_item("c-dup2", "Dup Two", phones=("+33 7911 123456",)),
 ]
@@ -44,7 +43,6 @@ def native_bridge(monkeypatch, directory: list[dict[str, object]], calls: list[t
         assert script_name == "lookup_handles.applescript"
         wanted = json.loads(args[0])
         assert isinstance(wanted, list)
-        # The helper returns a superset: the same last 7 digits, or an exact email (same rule as the Swift helper).
         return {"items": [item for item in directory if _helper_candidate(item, wanted)]}
 
     monkeypatch.setattr(bridge, "_run_script", fake_run_script)
@@ -103,8 +101,6 @@ def test_native_lookup_is_one_helper_call_with_deduplicated_handles(monkeypatch)
 
 
 def test_national_handle_matching_two_contacts_numbers_is_left_out(monkeypatch) -> None:
-    # same_phone is not transitive: a national handle matches both a +1 and a +44
-    # number. Owned by two contacts, it is ambiguous and gets no name.
     directory = [
         contact_item("c-us", "US Person", phones=("+1 6123456789",)),
         contact_item("c-uk", "UK Person", phones=("+44 6123456789",)),

@@ -69,7 +69,6 @@ def test_drafts_mailbox_names_are_recognised_in_any_case(name) -> None:
 
 @pytest.mark.parametrize("name", ["INBOX", "Projects/Drafts", "Old Drafts", "Drafts/2026", "[Gmail]/All Mail", "Projets/Brouillons", "Entwürfe 2026"])
 def test_other_mailboxes_are_not_taken_for_drafts(name) -> None:
-    # Whole names only: a folder that merely ends in "Drafts" keeps working.
     assert is_drafts_mailbox(name) is False
 
 
@@ -121,7 +120,6 @@ def _forward_args(message_id: str, send: str, window: str) -> list[str]:
 
 
 UNCHANGED_REPLIES = [
-    # (message, send, visible) -> the script arguments 1.1.9 produced.
     pytest.param(INBOX_ID, False, False, _reply_args(INBOX_ID, "false", "false"), id="inbox-hidden-draft"),
     pytest.param(INBOX_ID, True, False, _reply_args(INBOX_ID, "true", "false"), id="inbox-sent"),
     pytest.param(DRAFTS_ID, False, True, _reply_args(DRAFTS_ID, "false", "true"), id="drafts-visible-draft"),
@@ -158,7 +156,6 @@ def test_every_other_forward_runs_the_same_script_with_the_same_arguments(monkey
     assert len(commands) == 1
     assert Path(commands[0][1]).name == "forward_message.applescript"
     arguments = commands[0][2:]
-    # The eighth argument is a temporary folder for attachments, new on each call.
     assert arguments[:7] == expected[:7]
     assert arguments[8] == expected[7]
     assert len(arguments) == 9
@@ -173,8 +170,6 @@ TOOL_CALLS = [
 
 @pytest.mark.parametrize("call", TOOL_CALLS)
 def test_tools_return_a_typed_refusal_and_never_reach_mail(monkeypatch, call) -> None:
-    # mail_reply_latest_in_thread looks the thread up in the anchor's mailbox
-    # first. For a Drafts anchor even that lookup must not run.
     bridge, commands = _bridge_recording_osascript(monkeypatch)
 
     result = call(bridge, HIDDEN_DRAFTS, DRAFTS_ID)
@@ -271,8 +266,6 @@ def test_a_lookup_that_times_out_gets_no_draft_advice(monkeypatch) -> None:
 
 
 def test_the_server_keeps_answering_while_a_mail_call_is_stuck(monkeypatch) -> None:
-    # A stuck script holds one worker thread until its timeout. Other
-    # requests, such as listing tools, must still be answered meanwhile.
     stuck = threading.Event()
     release = threading.Event()
 

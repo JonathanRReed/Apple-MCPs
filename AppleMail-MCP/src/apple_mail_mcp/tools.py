@@ -302,9 +302,6 @@ def mail_reply_message_tool(
     from_account: str | None = None,
 ) -> ReplyRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_reply_message")
-    # A reply goes to whoever wrote the message, and reply_all to everyone on
-    # it, so like a forward it is only sent directly in full_access. Below that
-    # it is left in Mail as a draft, which keeps safe_manage from sending mail.
     send = settings.safety_profile == SafetyProfile.FULL_ACCESS
     approved: dict[str, list[str]] = {}
     if send and confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions):
@@ -348,9 +345,6 @@ def mail_forward_message_tool(
     from_account: str | None = None,
 ) -> ForwardRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_forward_message")
-    # A forward can reach any address, so it is only sent directly in
-    # full_access. Below that it is left in Mail as a draft for the user to
-    # review, which keeps safe_manage from sending mail to new recipients.
     send = settings.safety_profile == SafetyProfile.FULL_ACCESS
     if send and confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions):
         original = bridge.get_message(message_id)
@@ -549,9 +543,6 @@ def mail_reply_latest_in_thread_tool(
         error = MailBridgeError("A thread message has no received timestamp, so the newest message could not be determined. Nothing was drafted or sent.")
         error.suggestion = "Read the thread with mail_get_thread, then reply to the message you want with mail_reply_message."
         raise error
-    # A thread is matched by subject alone, so anyone who knows the subject can
-    # mail in a newer "latest" message. A reply that goes out on its own is held
-    # to the people on the message the caller pointed at.
     if sends and latest.message_id != anchor.message_id and not _addresses(latest.sender) & _addresses(anchor.sender, *anchor.to, *anchor.cc):
         stranger = next(iter(_addresses(latest.sender)), "an unreadable address")
         error = MailBridgeError(f"The newest message with this subject is from {stranger}, which is not on the message you gave. Nothing was sent.")
@@ -578,7 +569,6 @@ def mail_archive_thread_tool(
     ensure_tool_allowed(settings.safety_profile, "mail_archive_thread")
     thread = mail_get_thread_tool(bridge, settings, message_id=message_id, limit=limit)
     if thread.messages and _move_needs_approval(settings, archive_mailbox):
-        # One question for the whole thread, then the moves below skip their own.
         require_approval(
             message_question(
                 f"Move {len(thread.messages)} emails with this subject to {archive_mailbox.strip()}?",

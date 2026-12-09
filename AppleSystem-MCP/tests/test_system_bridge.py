@@ -115,7 +115,6 @@ def test_gui_input_refuses_app_outside_allow_list(monkeypatch) -> None:
 def test_gui_input_refuses_terminals_even_when_allow_listed(monkeypatch) -> None:
     from apple_system_mcp.config import load_settings
 
-    # "Shell" resolves to Terminal, so the resolved identity is checked too.
     bridge, captured = _gui_bridge(monkeypatch, AppRecord(name="Terminal", bundle_id="com.apple.Terminal", process_id=1))
     try:
         _allow_gui_apps(monkeypatch, "com.apple.Terminal,com.googlecode.iterm2,com.apple.ScriptEditor2")
@@ -231,8 +230,6 @@ def test_gui_input_allows_similar_but_unrelated_bundle_ids(monkeypatch) -> None:
 
 
 def test_gui_input_checks_named_bundle_id_before_resolving(monkeypatch) -> None:
-    # Live repro: a bundle id outside the allowlist for an app that wasn't
-    # running surfaced a raw System Events error instead of GUI_TARGET_NOT_ALLOWED.
     from apple_system_mcp.config import load_settings
 
     bridge = SystemBridge()

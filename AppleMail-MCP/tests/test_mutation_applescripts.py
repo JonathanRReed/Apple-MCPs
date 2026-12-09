@@ -68,7 +68,6 @@ def compiled_script(request, tmp_path_factory):
     if sys.platform != "darwin":
         pytest.skip("AppleScript compilation and execution require macOS")
     destination = tmp_path_factory.mktemp("mail-script") / (request.param + ".scpt")
-    # Compile only. Do not execute the script's run handler or access user mail.
     result = subprocess.run(
         ["osacompile", "-o", str(destination), str(SCRIPTS / request.param)],
         capture_output=True, text=True, timeout=45, check=False,
@@ -133,7 +132,6 @@ def compiled_get_message(tmp_path_factory):
     if sys.platform != "darwin":
         pytest.skip("AppleScript compilation and execution require macOS")
     destination = tmp_path_factory.mktemp("mail-read-script") / "get_message.scpt"
-    # Compile only. Do not execute the script's run handler or access user mail.
     result = subprocess.run(
         ["osacompile", "-o", str(destination), str(SCRIPTS / "get_message.applescript")],
         capture_output=True, text=True, timeout=45, check=False,
@@ -143,7 +141,6 @@ def compiled_get_message(tmp_path_factory):
 
 
 def test_read_resolver_returns_the_only_mailbox_without_asking_mail(compiled_get_message):
-    # One match returns before the handler talks to Mail, so this stays a pure check.
     result = run_pure_handler(compiled_get_message, 'return subjectScript\'s mailboxHoldingMessage({"Only"}, 42)')
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "Only"
@@ -161,9 +158,6 @@ def resolve_among_duplicates(compiled_get_message, mailboxes, answer):
     `mailboxHoldsMessage` is the resolver's only call into Mail. The child script
     replaces it, so nothing here launches or reads Mail.
     """
-    # Stop before running anything if the stub would not cover every path to
-    # Mail: the handler it replaces must exist under this name, and the resolver
-    # must not talk to Mail on its own.
     source = (SCRIPTS / "get_message.applescript").read_text()
     resolver = source[source.index("on mailboxHoldingMessage("):source.index("end mailboxHoldingMessage")]
     assert "on mailboxHoldsMessage(candidateMailbox, numericMessageId)" in source
@@ -201,7 +195,6 @@ def test_read_resolver_still_refuses_when_two_duplicates_hold_the_id(compiled_ge
 
 
 def test_read_resolver_does_not_call_a_mail_failure_message_not_found(compiled_get_message):
-    # A timeout on one mailbox says nothing about where the message is.
     result = resolve_among_duplicates(
         compiled_get_message,
         TWO_INBOXES,
@@ -260,12 +253,10 @@ def test_sender_scripts_set_mail_sender_before_touching_system_events(name):
     assert "set sender of theMessage to senderString" in code
     # The raw account name is never written to `sender`; Mail ignores it.
     assert not re.search(r"set sender of \w+ to senderRaw", code)
-    # The GUI pop-up path is reached only from applySender, after the direct set failed.
     assert code.count("my selectSenderPopup(") == 1
     assert "my applySender(" in code
     assert "my senderStringForAccount(senderEmail, my fullNameForAccount(matchedAccount))" in code
     assert "my emailForAccount(matchedAccount, senderRaw)" in code
-    # Without a readable account address, skip the direct set and use the pop-up.
     assert 'if senderEmail is not "" then\n        set currentSender to ""' in code
     assert "if my senderAddress(currentSender) is senderEmail then" in code
     assert "my senderMatches(currentSender" not in code
@@ -289,7 +280,6 @@ def compiled_sender_script(request, tmp_path_factory):
     if sys.platform != "darwin":
         pytest.skip("AppleScript compilation and execution require macOS")
     destination = tmp_path_factory.mktemp("mail-sender-script") / (request.param + ".scpt")
-    # Compile only; the tests below run pure text handlers, never Mail.
     result = subprocess.run(
         ["osacompile", "-o", str(destination), str(SCRIPTS / request.param)],
         capture_output=True, text=True, timeout=45, check=False,
@@ -306,7 +296,6 @@ def compiled_sender_script(request, tmp_path_factory):
         ("me@example.com", "", "me@example.com"),
         ("me@example.com", "Reed, Jonathan", '"Reed, Jonathan" <me@example.com>'),
         ("me@example.com", 'Jon "JR" Reed', '"Jon \\"JR\\" Reed" <me@example.com>'),
-        # No readable address: never hand back the account name for `sender`.
         ("", "Jonathan Reed", ""),
     ],
 )
@@ -357,8 +346,6 @@ def test_reply_and_forward_never_read_the_outgoing_content(name, variable):
 
 @pytest.mark.parametrize("name", ("reply_message.applescript", "forward_message.applescript"))
 def test_reply_and_forward_send_only_when_asked(name):
-    # The server passes "false" below full_access; the script must then save a
-    # draft and never reach an unguarded `send`.
     code = "\n".join(line.split("--", 1)[0] for line in (SCRIPTS / name).read_text().splitlines())
     assert 'if (count of argv) ≥ 7 then set sendNow to ((item 7 of argv) is not "false")' in code
     sends = list(re.finditer(r"^[ \t]*(?:set \w+ to )?send \w+$", code, re.MULTILINE))
@@ -402,9 +389,6 @@ def test_compose_draft_refuses_to_report_an_unsaved_draft_that_has_no_window():
 
 @pytest.mark.parametrize(("name", "variable"), (("reply_message.applescript", "replyMessage"), ("forward_message.applescript", "forwardMessage")))
 def test_reply_and_forward_report_whether_the_draft_window_is_open(name, variable):
-    # The note tells the user where the draft is, so it must follow what Mail
-    # shows after the save and hide, not the setting. A sent message has no
-    # draft window, so `visible` is read only on the draft path.
     code = "\n".join(line.split("--", 1)[0] for line in (SCRIPTS / name).read_text().splitlines())
     run_handler = code[code.index("on run argv"):]
     draft_branch = run_handler.split(f"send {variable}", 1)[1]

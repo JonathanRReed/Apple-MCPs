@@ -37,9 +37,7 @@ on run argv
         set sourceAccount to my requireSingleMatch((get every account whose name is accountName), "ACCOUNT_NOT_FOUND", "ACCOUNT_AMBIGUOUS")
         set sourceMailbox to my requireSingleMatch((get every mailbox of sourceAccount whose name is mailboxName), "MAILBOX_NOT_FOUND", "MAILBOX_AMBIGUOUS")
 
-        -- Use the ID from search, scoped to its original account and mailbox.
         -- Mail's "message id" is a separate property; use a numeric-id filter.
-        -- No global search or automatic mutation retry if the message has moved.
         try
             set targetMessage to (get first message of sourceMailbox whose id is numericMessageId)
         on error errorMessage number errorNumber

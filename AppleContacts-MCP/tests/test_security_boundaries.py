@@ -125,7 +125,6 @@ def test_safe_manage_reaches_no_delete(monkeypatch, isolated) -> None:
     outcomes = _sweep()
     assert "delete_contact" not in isolated.calls
     assert "full_access" in outcomes["contacts_delete_contact"]
-    # Control: create and update do reach the bridge in safe_manage.
     assert set(isolated.writes()) == {"create_contact", "update_contact"}
 
 

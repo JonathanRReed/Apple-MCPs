@@ -74,8 +74,6 @@ class ShortcutsBridge:
         output_type: str | None = None,
         input_text: str | None = None,
     ) -> ShortcutRunResponse:
-        # A shortcut can share, upload or send whatever it is handed, so its input
-        # files are held to the same folders as its output.
         input_paths = [str(self._ensure_input_allowed(path)) for path in input_paths or []]
         if output_path is not None:
             output_path = str(self._ensure_output_allowed(output_path))
@@ -185,13 +183,11 @@ class ShortcutsBridge:
     def _ensure_output_allowed(self, path: str) -> Path:
         resolved = self._resolve(path, "output")
         for root in self.allowed_roots:
-            # Strictly inside: the output is a file, so a root itself is not a target.
             if resolved != root and resolved.is_relative_to(root):
                 return resolved
         roots = ", ".join(str(root) for root in self.allowed_roots)
         raise ShortcutsBridgeError(
             "PATH_NOT_ALLOWED",
-            # Named as given: the resolved path would show where a link inside a folder points.
             f"Output path is outside the allowed folders: {path}",
             f"Write the output inside one of these folders: {roots}. Set APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS (in Claude Desktop: \"Folders Shortcuts may use\") to change them.",
         )

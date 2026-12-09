@@ -14,7 +14,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = sorted(path.parent for path in ROOT.glob("*/pyproject.toml"))
 REPOSITORY = "https://github.com/JonathanRReed/Apple-MCPs"
-# A Markdown link or image target that is not absolute, an anchor, or mail.
 RELATIVE_TARGET = re.compile(r"\]\((?!https?://|#|mailto:)([^)\s]+)")
 HTML_RELATIVE_TARGET = re.compile(r"""(?:href|src)=["'](?!https?://|#|mailto:)([^"']+)""")
 

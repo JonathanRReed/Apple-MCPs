@@ -96,8 +96,6 @@ def test_attachment_notes_refuse_content_rewrite(monkeypatch, change):
 @pytest.mark.parametrize('created', [None, 0, 995, 1000, 1001, 1100, 4600])
 def test_timeout_never_adopts_same_title_note(monkeypatch, created):
     bridge = AppleNotesBridge(Path('/tmp/unused'))
-    # Includes a concurrent note inside the request window and a pre-existing
-    # note whose local-midnight timestamp would look fresh east of UTC.
     monkeypatch.setattr(bridge, 'list_notes', lambda **kwargs: [note('Work', created_epoch=created)])
     monkeypatch.setattr(bridge, 'get_note', lambda _: pytest.fail('unverified note adopted'))
     monkeypatch.setattr(bridge, 'update_note', lambda *args, **kwargs: pytest.fail('unrelated note overwritten'))

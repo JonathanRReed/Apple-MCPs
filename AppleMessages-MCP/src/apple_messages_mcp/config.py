@@ -37,10 +37,6 @@ def _default_roots() -> tuple[Path, ...]:
 
 
 def _parse_roots(*values: str | None) -> tuple[Path, ...]:
-    # Attachments are sent only from inside these folders. With no Messages
-    # setting it follows the Files server's allowed roots, then the same
-    # defaults, so the unified server keeps one set of allowed folders.
-    # A value with no folder in it, such as spaces or a lone comma, counts as unset.
     for value in values:
         roots = tuple(Path(raw.strip()).expanduser() for raw in (value or "").split(",") if raw.strip())
         if roots:

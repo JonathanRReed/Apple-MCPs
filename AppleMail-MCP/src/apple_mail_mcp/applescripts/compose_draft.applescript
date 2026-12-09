@@ -285,8 +285,6 @@ on run argv
         if senderRaw is not "" then
             set openInWindow to true
         end if
-        -- Resolve the sender before opening a compose window, so an unknown
-        -- account fails with ACCOUNT_NOT_FOUND without leaving a stray draft.
         if senderRaw is not "" then
             set matchedAccount to my resolveAccountBySender(senderRaw)
             set senderEmail to my emailForAccount(matchedAccount, senderRaw)
@@ -339,8 +337,6 @@ on run argv
                     set visible of newMessage to false
                 end try
             else if not openInWindow then
-                -- Unsaved with no window: nobody could find it. A draft that
-                -- has a window just stays open and is reported as visible.
                 error "DRAFT_SAVE_UNCONFIRMED: Mail did not save the hidden draft. It can still reach the Drafts mailbox when Mail next autosaves, so check Drafts for this subject before retrying, or a second copy may be created."
             end if
         end if

@@ -385,8 +385,6 @@ def test_subjectless_thread_archive_only_moves_anchor(subject):
 
 
 def test_forward_sends_only_in_full_access() -> None:
-    # A forward can reach any address, so safe_manage keeps it as an unsent
-    # draft in Mail and tells the agent how to get it sent.
     bridge = FakeBridge()
     full = mail_forward_message_tool(bridge, Settings(safety_profile=SafetyProfile.FULL_ACCESS), message_id="id-1", to=["x@example.com"])
     assert bridge.forward_send is True
@@ -400,8 +398,6 @@ def test_forward_sends_only_in_full_access() -> None:
 
 
 def test_reply_sends_only_in_full_access() -> None:
-    # A reply reaches whoever wrote the message, so safe_manage keeps it as an
-    # unsent draft in Mail, for direct replies and thread replies alike.
     bridge = FakeBridge()
     full = mail_reply_message_tool(bridge, Settings(safety_profile=SafetyProfile.FULL_ACCESS), message_id="id-1", body="Hi")
     assert bridge.reply_send is True

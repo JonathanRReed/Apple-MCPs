@@ -8,8 +8,6 @@ from apple_calendar_mcp.permissions import SafetyError
 
 class FakeBridge:
     def __init__(self) -> None:
-        # The write-allowlist tests assert that a blocked write never reaches
-        # the bridge at all, so every mutating stub records itself here.
         self.calls: list[dict[str, object]] = []
 
     def helper_available(self):

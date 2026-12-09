@@ -159,8 +159,6 @@ def test_legacy_resource_notifications_cross_stdio_wire() -> None:
 
 
 def test_python_log_level_only_accepts_real_level_names() -> None:
-    # Release review: getattr(logging, "BASIC_FORMAT") is a format string, and
-    # passing it to basicConfig crashed server startup.
     import logging
 
     from apple_mcp_common.runtime import python_log_level

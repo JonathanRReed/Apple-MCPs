@@ -1,3 +1,6 @@
+use framework "Foundation"
+use scripting additions
+
 on joinText(theItems, separatorValue)
     if (count of theItems) is 0 then
         return ""
@@ -34,6 +37,11 @@ on sanitizeText(valueText)
     return safeText
 end sanitizeText
 
+on date_to_epoch(dateValue)
+    set cocoaDate to current application's NSDate's dateWithTimeInterval:0 sinceDate:dateValue
+    return ((current application's NSNumber's numberWithDouble:(cocoaDate's timeIntervalSince1970()))'s stringValue()) as text
+end date_to_epoch
+
 on boolText(flagValue)
     if flagValue then
         return "true"
@@ -45,7 +53,9 @@ on run argv
     set queryText to item 1 of argv
     set mailboxFilter to item 2 of argv
     set unreadOnlyText to item 3 of argv
-    set limitValue to (item 4 of argv) as integer
+    set fullSearch to (item 4 of argv) is "all"
+    set limitValue to 0
+    if not fullSearch then set limitValue to (item 4 of argv) as integer
     set accountFilter to ""
     if (count of argv) > 4 then
         set accountFilter to item 5 of argv
@@ -109,13 +119,16 @@ on run argv
                                 set matchedMessages to (every message of theMailbox whose (subject contains queryText or sender contains queryText))
                             end if
                         end if
+                    on error errorMessage number errorNumber
+                        if fullSearch then error errorMessage number errorNumber
                     end try
 
                     repeat with theMessage in matchedMessages
-                        if (count of rows) >= limitValue then exit repeat
+                        if not fullSearch and (count of rows) >= limitValue then exit repeat
                         set subjectText to ""
                         set senderText to ""
                         set dateText to ""
+                        set dateEpoch to ""
                         set appleId to ""
                         set isRead to true
                         try
@@ -125,7 +138,9 @@ on run argv
                             set senderText to my sanitizeText(sender of theMessage)
                         end try
                         try
-                            set dateText to my sanitizeText((date received of theMessage) as string)
+                            set receivedDate to (get date received of theMessage)
+                            set dateText to my sanitizeText(receivedDate as string)
+                            if receivedDate is not missing value then set dateEpoch to my date_to_epoch(receivedDate)
                         end try
                         try
                             set appleId to (id of theMessage) as text
@@ -135,13 +150,13 @@ on run argv
                         end try
                         -- Use subject as preview — never read body during search to prevent hangs
                         set previewText to subjectText
-                        set end of rows to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxLabel) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & previewText
+                        set end of rows to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxLabel) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & previewText & fieldSeparator & dateEpoch
                     end repeat
 
-                    if (count of rows) >= limitValue then exit repeat
+                    if not fullSearch and (count of rows) >= limitValue then exit repeat
                 end repeat
             end if
-            if (count of rows) >= limitValue then exit repeat
+            if not fullSearch and (count of rows) >= limitValue then exit repeat
         end repeat
     end tell
 

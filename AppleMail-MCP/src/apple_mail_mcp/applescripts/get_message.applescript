@@ -1,3 +1,6 @@
+use framework "Foundation"
+use scripting additions
+
 on joinText(theItems, separatorValue)
     if (count of theItems) is 0 then
         return ""
@@ -33,6 +36,11 @@ on sanitizeText(valueText)
     set safeText to my replaceText(safeText, (character id 8233), " ")
     return safeText
 end sanitizeText
+
+on date_to_epoch(dateValue)
+    set cocoaDate to current application's NSDate's dateWithTimeInterval:0 sinceDate:dateValue
+    return ((current application's NSNumber's numberWithDouble:(cocoaDate's timeIntervalSince1970()))'s stringValue()) as text
+end date_to_epoch
 
 on joinRecipientAddresses(recipientItems, separatorValue)
     set addresses to {}
@@ -151,8 +159,11 @@ on run argv
         end try
 
         set dateText to ""
+        set dateEpoch to ""
         try
-            set dateText to my sanitizeText((date received of targetMessage) as string)
+            set receivedDate to (get date received of targetMessage)
+            set dateText to my sanitizeText(receivedDate as string)
+            if receivedDate is not missing value then set dateEpoch to my date_to_epoch(receivedDate)
         end try
 
         set toAddresses to ""
@@ -191,7 +202,7 @@ on run argv
         end try
         set attachmentText to my joinText(attachmentNames, listSeparator)
 
-        set rowText to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxName) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & toAddresses & fieldSeparator & ccAddresses & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & bodyText & fieldSeparator & attachmentText
+        set rowText to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxName) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & toAddresses & fieldSeparator & ccAddresses & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & bodyText & fieldSeparator & attachmentText & fieldSeparator & dateEpoch
         return rowText & recordSeparator
     end tell
 end run

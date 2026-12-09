@@ -49,6 +49,10 @@ class MessageSummary:
     is_read: bool
     preview: str
 
+    def __post_init__(self) -> None:
+        # Dataclass fields appear in the MCP output schema.
+        self.received_at: float | None = None
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "message_id": self.message_id,

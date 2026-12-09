@@ -394,13 +394,11 @@ def mail_delete_message_tool(
     return result
 
 
-def mail_get_thread_tool(
+def _find_thread_messages(
     bridge: AppleMailBridge,
-    settings: Settings,
     message_id: str,
-    limit: int = 25,
-) -> ThreadRecord:
-    ensure_tool_allowed(settings.safety_profile, "mail_get_thread")
+    search_limit: int | None,
+) -> tuple[MessageRecord, str, list[MessageSummary]]:
     anchor = bridge.get_message(message_id)
     normalized_subject = normalized_thread_subject(anchor.subject)
     # A missing subject does not establish a thread. Sender-only matching
@@ -411,7 +409,7 @@ def mail_get_thread_tool(
             query=normalized_subject,
             mailbox=anchor.mailbox,
             unread_only=False,
-            limit=max(25, min(limit * 4, 100)),
+            limit=search_limit,
             # Mailbox names repeat across accounts ("Inbox"); without this a
             # same-subject message in another account could join the thread,
             # and archive/reply-latest would act on it.
@@ -427,7 +425,18 @@ def mail_get_thread_tool(
             continue
         seen.add(candidate.message_id)
         matched.append(candidate)
-    matched.sort(key=lambda item: item.date_received)
+    matched.sort(key=lambda item: item.received_at if item.received_at is not None else float("inf"))
+    return anchor, normalized_subject, matched
+
+
+def mail_get_thread_tool(
+    bridge: AppleMailBridge,
+    settings: Settings,
+    message_id: str,
+    limit: int = 25,
+) -> ThreadRecord:
+    ensure_tool_allowed(settings.safety_profile, "mail_get_thread")
+    anchor, normalized_subject, matched = _find_thread_messages(bridge, message_id, search_limit=max(25, min(limit * 4, 100)))
     page = matched[:limit]
     return ThreadRecord(
         message_id=anchor.message_id,
@@ -459,12 +468,14 @@ def mail_reply_latest_in_thread_tool(
         send=settings.safety_profile == SafetyProfile.FULL_ACCESS,
         visible=settings.visible_drafts,
     )
-    thread = mail_get_thread_tool(bridge, settings, message_id=message_id, limit=limit)
-    latest_message_id = thread.messages[-1].message_id if thread.messages else message_id
+    _, _, matched = _find_thread_messages(bridge, message_id, search_limit=None)
+    latest = matched[-1]
+    if len(matched) > 1 and latest.received_at is None:
+        raise MailBridgeError("A thread message has no received timestamp. The newest message could not be determined.")
     return mail_reply_message_tool(
         bridge,
         settings,
-        message_id=latest_message_id,
+        message_id=latest.message_id,
         body=body,
         reply_all=reply_all,
         from_account=from_account,
@@ -1121,7 +1132,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
         body: Annotated[str, Field(description="Plain-text reply body, placed above the quoted original.")],
         reply_all: Annotated[bool, Field(description=_REPLY_ALL)] = False,
         from_account: Annotated[str | None, Field(description=_FROM_ACCOUNT)] = None,
-        limit: Annotated[int | str, Field(description=_THREAD_LIMIT)] = 25,
+        limit: Annotated[int | str, Field(description="Accepted for compatibility (1 or more). The reply considers all matching messages in the anchor's mailbox.")] = 25,
     ) -> ReplyRecord | ErrorResponse:
         return mail_reply_latest_in_thread(
             message_id=message_id,

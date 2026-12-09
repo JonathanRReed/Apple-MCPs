@@ -11,7 +11,6 @@ from pydantic import Field
 from apple_mcp_common.confirmation import (
     ConfirmationError,
     confirmation_required,
-    report_confirmation_status,
     require_approval,
     send_question,
 )
@@ -189,7 +188,6 @@ def messages_draft_reply_prompt() -> str:
 )
 def messages_health() -> HealthResponse:
     settings = load_settings()
-    report_confirmation_status(CONFIRMATION_ENV_VAR, settings.confirm_sends)
     history_access, history_error, automation_access, automation_error = _access_diagnostics()
     caps = MessagesCapabilities(
         can_read_history=history_access,

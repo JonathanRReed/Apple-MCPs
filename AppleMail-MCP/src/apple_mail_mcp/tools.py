@@ -37,7 +37,6 @@ from apple_mcp_common.confirmation import (
     ConfirmationError,
     confirmation_required,
     delete_question,
-    report_confirmation_status,
     require_approval,
     send_question,
 )
@@ -90,7 +89,6 @@ def _coerce_int_arg(name: str, value: int | str, *, minimum: int | None = None) 
 
 
 def health_tool(settings: Settings) -> HealthResponse:
-    report_confirmation_status(CONFIRMATION_ENV_VAR, settings.confirm_actions)
     return HealthResponse(
         ok=True,
         server_name=settings.server_name,

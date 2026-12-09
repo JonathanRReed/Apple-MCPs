@@ -7,7 +7,7 @@ import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
 
@@ -66,7 +66,6 @@ class _Attempt:
     context: Context
     resuming: bool
     pending: _Pending | None
-    status: dict[str, bool] = field(default_factory=dict)
 
 
 _attempt: ContextVar[_Attempt | None] = ContextVar("confirmation_attempt", default=None)
@@ -75,12 +74,6 @@ _attempt: ContextVar[_Attempt | None] = ContextVar("confirmation_attempt", defau
 def confirmation_enabled(variable: str) -> bool:
     value = os.environ.get(variable)
     return value is not None and value.strip().lower() not in {"0", "false", "no", "off"}
-
-
-def report_confirmation_status(variable: str, enabled: bool) -> None:
-    attempt = _attempt.get()
-    if enabled and attempt is not None:
-        attempt.status[variable] = True
 
 
 def confirmation_required(variable: str, enabled: bool) -> bool:
@@ -219,16 +212,13 @@ class ConfirmationRounds:
 
         token = _attempt.set(attempt)
         try:
-            result = await handler(name, arguments, tool_context)
+            return await handler(name, arguments, tool_context)
         except UnexpectedToolError as exc:
             if not isinstance(exc.__cause__, _AskForApproval):
                 raise
             return self._question(exc.__cause__, context)
         finally:
             _attempt.reset(token)
-        if attempt.status and isinstance(result, CallToolResult):
-            return result.model_copy(update={"meta": {**(result.meta or {}), "apple-mcp/confirmation": attempt.status}})
-        return result
 
     def _question(self, ask: _AskForApproval, context: Context) -> InputRequiredResult:
         now = time.monotonic()

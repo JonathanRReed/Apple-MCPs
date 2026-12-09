@@ -343,24 +343,3 @@ def test_invalid_confirmation_values_fail_closed(bridges, monkeypatch, value, se
     assert _error(asyncio.run(run()))["error_code"] == "CONFIRMATION_UNAVAILABLE"
     assert not writes
 
-
-@pytest.mark.parametrize(("server", "name", "expected"), [
-    ("mail", "mail_health", {MAIL_SETTING: True}),
-    ("messages", "messages_health", {MESSAGES_SETTING: True}),
-    ("unified", "apple_health", {MAIL_SETTING: True, MESSAGES_SETTING: True}),
-])
-def test_health_reports_enabled_confirmation(bridges, monkeypatch, server, name, expected):
-    monkeypatch.setenv(MAIL_SETTING, "1")
-    monkeypatch.setenv(MESSAGES_SETTING, "1")
-    monkeypatch.setattr(unified, "_domain_health", lambda: {
-        "mail": unified._to_jsonable(unified.mail_health()),
-        "messages": unified._to_jsonable(unified.messages_health()),
-    })
-
-    async def run():
-        async with Client(_server(server)) as client:
-            return await client.call_tool(name, {})
-
-    result = asyncio.run(run())
-    assert not result.is_error
-    assert result.meta["apple-mcp/confirmation"] == expected

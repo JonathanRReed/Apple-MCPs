@@ -106,7 +106,7 @@ Set `APPLE_<DOMAIN>_MCP_HTTP_AUTH=1` on each HTTP server you run to require a be
 
 `uvx` can pick up a new release without you asking for it, so a release is code that runs with your permissions. Releases are built by GitHub Actions from a tagged commit and published to PyPI through trusted publishing, with no stored upload token. Every action in the workflows is pinned to a commit. Each GitHub release carries the bundles, wheels and a `SHA256SUMS` file. To stay on a version you have reviewed, pin it in your client config, as in `uvx apple-tools-mcp@1.1.10`.
 
-Use `gh attestation verify` to check a downloaded file against the release workflow and tag. See [post-release verification](docs/publishing.md#post-release-verification) for the command. GitHub releases up to 1.1.10 have no build attestations. [Signatures and post-quantum safety](#signatures-and-post-quantum-safety) says which of these checks a quantum computer could someday forge.
+Use `gh attestation verify` to check a downloaded file against the release workflow and tag. See [post-release verification](docs/publishing.md#post-release-verification) for the command. GitHub releases before 1.1.11 have no build attestations. [Signatures and post-quantum safety](#signatures-and-post-quantum-safety) says which of these checks a quantum computer could someday forge.
 
 ## Signatures and post-quantum safety
 
@@ -116,7 +116,7 @@ The servers do almost no cryptography of their own and make no network requests,
 | --- | --- | --- |
 | SHA-256 hashes: the `SHA256SUMS` file on each GitHub release, the `fileSha256` of each bundle in the MCP Registry records, and the hash PyPI lists for each file | This project writes the first two in the release workflow. PyPI writes its own | Quantum-safe today. A hash shows a file is unchanged. It can't show who made the file |
 | Attestations on the PyPI files, made by the PyPI publish action through trusted publishing | PyPI and Sigstore | Classical ECDSA signatures |
-| Attestations on every file attached to a GitHub release, from the release after 1.1.10 on | GitHub and Sigstore | Classical ECDSA signatures |
+| Attestations on every file attached to a GitHub release, from 1.1.11 on | GitHub and Sigstore | Classical ECDSA signatures |
 | The GitHub OIDC token, a short-lived sign-in the release workflow uses to publish to PyPI and the MCP Registry | GitHub issues it. PyPI and the Registry check it | Classical RSA signature |
 | The encrypted connections that carry downloads, tool results on their way to your model provider, Maps requests, and anything Apple's apps sync or send | PyPI, GitHub, your client and model provider, and Apple | Each owner picks its own key exchange |
 | On your Mac: the HTTP bearer token, the random state in a confirmation form, and the SHA-256 that picks which compiled Swift helper to run | This project | Quantum-safe. The generated token (32 random bytes) and the form's state are random values, and the helper check is a hash. The helpers are signed ad hoc, which uses no key and only gives macOS a stable identity for privacy permissions |

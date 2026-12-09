@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import stat
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 from urllib.parse import quote_plus, urlencode
 
 from apple_maps_mcp.config import load_settings
+from apple_mcp_common.native import NativeHelperError, ensure_swift_helper, swift_helper_path
 
 
 @dataclass(frozen=True)
@@ -24,52 +26,33 @@ class AppleMapsBridge:
         self.timeout_seconds = 20
 
     def helper_available(self) -> tuple[bool, bool]:
-        return self.helper_source.exists(), self.helper_binary.exists()
+        if not self.helper_source.exists():
+            return False, False
+        try:
+            executable = swift_helper_path(self.helper_source, self.helper_binary)
+            return True, stat.S_ISREG(executable.lstat().st_mode)
+        except OSError:
+            return True, False
 
-    def _ensure_helper(self) -> None:
+    def _ensure_helper(self) -> Path:
         if not self.helper_source.exists():
             raise MapsBridgeError(
                 "HELPER_SOURCE_MISSING",
                 f"Missing Apple Maps helper source at '{self.helper_source}'.",
                 "Reinstall apple-maps-mcp and retry.",
             )
-        self.helper_binary.parent.mkdir(parents=True, exist_ok=True)
-        if self.helper_binary.exists() and self.helper_binary.stat().st_mtime >= self.helper_source.stat().st_mtime:
-            return
         try:
-            subprocess.run(
-                ["swiftc", "-parse-as-library", "-O", str(self.helper_source), "-o", str(self.helper_binary)],
-                capture_output=True,
-                check=True,
-                text=True,
-                timeout=self.timeout_seconds,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise MapsBridgeError(
-                "HELPER_COMPILE_TIMEOUT",
-                "Timed out while compiling the Apple Maps helper.",
-                "Confirm Xcode command line tools are installed, then retry.",
-            ) from exc
-        except OSError as exc:
-            raise MapsBridgeError(
-                "SWIFTC_UNAVAILABLE",
-                f"Could not run 'swiftc': {exc}.",
-                "This server requires macOS with the Swift toolchain (swiftc) available.",
-            ) from exc
-        except subprocess.CalledProcessError as exc:
-            stderr = exc.stderr.strip() if exc.stderr else ""
-            raise MapsBridgeError(
-                "HELPER_COMPILE_FAILED",
-                stderr or "Failed to compile the Apple Maps helper.",
-                "Install Xcode command line tools and retry.",
-            ) from exc
+            return ensure_swift_helper(self.helper_source, self.helper_binary)
+        except NativeHelperError as exc:
+            suggestion = exc.suggestion or "Confirm Xcode Command Line Tools are installed, then retry."
+            raise MapsBridgeError(exc.error_code, str(exc), suggestion) from exc
 
     def _run_helper(self, command: str, payload: dict[str, object]) -> dict[str, Any]:
         # Decoded helper JSON; callers validate the shape with the response models.
-        self._ensure_helper()
+        executable = self._ensure_helper()
         try:
             result = subprocess.run(
-                [str(self.helper_binary), command, json.dumps(payload)],
+                [str(executable), command, json.dumps(payload)],
                 capture_output=True,
                 check=True,
                 text=True,
@@ -84,7 +67,7 @@ class AppleMapsBridge:
         except OSError as exc:
             raise MapsBridgeError(
                 "HELPER_UNAVAILABLE",
-                f"Could not run the Apple Maps helper '{self.helper_binary}': {exc}.",
+                f"Could not run the Apple Maps helper '{executable}': {exc}.",
                 "This server requires macOS with the compiled Apple Maps helper available.",
             ) from exc
         except subprocess.CalledProcessError as exc:

@@ -1,7 +1,26 @@
+import subprocess
+
 import pytest
 
 from apple_system_mcp.models import AppRecord
 from apple_system_mcp.system_bridge import SystemBridge, SystemBridgeError
+
+
+@pytest.mark.parametrize("stderr", [
+    "31:55: execution error: Not authorized to send Apple events to System Events. (-1743)",
+    "31:55: execution error: Keine Berechtigung zum Senden von Apple-Events an System Events. (-1743)",
+])
+def test_system_events_automation_denial_names_the_settings_switch(monkeypatch, stderr):
+    def run(command, **kwargs):
+        raise subprocess.CalledProcessError(1, command, output="", stderr=stderr)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(SystemBridgeError) as failure:
+        SystemBridge().running_apps()
+
+    assert failure.value.error_code == "AUTOMATION_PERMISSION_REQUIRED"
+    assert "System Settings > Privacy & Security > Automation > " in failure.value.suggestion
+    assert " > System Events." in failure.value.suggestion
 
 
 def test_context_snapshot_degrades_when_frontmost_lookup_times_out(monkeypatch) -> None:
@@ -43,7 +62,7 @@ def test_show_notification_passes_untrusted_fields_as_osascript_arguments(monkey
     bridge = SystemBridge()
     captured: list[tuple[str, ...]] = []
     payload = '\\\"\ndo shell script "unexpected"\n--'
-    monkeypatch.setattr(bridge, "_run", lambda *command: captured.append(command) or "")
+    monkeypatch.setattr(bridge, "_run", lambda *command, **kwargs: captured.append(command) or "")
 
     bridge.show_notification(title=payload, body=payload, subtitle=payload)
 
@@ -57,7 +76,7 @@ def test_show_notification_passes_untrusted_fields_as_osascript_arguments(monkey
 def test_show_notification_preserves_optional_subtitle(monkeypatch) -> None:
     bridge = SystemBridge()
     captured: list[tuple[str, ...]] = []
-    monkeypatch.setattr(bridge, "_run", lambda *command: captured.append(command) or "")
+    monkeypatch.setattr(bridge, "_run", lambda *command, **kwargs: captured.append(command) or "")
 
     bridge.show_notification(title="Title", body="Body")
 
@@ -74,7 +93,7 @@ def _allow_gui_apps(monkeypatch, value: str) -> None:
 def _gui_bridge(monkeypatch, record: AppRecord) -> tuple[SystemBridge, list[tuple[str, ...]]]:
     bridge = SystemBridge()
     captured: list[tuple[str, ...]] = []
-    monkeypatch.setattr(bridge, "_run", lambda *command: captured.append(command) or "")
+    monkeypatch.setattr(bridge, "_run", lambda *command, **kwargs: captured.append(command) or "")
     monkeypatch.setattr(bridge, "_target_application", lambda application=None, bundle_id=None: record)
     return bridge, captured
 

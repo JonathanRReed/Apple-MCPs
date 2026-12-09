@@ -40,6 +40,23 @@ def test_diagnostic_reports_command_failures(monkeypatch, failure, code):
     assert error.error_code == code
 
 
+@pytest.mark.parametrize(("stderr", "code", "guidance"), [
+    ("31:55: execution error: MessagesにApple Eventsを送信する権限がありません。 (-1743)",
+     "PERMISSION_DENIED", "System Settings > Privacy & Security > Automation > "),
+    ("31:55: execution error: AppleEventがタイムアウトしました。 (-1712)",
+     "AUTOMATION_FAILED", "Check the result in Messages before retrying."),
+])
+def test_messages_send_has_numbered_error_guidance(monkeypatch, stderr, code, guidance):
+    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: subprocess.CompletedProcess(command, 1, "", stderr))
+    with pytest.raises(MessagesAutomationBridgeError) as failure:
+        MessagesAutomationBridge().send_message("alice@example.com", "hello")
+
+    assert failure.value.error_code == code
+    assert guidance in failure.value.suggestion
+    if code == "PERMISSION_DENIED":
+        assert " > Messages." in failure.value.suggestion
+
+
 def test_explicit_send_keeps_automation_and_bounds_execution(monkeypatch):
     def run(command, **kwargs):
         assert 'send "hello" to targetParticipant' in command[-1]
@@ -281,6 +298,60 @@ def test_a_timeout_before_sending_says_nothing_was_sent(monkeypatch, messages_ho
     assert raised.value.suggestion == 'It is safe to retry.'
 
 
+def test_attachment_preflight_preserves_automation_denial_guidance(monkeypatch, messages_home):
+    _, file = messages_home
+
+    def run(command, **kwargs):
+        assert 'every file transfer' in command[-1]
+        return subprocess.CompletedProcess(command, 1, '', 'execution error: Not authorized to send Apple events to Messages. (-1743)')
+
+    with pytest.raises(MessagesAutomationBridgeError) as failure:
+        _send(monkeypatch, run, file)
+
+    assert failure.value.error_code == 'PERMISSION_DENIED'
+    assert 'Nothing was sent' in failure.value.message
+    assert 'System Settings > Privacy & Security > Automation > ' in failure.value.suggestion
+    assert ' > Messages.' in failure.value.suggestion
+
+
+def test_attachment_apple_event_timeout_keeps_the_staged_file(monkeypatch, messages_home):
+    _, file = messages_home
+    fake = FakeMessages('finished')
+
+    def run(command, **kwargs):
+        result = fake(command, **kwargs)
+        if 'send POSIX file' in command[-1]:
+            return subprocess.CompletedProcess(command, 1, '', 'execution error: AppleEventがタイムアウトしました。 (-1712)')
+        return result
+
+    with pytest.raises(MessagesAutomationBridgeError) as failure:
+        _send(monkeypatch, run, file, text='caption')
+
+    assert failure.value.error_code == 'AUTOMATION_FAILED'
+    assert 'Check the result in Messages before retrying.' in failure.value.suggestion
+    assert Path(fake.sent_path()).is_file()
+    assert len(fake.calls) == 1
+
+
+def test_attachment_confirmation_preserves_automation_denial_guidance(monkeypatch, messages_home):
+    _, file = messages_home
+    fake = FakeMessages('finished')
+    monkeypatch.setattr(messages_automation_bridge, '_TRANSFER_WAIT_SECONDS', 0)
+
+    def run(command, **kwargs):
+        if fake.sent_name and 'every file transfer' in command[-1]:
+            return subprocess.CompletedProcess(command, 1, '', 'execution error: Not authorized to send Apple events to Messages. (-1743)')
+        return fake(command, **kwargs)
+
+    with pytest.raises(MessagesAutomationBridgeError) as failure:
+        _send(monkeypatch, run, file)
+
+    assert failure.value.error_code == 'SEND_STATUS_UNKNOWN'
+    assert 'Check the conversation in Messages before sending again.' in failure.value.suggestion
+    assert 'System Settings > Privacy & Security > Automation > ' in failure.value.suggestion
+    assert Path(fake.sent_path()).is_file()
+
+
 def test_a_text_failure_message_does_not_also_say_nothing_was_sent(monkeypatch, messages_home):
     _, file = messages_home
     fake = FakeMessages('finished')
@@ -383,19 +454,25 @@ def test_without_the_messages_folder_the_file_is_sent_directly_and_still_checked
     assert file.exists()
 
 
-def test_a_text_timeout_after_the_file_says_to_check_before_resending_the_text(monkeypatch, messages_home):
+@pytest.mark.parametrize(('timeout_kind', 'expected_code'), [
+    ('subprocess', 'AUTOMATION_TIMEOUT'),
+    ('apple_event', 'AUTOMATION_FAILED'),
+])
+def test_a_text_timeout_after_the_file_says_to_check_before_resending_the_text(monkeypatch, messages_home, timeout_kind, expected_code):
     _, file = messages_home
     fake = FakeMessages('finished')
 
     def run(command, **kwargs):
         if 'send "caption"' in command[-1]:
-            raise subprocess.TimeoutExpired(command, 30)
+            if timeout_kind == 'subprocess':
+                raise subprocess.TimeoutExpired(command, 30)
+            return subprocess.CompletedProcess(command, 1, '', 'execution error: AppleEventがタイムアウトしました。 (-1712)')
         return fake(command, **kwargs)
 
     monkeypatch.setattr(subprocess, 'run', run)
     with pytest.raises(MessagesAutomationBridgeError) as raised:
         MessagesAutomationBridge((file.parent,)).send_attachment('+61400000000', str(file), text='caption')
-    assert raised.value.error_code == 'AUTOMATION_TIMEOUT'
+    assert raised.value.error_code == expected_code
     assert 'did not confirm the text' in raised.value.message
     assert 'the text was not' not in raised.value.message
     assert 'Check the conversation before sending the text again' in raised.value.suggestion

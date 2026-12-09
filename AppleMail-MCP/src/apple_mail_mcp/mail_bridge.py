@@ -10,6 +10,7 @@ from urllib.parse import quote, unquote
 
 from apple_mail_mcp.config import VISIBLE_DRAFTS_ENV_VAR, load_settings
 from apple_mail_mcp.models import AttachmentRecord, DeleteRecord, DraftRecord, ForwardRecord, MailboxRecord, MarkRecord, MessageRecord, MessageSummary, MoveRecord, ReplyRecord, SendRecord
+from apple_mcp_common.apple_events import classify_apple_event_error
 
 FIELD_SEPARATOR = "\x1f"
 LIST_SEPARATOR = "\x1d"
@@ -17,8 +18,9 @@ RECORD_SEPARATOR = "\x1e"
 
 
 class MailBridgeError(Exception):
-    # Set by errors that can tell the caller what to do next.
-    suggestion: str | None = None
+    def __init__(self, message: str, suggestion: str | None = None) -> None:
+        super().__init__(message)
+        self.suggestion = suggestion
 
 
 class MailScriptTimeoutError(MailBridgeError):
@@ -227,12 +229,19 @@ class AppleMailBridge:
                 result = self._run_osascript(script_path, args)
         if result.returncode != 0:
             message = result.stderr.strip() or result.stdout.strip() or f"AppleScript '{script_name}' failed."
+            can_use_gui_sender_picker = script_name in {
+                "compose_draft.applescript",
+                "send_message.applescript",
+                "reply_message.applescript",
+                "forward_message.applescript",
+            }
+            failure = classify_apple_event_error(message, "Mail", other_target="System Events" if can_use_gui_sender_picker else None)
             # AppleScript's own Apple Event timeout stops the script without cancelling
             # Mail's operation, exactly like our subprocess timeout, so a send may
             # still complete. Report it the same way.
-            if "(-1712)" in message:
-                raise MailScriptTimeoutError(f"AppleScript '{script_name}' hit an Apple Event timeout: {message}")
-            raise MailBridgeError(message)
+            if failure and failure.kind == "timeout":
+                raise MailScriptTimeoutError(f"AppleScript '{script_name}' hit an Apple Event timeout: {message}", failure.suggestion)
+            raise MailBridgeError(message, failure.suggestion if failure else None)
         return result.stdout.rstrip("\n\r")
 
     def list_mailboxes(self, account: str | None = None) -> list[MailboxRecord]:

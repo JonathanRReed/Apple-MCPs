@@ -11,7 +11,7 @@ async def files_open_path(
 ) -> Any:
     """Open Path
 
-    Open a file or folder in the default app. Requires safe_manage or full_access safety mode.
+    Open a file or folder in the default app. Requires safe_manage or full_access. Opening launchable files requires full_access.
 
     Example:
         await files_open_path(client, path='/path/to/item')

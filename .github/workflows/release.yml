@@ -221,12 +221,12 @@ jobs:
           name: release-assets
           path: release-assets/
 
-      - name: Install verified mcp-publisher v1.8.9
+      - name: Install verified mcp-publisher v1.8.23
         run: |
           archive="mcp-publisher_linux_amd64.tar.gz"
-          expected_sha256="4d527ca8f1ced0394c962dc925c2a4a4addef441cbefd62501c875e9481823a8"
+          expected_sha256="d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c"
           curl --fail --location --silent --show-error \
-            "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.9/$archive" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.23/$archive" \
             --output "$archive"
           echo "$expected_sha256  $archive" | sha256sum --check --strict
           tar -xzf "$archive" mcp-publisher

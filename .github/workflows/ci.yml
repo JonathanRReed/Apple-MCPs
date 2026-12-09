@@ -84,7 +84,7 @@ jobs:
       # Keeps the workflows that build and publish releases hardened: actions
       # pinned to commits, no stored checkout token, no cache in the release.
       - name: Audit GitHub workflows
-        run: uvx zizmor==1.32.0 --no-progress --min-severity low .github/workflows
+        run: uvx zizmor==1.33.1 --no-progress --min-severity low .github/workflows
 
   typecheck:
     # Config, version pin and test/bridge overrides live in the root pyproject.toml.

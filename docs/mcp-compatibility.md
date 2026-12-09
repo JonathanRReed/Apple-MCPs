@@ -43,11 +43,11 @@ passed for 1.1.9. For 1.1.10 the protocol check ran in CI on the release commit.
 
 CI runs current and legacy conformance separately, plus protocol and Inspector
 checks. MCPB packaging uses `@anthropic-ai/mcpb@2.1.2` and Inspector uses
-`@modelcontextprotocol/inspector@2.17.0`. Bundle manifests follow the
+`@modelcontextprotocol/inspector@2.18.0`. Bundle manifests follow the
 [MCPB manifest specification](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md)
 (manifest 0.4) and declare their generated tools and prompts. Registry records
 use the `2025-12-11` `server.json` schema, still the latest, and all 11 generated
-records validate with `mcp-publisher` 1.8.9.
+records validate with `mcp-publisher` 1.8.23.
 
 ## Security review
 
@@ -62,7 +62,7 @@ Checked on December 2, 2026 for 1.1.9 and not repeated:
 
 - The Inspector, MCPB, conformance and Python SDK repositories were checked for
   advisories published since 1.1.7. The Inspector has two, GHSA-3xgv-mvj6-g78r
-  and GHSA-v2gx-m79c-pvxj, both fixed by 2.17.0, which the smoke checks now use.
+  and GHSA-v2gx-m79c-pvxj, both fixed by 2.18.0, which the smoke checks now use.
   The others have none.
 
 Checked on November 30, 2026 for 1.1.8 and not repeated:
@@ -78,7 +78,7 @@ Checked on November 30, 2026 for 1.1.8 and not repeated:
   other spellings of them; the curl probe was not repeated. The SDK closes idle sessions after
   30 minutes. HTTP has no authentication, so other programs and user accounts on
   the same Mac can call it; `stdio` is the default.
-- Both GitHub workflows pass `zizmor` 1.32.0 with no findings at low severity
+- Both GitHub workflows pass `zizmor` 1.33.1 with no findings at low severity
   or above.
 
 The draft specification after 2026-07-28 has two changes so far, to OAuth

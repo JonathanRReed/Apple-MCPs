@@ -352,6 +352,43 @@ jobs:
       - name: Validate release source metadata
         run: uv run --no-sync python scripts/check_release.py
 
+  release-build:
+    name: Build release distributions and bundles
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Build sdists and wheels for all packages
+        run: uv build --all-packages --build-constraint scripts/release-build/requirements.txt --require-build-hashes
+
+      - name: Build .mcpb bundles
+        run: bash scripts/build_mcpb.sh
+
+      - name: Verify built assets and generate release metadata
+        run: python3 scripts/check_release.py --artifacts
+
+      - name: Verify isolated bundle launches
+        run: |
+          uv sync --all-packages --locked
+          uv run --no-sync python scripts/bundle_smoke.py
+
   inspector-smoke:
     name: Inspector Smoke
     runs-on: ubuntu-latest

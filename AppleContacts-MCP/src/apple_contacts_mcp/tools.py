@@ -45,7 +45,7 @@ _EMAILS = "Email addresses as {label, value} objects, e.g. {\"label\": \"work\",
 _UNCHANGED = "Empty keeps the current value."
 _REPLACES = "When given, replaces all existing entries; [] removes them all. Omit to keep them."
 
-mcp = AppleMCPServer("Apple Contacts", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer("Apple Contacts", env_prefix="APPLE_CONTACTS_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
 
 
 _PERMISSION_STATUS_BY_ERROR_CODE: dict[str, Literal["unknown", "denied"]] = {

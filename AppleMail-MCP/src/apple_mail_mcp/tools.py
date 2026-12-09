@@ -577,7 +577,7 @@ def mail_list_mailboxes(
     try:
         return mail_list_mailboxes_tool(bridge or AppleMailBridge(), account=account)
     except MailBridgeError as exc:
-        return error_response("MAILBOX_LIST_FAILED", str(exc))
+        return error_response("MAILBOX_LIST_FAILED", str(exc), exc.suggestion)
 
 
 def mail_search_messages(
@@ -604,7 +604,7 @@ def mail_search_messages(
     except ValueError as exc:
         return error_response("INVALID_INPUT", str(exc))
     except MailBridgeError as exc:
-        return error_response("MESSAGE_SEARCH_FAILED", str(exc))
+        return error_response("MESSAGE_SEARCH_FAILED", str(exc), exc.suggestion)
 
 
 def mail_get_message(
@@ -615,7 +615,7 @@ def mail_get_message(
     try:
         return mail_get_message_tool(bridge or AppleMailBridge(), message_id=message_id)
     except MailBridgeError as exc:
-        return error_response("MESSAGE_LOOKUP_FAILED", str(exc))
+        return error_response("MESSAGE_LOOKUP_FAILED", str(exc), exc.suggestion)
 
 
 def mail_compose_draft(
@@ -648,7 +648,7 @@ def mail_compose_draft(
     except ValueError as exc:
         return error_response("INVALID_INPUT", str(exc))
     except MailBridgeError as exc:
-        return error_response("DRAFT_CREATE_FAILED", str(exc))
+        return error_response("DRAFT_CREATE_FAILED", str(exc), exc.suggestion)
 
 
 def mail_send_message(
@@ -685,7 +685,7 @@ def mail_send_message(
     except MailSendStatusUnknownError as exc:
         return error_response("SEND_STATUS_UNKNOWN", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("SEND_FAILED", str(exc))
+        return error_response("SEND_FAILED", str(exc), exc.suggestion)
 
 
 def mail_reply_message(
@@ -768,7 +768,7 @@ def mail_mark_message(
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("MARK_FAILED", str(exc))
+        return error_response("MARK_FAILED", str(exc), exc.suggestion)
 
 
 def mail_move_message(
@@ -791,7 +791,7 @@ def mail_move_message(
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("MOVE_FAILED", str(exc))
+        return error_response("MOVE_FAILED", str(exc), exc.suggestion)
 
 
 def mail_delete_message(
@@ -812,7 +812,7 @@ def mail_delete_message(
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("DELETE_FAILED", str(exc))
+        return error_response("DELETE_FAILED", str(exc), exc.suggestion)
 
 
 def mail_get_thread(
@@ -831,7 +831,7 @@ def mail_get_thread(
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("THREAD_LOOKUP_FAILED", str(exc))
+        return error_response("THREAD_LOOKUP_FAILED", str(exc), exc.suggestion)
 
 
 def mail_reply_latest_in_thread(
@@ -895,7 +895,7 @@ def mail_archive_thread(
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("THREAD_ARCHIVE_FAILED", str(exc))
+        return error_response("THREAD_ARCHIVE_FAILED", str(exc), exc.suggestion)
 
 
 _McpLogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -919,6 +919,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     mail_bridge = bridge or AppleMailBridge(script_timeout=server_settings.script_timeout_seconds)
     mcp = AppleMCPServer(
         "Apple Mail MCP",
+        env_prefix="APPLE_MAIL_MCP",
         instructions=SERVER_INSTRUCTIONS,
         version=server_settings.version,
         log_level=_mcp_log_level(server_settings.log_level),

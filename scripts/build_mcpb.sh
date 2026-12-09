@@ -19,8 +19,7 @@
 # Outputs land in dist/mcpb/<name>-<version>.mcpb and the SHA-256 of every
 # bundle is printed (needed for MCP Registry entries).
 #
-# Requirements: macOS bash 3.2+, tar, shasum, npx (Node). `npx -y
-# @anthropic-ai/mcpb@2.1.2 pack` validates each manifest as part of packing.
+# Requirements: macOS bash 3.2+, tar, shasum, Node.js and npm.
 
 set -euo pipefail
 
@@ -33,6 +32,7 @@ SIBLING_SERVERS="AppleMail-MCP Apple-Calendar-MCP AppleReminders-MCP AppleShortc
 
 STAGE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/apple-mcpb.XXXXXX")"
 trap 'rm -rf "$STAGE_ROOT"' EXIT
+PACKER_DIR="$STAGE_ROOT/packer"
 
 SHA_SUMMARY=""
 
@@ -161,7 +161,7 @@ build_one() {
 
   out="$OUT_DIR/$name-$version.mcpb"
   echo "==> Packing $folder -> ${out#"$REPO_DIR"/}"
-  npx -y @anthropic-ai/mcpb@2.1.2 pack "$stage" "$out"
+  "$PACKER_DIR/node_modules/.bin/mcpb" pack "$stage" "$out"
 
   sha_line="$(shasum -a 256 "$out")"
   echo "SHA-256: $sha_line"
@@ -177,7 +177,9 @@ main() {
     done
   fi
 
-  mkdir -p "$OUT_DIR"
+  mkdir -p "$OUT_DIR" "$PACKER_DIR"
+  cp "$REPO_DIR"/scripts/release-build/package{,-lock}.json "$PACKER_DIR/"
+  (cd "$PACKER_DIR" && npm ci --ignore-scripts --no-audit --no-fund)
 
   for folder in $servers; do
     build_one "$folder"

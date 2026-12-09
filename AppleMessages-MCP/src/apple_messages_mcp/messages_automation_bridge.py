@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Required, TypedDict
 
+from apple_mcp_common.apple_events import AppleEventFailure, classify_apple_event_error
+
 
 class SendResult(TypedDict, total=False):
     """Fields a send reports back; validated into models.SendResponse."""
@@ -21,11 +23,20 @@ class SendResult(TypedDict, total=False):
 
 
 class MessagesAutomationBridgeError(Exception):
-    def __init__(self, error_code: str, message: str, suggestion: str | None = None) -> None:
+    def __init__(
+        self, error_code: str, message: str, suggestion: str | None = None, *, apple_event_failure: AppleEventFailure | None = None,
+    ) -> None:
         super().__init__(message)
         self.error_code = error_code
         self.message = message
         self.suggestion = suggestion
+        self.apple_event_failure = apple_event_failure
+
+    @property
+    def send_outcome_unknown(self) -> bool:
+        return self.error_code in _UNCERTAIN_SEND_CODES or (
+            self.apple_event_failure is not None and self.apple_event_failure.kind == "timeout"
+        )
 
 
 # Messages' AppleScript "service type" enumerators on macOS 15+ (sdef: SMS, iMessage, RCS).
@@ -173,7 +184,8 @@ class MessagesAutomationBridge:
         try:
             known_transfers = set(self._outgoing_transfers())
         except MessagesAutomationBridgeError as exc:
-            raise MessagesAutomationBridgeError(exc.error_code, f"Nothing was sent: {exc.message}", "It is safe to retry.") from exc
+            suggestion = exc.apple_event_failure.suggestion if exc.apple_event_failure else "It is safe to retry."
+            raise MessagesAutomationBridgeError(exc.error_code, f"Nothing was sent: {exc.message}", suggestion) from exc
         staged = self._stage_attachment(attachment)
         script = f'''
         tell application "Messages"
@@ -188,7 +200,7 @@ class MessagesAutomationBridge:
             self._confirm_transfer(staged, attachment, known_transfers)
         except MessagesAutomationBridgeError as exc:
             # A send that may still be in progress may need its file, so that one stays.
-            if staged != attachment and exc.error_code not in _UNCERTAIN_SEND_CODES:
+            if staged != attachment and not exc.send_outcome_unknown:
                 shutil.rmtree(staged.parent, ignore_errors=True)
             raise
         # The text follows only a confirmed file, so a failed send leaves no
@@ -197,14 +209,18 @@ class MessagesAutomationBridge:
             try:
                 self.send_message(recipient, text, service_name=used)
             except MessagesAutomationBridgeError as exc:
-                uncertain = exc.error_code in _UNCERTAIN_SEND_CODES
+                uncertain = exc.send_outcome_unknown
                 reason = exc.message.replace(" Nothing was sent.", "")
+                if uncertain:
+                    suggestion = "Check the conversation before sending the text again. Do not send the file again."
+                elif exc.apple_event_failure:
+                    suggestion = f"{exc.apple_event_failure.suggestion} Do not send the file again."
+                else:
+                    suggestion = "Send only the text. Do not send the file again."
                 raise MessagesAutomationBridgeError(
                     exc.error_code,
                     f"The file was sent, but {'Messages did not confirm the text' if uncertain else 'the text was not'}: {reason}",
-                    "Check the conversation before sending the text again. Do not send the file again."
-                    if uncertain
-                    else "Send only the text. Do not send the file again.",
+                    suggestion,
                 ) from exc
         return {
             "sent": True,
@@ -261,9 +277,11 @@ class MessagesAutomationBridge:
     def _confirm_transfer(self, staged: Path, attachment: Path, known_transfers: set[str]) -> None:
         deadline = time.monotonic() + _TRANSFER_WAIT_SECONDS
         while True:
+            failure = None
             try:
                 transfers = self._outgoing_transfers()
-            except MessagesAutomationBridgeError:
+            except MessagesAutomationBridgeError as exc:
+                failure = exc.apple_event_failure
                 transfers = {}
             # Messages exposes no path or recipient to tie a transfer to this
             # send, so a second new transfer of this name is treated as unknown.
@@ -279,10 +297,13 @@ class MessagesAutomationBridge:
             if statuses == ["finished"]:
                 return
             if len(statuses) > 1 or time.monotonic() >= deadline:
+                suggestion = "Check the conversation in Messages before sending again."
+                if failure:
+                    suggestion = f"{suggestion} {failure.suggestion}"
                 raise MessagesAutomationBridgeError(
                     "SEND_STATUS_UNKNOWN",
                     f"Messages has not confirmed the file was sent: {attachment}. It may still go out. No text was sent.",
-                    "Check the conversation in Messages before sending again.",
+                    suggestion,
                 )
             time.sleep(_TRANSFER_POLL_SECONDS)
 
@@ -419,14 +440,20 @@ class MessagesAutomationBridge:
             ) from exc
         if completed.returncode != 0:
             message = completed.stderr.strip() or completed.stdout.strip() or "Messages automation failed."
+            failure = classify_apple_event_error(message, "Messages")
+            if failure and failure.kind == "automation_denied":
+                raise MessagesAutomationBridgeError("PERMISSION_DENIED", message, failure.suggestion, apple_event_failure=failure)
             lowered = message.lower()
-            if "not authorized" in lowered or "-1743" in lowered:
+            if failure is None and ("not authorized" in lowered or "-1743" in lowered):
                 raise MessagesAutomationBridgeError(
                     "PERMISSION_DENIED",
                     "macOS denied automation access to Messages.",
                     "Allow automation access for the host app or terminal and retry.",
                 )
-            raise MessagesAutomationBridgeError("AUTOMATION_FAILED", message, "Inspect Messages.app state and retry.")
+            raise MessagesAutomationBridgeError(
+                "AUTOMATION_FAILED", message, failure.suggestion if failure else "Inspect Messages.app state and retry.",
+                apple_event_failure=failure,
+            )
         return completed.stdout.strip()
 
     def _escape(self, value: str) -> str:

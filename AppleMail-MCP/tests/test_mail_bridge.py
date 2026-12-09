@@ -19,10 +19,22 @@ from apple_mail_mcp.tools import (
     mail_forward_message,
     mail_get_message,
     mail_get_thread,
+    mail_list_mailboxes,
     mail_reply_latest_in_thread,
     mail_reply_message,
     mail_send_message,
 )
+
+
+def test_mail_automation_denial_names_the_settings_switch(monkeypatch):
+    monkeypatch.setattr(mail_bridge, "run", lambda command, **kwargs: mail_bridge.CompletedProcess(
+        command, 1, "", "list_mailboxes.applescript: execution error: MailにApple Eventsを送信する権限がありません。 (-1743)",
+    ))
+    result = mail_list_mailboxes(bridge=AppleMailBridge())
+
+    assert result.error_code == "MAILBOX_LIST_FAILED"
+    assert "System Settings > Privacy & Security > Automation > " in result.suggestion
+    assert " > Mail." in result.suggestion
 
 
 def test_encode_and_decode_message_id_roundtrip() -> None:

@@ -1310,6 +1310,34 @@ def test_run_jxa_keeps_recovery_guidance_for_unrelated_process_failures(monkeypa
     assert failure.value.suggestion == "Confirm Calendar.app automation is allowed, then retry."
 
 
+def test_calendar_fallback_mutation_keeps_automation_guidance(monkeypatch, tmp_path):
+    bridge = CalendarBridge(tmp_path / "source.swift", tmp_path)
+    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: subprocess.CompletedProcess(
+        command, 1, "", "execution error: Error: Error: An error occurred. (-1743)",
+    ))
+    with pytest.raises(CalendarBridgeError) as failure:
+        bridge._fallback_delete_event("event-id")
+
+    assert failure.value.error_code == "APPLESCRIPT_FALLBACK_FAILED"
+    assert "System Settings > Privacy & Security > Automation > " in failure.value.suggestion
+    assert " > Calendar." in failure.value.suggestion
+    assert "outcome is unknown" in failure.value.suggestion
+
+
+def test_calendar_wide_fallback_surfaces_an_automation_denial(monkeypatch, tmp_path):
+    bridge = CalendarBridge(tmp_path / "source.swift", tmp_path)
+    monkeypatch.setattr(bridge, "calendar_access_status", lambda: {"can_read_events": False})
+    monkeypatch.setattr(bridge, "_fallback_list_calendars", lambda: {"items": [{"calendar_id": "Work", "title": "Work"}]})
+    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: subprocess.CompletedProcess(
+        command, 1, "", "execution error: Error: Error: An error occurred. (-1743)",
+    ))
+    with pytest.raises(CalendarBridgeError) as failure:
+        bridge.list_events("2026-03-27T09:00:00Z", "2026-03-27T11:00:00Z")
+
+    assert failure.value.error_code == "APPLESCRIPT_FALLBACK_FAILED"
+    assert "System Settings > Privacy & Security > Automation > " in failure.value.suggestion
+
+
 @pytest.mark.parametrize('argument', ['-e', '-s', '--', '-eJSON.stringify({injected:true})'])
 def test_jxa_caller_arguments_never_become_interpreter_options(monkeypatch, argument):
     bridge = CalendarBridge(Path('/tmp/source.swift'), Path('/tmp/helper'))

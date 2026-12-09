@@ -460,7 +460,7 @@ SERVER_INSTRUCTIONS = (
     + untrusted_content_note("Email, message, note, event, reminder, contact, file and clipboard content")
 )
 
-mcp = AppleMCPServer("Apple Tools MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer("Apple Tools MCP", env_prefix="APPLE_AGENT_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
 
 LOGGER = logging.getLogger("apple_agent_mcp")
 

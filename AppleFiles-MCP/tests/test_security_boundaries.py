@@ -282,6 +282,53 @@ def test_refusing_a_link_does_not_disclose_its_target(monkeypatch, layout) -> No
     assert str(layout["private"]) not in result.error.message
 
 
+@pytest.mark.parametrize("spelling", sorted(OUTSIDE))
+def test_recent_files_checks_scope_before_reading_candidate_metadata(monkeypatch, layout, spelling) -> None:
+    _configure(monkeypatch, "safe_readonly")
+    root, private = layout["root"], layout["private"]
+    bridge = tools._bridge()
+    inside = root / "inside.txt"
+
+    def scan(_root):
+        return [(2, OUTSIDE[spelling](root, private)), (1, str(inside))]
+
+    entry = bridge._entry
+
+    def checked_entry(path):
+        assert path == inside
+        return entry(path)
+
+    monkeypatch.setattr(bridge, "_recent_files_for_root", scan)
+    monkeypatch.setattr(bridge, "_entry", checked_entry)
+    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
+
+    result = tools.files_recent_files()
+    assert result.ok is True
+    assert [item.path for item in result.entries] == [str(inside)]
+
+
+@pytest.mark.parametrize("spelling", sorted(OUTSIDE_FOLDER))
+def test_recent_locations_checks_scope_before_reading_parent_metadata(monkeypatch, layout, spelling) -> None:
+    _configure(monkeypatch, "safe_readonly")
+    root, private = layout["root"], layout["private"]
+    bridge = tools._bridge()
+    inside = bridge.file_info(str(root / "inside.txt"))
+    invalid = inside.model_copy(update={"parent": OUTSIDE_FOLDER[spelling](root, private)})
+    entry = bridge._entry
+
+    def checked_entry(path):
+        assert path == root
+        return entry(path)
+
+    monkeypatch.setattr(bridge, "recent_files", lambda limit: [invalid, inside])
+    monkeypatch.setattr(bridge, "_entry", checked_entry)
+    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
+
+    result = tools.files_list_recent_locations()
+    assert result.ok is True
+    assert [item.path for item in result.locations] == [str(root)]
+
+
 def test_listing_order_does_not_depend_on_where_a_link_points(tmp_path) -> None:
     # A link to a folder outside the roots used to sort among the folders, so the
     # order of a listing told a caller whether that outside path was a folder.

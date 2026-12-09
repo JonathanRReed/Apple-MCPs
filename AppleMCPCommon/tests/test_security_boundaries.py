@@ -78,7 +78,7 @@ def enabled_auth(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("APPLE_TEST_MCP_HTTP_AUTH", "1")
     monkeypatch.delenv("APPLE_TEST_MCP_HTTP_TOKEN", raising=False)
-    return tmp_path / ".apple-mcps-http" / "APPLE_TEST_MCP.token"
+    return tmp_path / ".apple-mcps" / "http" / "APPLE_TEST_MCP.token"
 
 
 def _authenticated_app():
@@ -155,3 +155,15 @@ def test_invalid_explicit_token_fails_without_echoing_it(enabled_auth, monkeypat
     assert invalid not in str(caught.value)
     assert invalid not in caplog.text
     assert not enabled_auth.exists()
+
+
+def test_a_token_without_the_switch_still_requires_it(enabled_auth, monkeypatch) -> None:
+    monkeypatch.delenv("APPLE_TEST_MCP_HTTP_AUTH")
+    monkeypatch.setenv("APPLE_TEST_MCP_HTTP_TOKEN", "test-server-token_" * 4)
+    with TestClient(_authenticated_app(), base_url="http://localhost") as client:
+        response = client.post("/mcp", json=INITIALIZE, headers={"accept": "application/json, text/event-stream"})
+    assert response.status_code == 401
+
+    monkeypatch.setenv("APPLE_TEST_MCP_HTTP_AUTH", "0")
+    with pytest.raises(ValueError, match="APPLE_TEST_MCP_HTTP_AUTH=1"):
+        _authenticated_app()

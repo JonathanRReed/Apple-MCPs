@@ -42,11 +42,11 @@ def test_server_http_auth_respects_its_environment_prefix(module, enabled, monke
     tools = import_module(f"{module}.tools")
     server = tools.create_server() if module == "apple_mail_mcp" else tools.mcp
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv(f"{module.upper()}_HTTP_TOKEN", "test-server-token_" * 4)
+    monkeypatch.delenv(f"{module.upper()}_HTTP_AUTH", raising=False)
+    monkeypatch.delenv(f"{module.upper()}_HTTP_TOKEN", raising=False)
     if enabled:
         monkeypatch.setenv(f"{module.upper()}_HTTP_AUTH", "1")
-    else:
-        monkeypatch.delenv(f"{module.upper()}_HTTP_AUTH", raising=False)
+        monkeypatch.setenv(f"{module.upper()}_HTTP_TOKEN", "test-server-token_" * 4)
 
     app = server.streamable_http_app(json_response=True)
     initialize = {
@@ -66,7 +66,7 @@ def test_server_http_auth_respects_its_environment_prefix(module, enabled, monke
         response = client.post("/mcp", json=initialize, headers={**headers, "origin": "http://localhost:3000"})
         assert response.status_code == 200
         assert response.json()["result"]["serverInfo"]["name"] == server.name
-    assert not (tmp_path / ".apple-mcps-http").exists()
+    assert not (tmp_path / ".apple-mcps").exists()
 
 
 if __name__ == "__main__":

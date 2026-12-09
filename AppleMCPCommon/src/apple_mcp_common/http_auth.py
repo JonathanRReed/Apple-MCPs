@@ -49,7 +49,7 @@ def _load_or_create_token(path: Path) -> bytes:
         "Remove any symlink or foreign-owned directory, or run chmod 700 on your own directory, then restart."
     )
     try:
-        directory.mkdir(mode=0o700, exist_ok=True)
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         info = directory.lstat()
     except OSError:
         raise ValueError(repair) from None
@@ -79,20 +79,25 @@ def _load_or_create_token(path: Path) -> bytes:
 
 def load_http_token(env_prefix: str) -> bytes | None:
     auth_var = f"{env_prefix}_HTTP_AUTH"
+    token_var = f"{env_prefix}_HTTP_TOKEN"
     enabled = os.environ.get(auth_var, "").strip().lower()
-    if enabled in {"", "0", "false", "no", "off"}:
+    configured = os.environ.get(token_var)
+    if enabled in {"0", "false", "no", "off"}:
+        if configured is not None:
+            raise ValueError(f"{token_var} is set but {auth_var} turns HTTP authentication off. Set {auth_var}=1 or remove {token_var}.")
         return None
-    if enabled not in {"1", "true", "yes", "on"}:
+    # A token on its own turns authentication on, so a missing switch cannot leave the server open.
+    if enabled == "" and configured is None:
+        return None
+    if enabled not in {"", "1", "true", "yes", "on"}:
         raise ValueError(f"Set {auth_var} to 1 to require a token or 0 to disable HTTP authentication.")
 
-    token_var = f"{env_prefix}_HTTP_TOKEN"
-    configured = os.environ.get(token_var)
     if configured is not None:
         token = os.fsencode(configured)
         if not _valid_token(token):
             raise ValueError(f"{token_var} must contain a bearer token of 43 to 512 characters. Use openssl rand -hex 32.")
         return token
-    return _load_or_create_token(Path.home() / ".apple-mcps-http" / f"{env_prefix}.token")
+    return _load_or_create_token(Path.home() / ".apple-mcps" / "http" / f"{env_prefix}.token")
 
 
 class RequireBearerToken:

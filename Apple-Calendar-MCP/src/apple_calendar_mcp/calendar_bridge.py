@@ -10,7 +10,7 @@ from urllib.parse import unquote
 from apple_calendar_mcp.alarm_validation import validate_alarms
 from apple_calendar_mcp.models import CalendarInfo, EventDetail, EventSummary
 from apple_mcp_common.apple_events import AppleEventFailure, classify_apple_event_error
-from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable
+from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable, run_helper
 
 
 class CalendarBridgeError(Exception):
@@ -123,6 +123,7 @@ CALENDAR_HELPER_BUNDLE = HelperBundle(
 
 
 class CalendarBridge:
+    _HELPER_TIMEOUT_SECONDS = 90
     _JXA_TIMEOUT_SECONDS = 30
 
     def __init__(self, helper_source: Path, helper_build_dir: Path) -> None:
@@ -550,12 +551,14 @@ class CalendarBridge:
     def _run_helper(self, command: str, *args: str) -> dict[str, Any]:
         helper_binary = self._ensure_helper()
         try:
-            completed = subprocess.run(
-                [str(helper_binary), command, *args],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            completed = run_helper([str(helper_binary), command, *args], timeout=self._HELPER_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired as exc:
+            message = "Apple Calendar helper timed out while waiting for EventKit."
+            suggestion = "Retry the request, or confirm Calendar access is available on this Mac."
+            if command.startswith(("create-", "update-", "delete-")):
+                message += " The write outcome is unknown."
+                suggestion = "List or fetch the affected event before retrying."
+            raise CalendarBridgeError("HELPER_TIMEOUT", message, suggestion) from exc
         except OSError as exc:
             raise CalendarBridgeError(
                 "HELPER_UNAVAILABLE",
@@ -1275,6 +1278,8 @@ function run(argv) {
     def _fallback_list_events_across_calendars(self, start_iso: str, end_iso: str, limit: int = 100) -> dict[str, Any]:
         seen_calendar_ids: set[str] = set()
         items: list[dict[str, object]] = []
+        read_calendar = False
+        skipped: CalendarBridgeError | None = None
         for calendar in self.list_calendars():
             calendar_key = calendar.calendar_id or calendar.name
             if not calendar_key or calendar_key in seen_calendar_ids:
@@ -1290,9 +1295,13 @@ function run(argv) {
                 if exc.apple_event_failure and exc.apple_event_failure.kind in {"automation_denied", "automation_consent_required"}:
                     raise
                 if exc.error_code in {"APPLESCRIPT_FALLBACK_FAILED", "APPLESCRIPT_FALLBACK_TIMEOUT"}:
+                    skipped = exc
                     continue
                 raise
+            read_calendar = True
             items.extend(self._dedupe_event_items(payload.get("items", []), limit=remaining))
+        if not read_calendar and skipped is not None:
+            raise skipped
         items.sort(key=lambda item: (str(item.get("start", "")), str(item.get("title", ""))))
         return {"items": self._dedupe_event_items(items, limit=limit)}
 

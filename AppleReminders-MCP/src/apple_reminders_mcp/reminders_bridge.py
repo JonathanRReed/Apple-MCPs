@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable
+from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable, run_helper
 from apple_reminders_mcp.config import load_settings
 from apple_reminders_mcp.models import (
     DeleteReminderListResponse,
@@ -39,6 +39,8 @@ REMINDERS_HELPER_BUNDLE = HelperBundle(
 
 
 class RemindersBridge:
+    _HELPER_TIMEOUT_SECONDS = 90
+
     def __init__(self, helper_source: Path, helper_build_dir: Path) -> None:
         self.helper_source = helper_source
         self.helper_build_dir = helper_build_dir
@@ -178,12 +180,14 @@ class RemindersBridge:
     def _run_helper(self, command: str, *args: str) -> dict[str, Any]:
         helper_binary = self._ensure_helper()
         try:
-            completed = subprocess.run(
-                [str(helper_binary), command, *args],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            completed = run_helper([str(helper_binary), command, *args], timeout=self._HELPER_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired as exc:
+            message = "Apple Reminders helper timed out while waiting for EventKit."
+            suggestion = "Retry the request, or confirm Reminders access is available on this Mac."
+            if command.startswith(("create-", "update-", "delete-")) or command == "set-reminder-completed":
+                message += " The write outcome is unknown."
+                suggestion = "List or fetch the affected reminder or reminder list before retrying."
+            raise RemindersBridgeError("HELPER_TIMEOUT", message, suggestion) from exc
         except OSError as exc:
             raise RemindersBridgeError(
                 "HELPER_UNAVAILABLE",

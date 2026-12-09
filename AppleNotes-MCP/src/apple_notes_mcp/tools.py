@@ -225,7 +225,7 @@ async def notes_recheck_permissions(ctx: Context) -> HealthResponse:
 )
 def notes_list_accounts() -> AccountListResponse | ErrorResponse:
     try:
-        ensure_action_allowed("notes_list_accounts")
+        ensure_action_allowed("notes_list_accounts", filter_folders=True)
         accounts = [account for account in _bridge().list_accounts() if _scope_visible(account.name)]
         return AccountListResponse(accounts=accounts, count=len(accounts))
     except (SafetyError, NotesBridgeError) as exc:
@@ -246,7 +246,7 @@ def notes_list_folders(
     try:
         limit_value = _coerce_int_arg("limit", limit, minimum=1)
         offset_value = _coerce_int_arg("offset", offset, minimum=0)
-        ensure_action_allowed("notes_list_folders", account_name)
+        ensure_action_allowed("notes_list_folders", account_name, filter_folders=True)
         folders = [folder for folder in _bridge().list_folders(account_name=account_name) if _scope_visible(folder.account_name, folder.name)]
         page = folders[offset_value : offset_value + limit_value]
         return FolderListResponse(folders=page, count=len(page))
@@ -275,7 +275,10 @@ def notes_list_notes(
         offset_value = _coerce_int_arg("offset", offset, minimum=0)
         folder_id = folder_id or None
         folder = _folder_info(folder_id)
-        ensure_action_allowed("notes_list_notes", account_name or (folder.account_name if folder is not None else None), folder.name if folder is not None else None)
+        ensure_action_allowed(
+            "notes_list_notes", account_name or (folder.account_name if folder is not None else None),
+            folder.name if folder is not None else None, filter_folders=folder is None,
+        )
         notes = _visible_notes(_bridge().list_notes(account_name=account_name, folder_id=folder_id))
         page = notes[offset_value : offset_value + limit_value]
         return NoteListResponse(notes=page, count=len(page))
@@ -322,7 +325,10 @@ def notes_search_notes(
         offset_value = _coerce_int_arg("offset", offset, minimum=0)
         folder_id = folder_id or None
         folder = _folder_info(folder_id)
-        ensure_action_allowed("notes_search_notes", account_name or (folder.account_name if folder is not None else None), folder.name if folder is not None else None)
+        ensure_action_allowed(
+            "notes_search_notes", account_name or (folder.account_name if folder is not None else None),
+            folder.name if folder is not None else None, filter_folders=folder is None,
+        )
         notes = _visible_notes(_bridge().search_notes(query=query, account_name=account_name, folder_id=folder_id or None, limit=None))
         page = notes[offset_value : offset_value + limit_value]
         return NoteListResponse(notes=page, count=len(page))

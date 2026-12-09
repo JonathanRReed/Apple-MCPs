@@ -3,10 +3,10 @@ on run argv
 	tell application "Notes"
 		try
 			delete note id targetNoteId
-			return "{" & quote & "deleted" & quote & ":true," & quote & "note_id" & quote & ":" & my json_string(targetNoteId) & "}"
-		on error
+		on error number -1728
 			return "{" & quote & "deleted" & quote & ":false," & quote & "note_id" & quote & ":" & my json_string(targetNoteId) & "}"
 		end try
+		return "{" & quote & "deleted" & quote & ":true," & quote & "note_id" & quote & ":" & my json_string(targetNoteId) & "}"
 	end tell
 end run
 

@@ -36,6 +36,23 @@ def _run_probe(tmp_path: Path, run_body: str, handlers: str) -> dict:
 
 
 @on_macos
+@pytest.mark.parametrize("error_number", [-1728, -1743, -10000])
+def test_delete_note_only_suppresses_missing_object(tmp_path, error_number) -> None:
+    source = _source("delete_note").replace('tell application "Notes"', "tell current application")
+    source = source.replace("delete note id targetNoteId", f'error "Simulated deletion failure" number {error_number}')
+    probe = tmp_path / "delete_probe.applescript"
+    probe.write_text(source)
+    result = subprocess.run(["osascript", str(probe), "note-1"], capture_output=True, text=True, timeout=30)
+
+    if error_number == -1728:
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout) == {"deleted": False, "note_id": "note-1"}
+    else:
+        assert result.returncode != 0
+        assert f"({error_number})" in result.stderr
+
+
+@on_macos
 def test_bulk_note_values_build_the_same_json_as_before(tmp_path) -> None:
     run_body = """
 	set createdDate to (current application's NSDate's dateWithTimeIntervalSince1970:1710055800) as date

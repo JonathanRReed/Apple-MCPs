@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from apple_notes_mcp import tools
+from apple_notes_mcp.models import NoteDetail
 from apple_notes_mcp.notes_bridge import AppleNotesBridge, NotesBridgeError
 
 
@@ -44,6 +46,35 @@ def _note_payload(note_id: str, title: str, created_epoch: int = 0) -> dict[str,
         "body_html": "",
         "attachments": [],
     }
+
+
+@pytest.mark.parametrize("denied", [True, False])
+def test_notes_delete_reports_script_result(monkeypatch, tmp_path, denied) -> None:
+    (tmp_path / "delete_note.applescript").touch()
+    bridge = AppleNotesBridge(tmp_path)
+
+    def run(command, **kwargs):
+        assert command == ["osascript", str(tmp_path / "delete_note.applescript"), "note-1"]
+        if denied:
+            return subprocess.CompletedProcess(command, 1, "", "Not authorized to send Apple events to Notes. (-1743)")
+        return subprocess.CompletedProcess(command, 0, '{"deleted":false,"note_id":"note-1"}', "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(bridge, "get_note", lambda note_id: NoteDetail.model_validate(_note_payload(note_id, "Title")))
+    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
+
+    if denied:
+        with pytest.raises(NotesBridgeError) as failure:
+            bridge.delete_note("note-1")
+        assert failure.value.error_code == "PERMISSION_DENIED"
+        result = tools.notes_delete_note("note-1")
+        assert result.ok is False
+        assert result.error.error_code == "PERMISSION_DENIED"
+    else:
+        assert bridge.delete_note("note-1") is False
+        result = tools.notes_delete_note("note-1")
+        assert result.ok is True
+        assert result.deleted is False
 
 
 def test_search_notes_derives_tags(monkeypatch) -> None:

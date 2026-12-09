@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from apple_reminders_mcp import reminders_bridge
 from apple_reminders_mcp.reminders_bridge import RemindersBridge, RemindersBridgeError
 
 
@@ -66,10 +67,33 @@ def test_execution_uses_the_path_returned_by_ensure(monkeypatch, tmp_path):
         bridge.helper_binary = tmp_path / "other-version"
         return selected
 
-    def run(command, **kwargs):
+    def run_helper(command, *, timeout):
         assert command[0] == str(selected)
         return subprocess.CompletedProcess(command, 0, '{"ok":true}', "")
 
     monkeypatch.setattr(bridge, "_ensure_helper", ensure)
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(reminders_bridge, "run_helper", run_helper)
     assert bridge._run_helper("test") == {"ok": True}
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_reminders_helper_reports_timeout(monkeypatch, tmp_path, write):
+    bridge = RemindersBridge(tmp_path / "source.swift", tmp_path)
+    monkeypatch.setattr(bridge, "_ensure_helper", lambda: tmp_path / "helper")
+
+    def run_helper(command, *, timeout):
+        assert timeout > 60
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    monkeypatch.setattr(reminders_bridge, "run_helper", run_helper)
+    with pytest.raises(RemindersBridgeError) as failure:
+        if write:
+            bridge.set_completed("reminder-id", True)
+        else:
+            bridge.list_lists()
+
+    assert failure.value.error_code == "HELPER_TIMEOUT"
+    assert ("outcome is unknown" in failure.value.message) is write
+    if write:
+        assert "List or fetch" in failure.value.suggestion
+        assert "before retrying" in failure.value.suggestion

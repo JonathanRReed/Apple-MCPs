@@ -9,6 +9,7 @@ from urllib.parse import quote, unquote
 
 import pytest
 
+from apple_calendar_mcp import calendar_bridge as calendar_bridge_module
 from apple_calendar_mcp.calendar_bridge import CalendarBridge, CalendarBridgeError
 
 _EVENT_PAYLOAD = {
@@ -1177,6 +1178,33 @@ def test_jxa_provider_marker_is_private_and_untrusted_alias_is_not_accepted(monk
     assert resolved == {}
 
 
+@pytest.mark.parametrize("write", [False, True])
+def test_calendar_helper_times_out_without_automation_fallback(monkeypatch, tmp_path, write):
+    bridge = CalendarBridge(tmp_path / "source.swift", tmp_path)
+    monkeypatch.setattr(bridge, "_ensure_helper", lambda: tmp_path / "helper")
+
+    def run_helper(command, *, timeout):
+        assert timeout > 60
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    def no_fallback(command, **kwargs):
+        raise AssertionError("Timeout triggered an automation fallback")
+
+    monkeypatch.setattr(calendar_bridge_module, "run_helper", run_helper)
+    monkeypatch.setattr(subprocess, "run", no_fallback)
+    with pytest.raises(CalendarBridgeError) as failure:
+        if write:
+            bridge.delete_event("event-id")
+        else:
+            bridge.calendar_access_status()
+
+    assert failure.value.error_code == "HELPER_TIMEOUT"
+    assert ("outcome is unknown" in failure.value.message) is write
+    if write:
+        assert "List or fetch" in failure.value.suggestion
+        assert "before retrying" in failure.value.suggestion
+
+
 def test_run_jxa_keeps_recovery_guidance_for_unrelated_process_failures(monkeypatch):
     bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(
@@ -1217,6 +1245,38 @@ def test_calendar_wide_fallback_surfaces_an_automation_denial(monkeypatch, tmp_p
 
     assert failure.value.error_code == "APPLESCRIPT_FALLBACK_FAILED"
     assert "System Settings > Privacy & Security > Automation > " in failure.value.suggestion
+
+
+@pytest.mark.parametrize("one_calendar_answers", [False, True])
+@pytest.mark.parametrize("timeout_code", ["APPLESCRIPT_FALLBACK_TIMEOUT", "APPLESCRIPT_FALLBACK_FAILED"])
+def test_calendar_wide_fallback_reports_timeout_only_when_no_calendar_answers(
+    monkeypatch, tmp_path, one_calendar_answers, timeout_code,
+):
+    bridge = CalendarBridge(tmp_path / "source.swift", tmp_path)
+    monkeypatch.setattr(bridge, "calendar_access_status", lambda: {"can_read_events": False})
+    monkeypatch.setattr(bridge, "_fallback_list_calendars", lambda: {
+        "items": [{"calendar_id": name, "title": name} for name in ("Work", "Home")],
+    })
+    queried = []
+
+    def run(command, **kwargs):
+        calendar = command[-2]
+        queried.append(calendar)
+        if one_calendar_answers and calendar == "Home":
+            return subprocess.CompletedProcess(command, 0, '{"items":[]}', "")
+        if timeout_code == "APPLESCRIPT_FALLBACK_TIMEOUT":
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        return subprocess.CompletedProcess(command, 1, "", "Apple Event timed out. (-1712)")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    start, end = "2026-03-27T09:00:00Z", "2026-03-27T11:00:00Z"
+    if one_calendar_answers:
+        assert bridge.list_events(start, end) == []
+    else:
+        with pytest.raises(CalendarBridgeError) as failure:
+            bridge.list_events(start, end)
+        assert failure.value.error_code == timeout_code
+    assert queried == ["Work", "Home"]
 
 
 @pytest.mark.parametrize('argument', ['-e', '-s', '--', '-eJSON.stringify({injected:true})'])

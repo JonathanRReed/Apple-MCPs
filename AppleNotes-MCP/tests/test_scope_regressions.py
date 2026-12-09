@@ -7,6 +7,7 @@ from apple_notes_mcp import tools
 from apple_notes_mcp.config import load_settings
 from apple_notes_mcp.models import AttachmentInfo, FolderInfo, NoteDetail
 from apple_notes_mcp.notes_bridge import AppleNotesBridge, NotesBridgeError
+from apple_notes_mcp.permissions import SafetyError, ensure_action_allowed
 
 
 def note(folder, **extra):
@@ -58,6 +59,14 @@ def test_resource_and_unscoped_tool_reads_obey_scope(scoped):
     assert [n.name for n in tools.notes_list_folders().folders] == ['Work']
     with pytest.raises(tools.SafetyError, match='allowed folder'):
         tools.notes_note_resource('Private')
+
+
+@pytest.mark.parametrize('action', ['notes_get_note', 'notes_delete_note'])
+def test_folder_allowlist_refuses_missing_metadata(scoped, action):
+    with pytest.raises(SafetyError) as failure:
+        ensure_action_allowed(action, 'iCloud', None)
+
+    assert failure.value.error_code == 'FOLDER_BLOCKED'
 
 
 @pytest.mark.parametrize('operation', [tools.notes_update_note])

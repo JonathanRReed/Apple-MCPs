@@ -1152,7 +1152,7 @@ def mail_search_messages(
         query=query,
         mailbox=mailbox,
         unread_only=unread_only,
-        limit=_coerce_int_arg("limit", limit, minimum=1),
+        limit=limit,
         account=account,
     )
 
@@ -1162,7 +1162,7 @@ def mail_get_message(message_id: str) -> MailMessageRecord | MailErrorResponse:
 
 
 def mail_get_thread(message_id: str, limit: int | str = 25) -> MailThreadRecord | MailErrorResponse:
-    return _mail_get_thread(message_id=message_id, limit=_coerce_int_arg("limit", limit, minimum=1))
+    return _mail_get_thread(message_id=message_id, limit=limit)
 
 
 def mail_compose_draft(
@@ -1261,7 +1261,7 @@ def mail_reply_latest_in_thread(
         body=body,
         reply_all=reply_all,
         from_account=from_account,
-        limit=_coerce_int_arg("limit", limit, minimum=1),
+        limit=limit,
     )
 
 
@@ -1275,7 +1275,7 @@ def mail_archive_thread(
         message_id=message_id,
         archive_mailbox=archive_mailbox,
         archive_account=archive_account,
-        limit=_coerce_int_arg("limit", limit, minimum=1),
+        limit=limit,
     )
 
 
@@ -3109,8 +3109,8 @@ def messages_list_conversations(
 def messages_get_conversation(chat_id: str, limit: int | str = 50, offset: int | str = 0) -> ConversationResponse | MessagesErrorResponse:
     response = _messages_get_conversation(
         chat_id=chat_id,
-        limit=_coerce_int_arg("limit", limit, minimum=1),
-        offset=_coerce_int_arg("offset", offset, minimum=0),
+        limit=limit,
+        offset=offset,
     )
     if isinstance(response, ConversationResponse):
         response.contact_names_status = annotate_conversations([response.conversation], _CONTACT_NAMES)

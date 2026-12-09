@@ -100,23 +100,6 @@ def test_apple_get_prompt_fallback(monkeypatch) -> None:
     assert payload["messages"][0]["content"]["text"] == "hello"
 
 
-def test_aio_messages_get_conversation_accepts_string_limit(monkeypatch) -> None:
-    captured: dict[str, object] = {}
-
-    def fake_get_conversation(chat_id: str, limit: int = 50, offset: int = 0):
-        captured["chat_id"] = chat_id
-        captured["limit"] = limit
-        captured["offset"] = offset
-        return {"ok": True}
-
-    monkeypatch.setattr(tools, "_messages_get_conversation", fake_get_conversation)
-
-    result = tools.messages_get_conversation("chat-guid-1", limit="3", offset="1")
-
-    assert result == {"ok": True}
-    assert captured == {"chat_id": "chat-guid-1", "limit": 3, "offset": 1}
-
-
 def test_apple_send_message_interactive_resolves_contact_name(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
@@ -1583,3 +1566,26 @@ def test_hidden_reply_or_forward_to_a_drafts_message_is_refused_without_reaching
     assert result.ok is False
     assert result.error_code == "DRAFT_SOURCE_UNSUPPORTED"
     assert "mail_compose_draft" in result.suggestion
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda: tools.mail_search_messages("invoice", limit="many"), id="mail_search_messages"),
+        pytest.param(lambda: tools.mail_get_thread("id-1", limit="many"), id="mail_get_thread"),
+        pytest.param(lambda: tools.mail_reply_latest_in_thread("id-1", "Thanks", limit="many"), id="mail_reply_latest_in_thread"),
+        pytest.param(lambda: tools.mail_archive_thread("id-1", limit="many"), id="mail_archive_thread"),
+        pytest.param(lambda: tools.messages_get_conversation("chat-1", limit="many"), id="messages_get_conversation"),
+    ],
+)
+def test_delegated_tool_reports_a_bad_limit_as_invalid_input(monkeypatch, call) -> None:
+    from apple_mail_mcp import mail_bridge
+    from apple_messages_mcp import tools as messages_tools
+
+    monkeypatch.setattr(mail_bridge, "run", lambda command, **kwargs: pytest.fail("Mail must not be reached"))
+    monkeypatch.setattr(messages_tools, "_db_bridge", lambda: pytest.fail("chat.db must not be read"))
+
+    result = call()
+
+    assert result.ok is False
+    assert getattr(result, "error", result).error_code == "INVALID_INPUT"

@@ -2,30 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import shutil
-import sys
 from pathlib import Path
 from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-COMMON_PATHS = [
-    ROOT_DIR / "AppleMCPCommon" / "src",
-    ROOT_DIR / "AppleFiles-MCP" / "src",
-    ROOT_DIR / "AppleSystem-MCP" / "src",
-    ROOT_DIR / "AppleMaps-MCP" / "src",
-    ROOT_DIR / "AppleContacts-MCP" / "src",
-    ROOT_DIR / "AppleMail-MCP" / "src",
-    ROOT_DIR / "AppleMessages-MCP" / "src",
-    ROOT_DIR / "AppleNotes-MCP" / "src",
-    ROOT_DIR / "AppleReminders-MCP" / "src",
-    ROOT_DIR / "AppleShortcuts-MCP" / "src",
-    ROOT_DIR / "Apple-Calendar-MCP" / "src",
-    ROOT_DIR / "Apple-Tools-MCP" / "src",
-]
-
-for path in reversed(COMMON_PATHS):
-    if str(path) not in sys.path:
-        sys.path.insert(0, str(path))
-
 
 SERVER_SPECS = [
     {"module": "apple_files_mcp.tools", "attr": "TOOL_DISCOVERY", "catalog": "files.json"},

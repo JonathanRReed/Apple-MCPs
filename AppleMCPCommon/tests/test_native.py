@@ -326,7 +326,6 @@ def test_same_source_fallback_publish_never_replaces_the_winner(monkeypatch, tmp
 RELAUNCHING_HELPER = """
 import signal, subprocess, sys
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-open(sys.argv[1], "w").write(str(child.pid))
 
 def stop(number, frame):
     child.send_signal(number)
@@ -334,17 +333,17 @@ def stop(number, frame):
     sys.exit(1)
 
 signal.signal(signal.SIGTERM, stop)
+print(child.pid, flush=True)
 child.wait()
 """
 
 
-def test_a_timed_out_helper_takes_its_relaunched_child_with_it(tmp_path) -> None:
-    pid_file = tmp_path / "child.pid"
-    with pytest.raises(subprocess.TimeoutExpired):
-        run_helper([sys.executable, "-c", RELAUNCHING_HELPER, str(pid_file)], timeout=1)
+def test_a_timed_out_helper_takes_its_relaunched_child_with_it() -> None:
+    with pytest.raises(subprocess.TimeoutExpired) as timed_out:
+        run_helper([sys.executable, "-c", RELAUNCHING_HELPER], timeout=3)
 
     with pytest.raises(ProcessLookupError):
-        os.kill(int(pid_file.read_text()), 0)
+        os.kill(int(timed_out.value.stdout), 0)
 
 
 def test_run_helper_returns_output_and_status() -> None:

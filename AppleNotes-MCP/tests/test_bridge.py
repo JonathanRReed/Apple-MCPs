@@ -8,6 +8,27 @@ import pytest
 from apple_notes_mcp.notes_bridge import AppleNotesBridge, NotesBridgeError
 
 
+@pytest.mark.parametrize("stderr", [
+    "list_accounts.applescript: execution error: Not authorized to send Apple events to Notes. (-1743)",
+    "list_accounts.applescript: execution error: NotesにApple Eventsを送信する権限がありません。 (-1743)",
+])
+def test_notes_automation_denial_names_the_settings_switch(monkeypatch, tmp_path, stderr):
+    (tmp_path / "list_accounts.applescript").touch()
+    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: subprocess.CompletedProcess(command, 1, "", stderr))
+    with pytest.raises(NotesBridgeError) as failure:
+        AppleNotesBridge(tmp_path).list_accounts()
+
+    assert failure.value.error_code == "PERMISSION_DENIED"
+    assert "System Settings > Privacy & Security > Automation > " in failure.value.suggestion
+    assert " > Notes." in failure.value.suggestion
+
+
+def test_notes_does_not_mistake_an_unrelated_automation_error_for_denial(tmp_path):
+    failure = AppleNotesBridge(tmp_path)._map_script_error("Notes automation returned malformed data")
+
+    assert failure.error_code == "APPLESCRIPT_EXECUTION_FAILED"
+
+
 def _note_payload(note_id: str, title: str, created_epoch: int = 0) -> dict[str, object]:
     return {
         "note_id": note_id,

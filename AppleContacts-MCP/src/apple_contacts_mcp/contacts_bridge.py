@@ -14,6 +14,7 @@ from typing import Any, Literal
 from apple_contacts_mcp.config import load_settings
 from apple_contacts_mcp.models import ContactDetail, ContactMethod, ContactSummary, CreateContactResponse, DeleteContactResponse, DuplicateCandidateGroup, DuplicateEvidence, ResolvedRecipientResponse
 from apple_contacts_mcp.phone_matching import MIN_PHONE_DIGITS, is_email, normalize_email, normalize_phone, phone_parts, same_email, same_phone
+from apple_mcp_common.apple_events import classify_apple_event_error
 from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable
 
 METHOD_FIELD_SEPARATOR = "\x1f"
@@ -515,7 +516,7 @@ class AppleContactsBridge:
             return ContactsBridgeError(
                 "APPLESCRIPT_TIMEOUT",
                 f"AppleScript exceeded the {timeout:g}-second timeout.",
-                "Ensure Contacts.app is responsive and try again.",
+                "The action may still complete. Check the contact in Contacts before retrying.",
             )
         return ContactsBridgeError(
             "HELPER_TIMEOUT",
@@ -577,21 +578,24 @@ class AppleContactsBridge:
                         str(payload.get("message") or "The Contacts helper failed."),
                         str(suggestion) if suggestion else None,
                     )
+        failure = classify_apple_event_error(error_text, "Contacts") if self.helper_source is None else None
+        if failure and failure.kind == "automation_denied":
+            return ContactsBridgeError("PERMISSION_DENIED", error_text, failure.suggestion)
         lowered = error_text.lower()
         if "notes cannot be written" in lowered:
             return ContactsBridgeError("CONTACT_NOTE_UNAVAILABLE", error_text, "Leave note empty, or select APPLE_CONTACTS_MCP_BACKEND=applescript.")
-        if "not authorized" in lowered or ("contacts" in lowered and "not allowed" in lowered):
+        if failure is None and ("not authorized" in lowered or ("contacts" in lowered and "not allowed" in lowered)):
             return ContactsBridgeError(
                 "PERMISSION_DENIED",
                 "macOS denied access to Contacts.",
                 "Allow Contacts access for the host app or terminal and retry.",
             )
-        if "can't get person" in lowered or "can’t get person" in lowered:
+        if (failure is None or failure.kind == "object_not_found") and ("can't get person" in lowered or "can’t get person" in lowered):
             return ContactsBridgeError("CONTACT_NOT_FOUND", error_text, "Search contacts first to discover a valid contact id.")
         return ContactsBridgeError(
             "APPLESCRIPT_EXECUTION_FAILED",
             error_text or "AppleScript execution failed.",
-            "Inspect Contacts.app state and the AppleScript file, then retry.",
+            failure.suggestion if failure else "Inspect Contacts.app state and the AppleScript file, then retry.",
         )
 
     def _normalize_summary(self, raw_contact: dict[str, Any]) -> ContactSummary:

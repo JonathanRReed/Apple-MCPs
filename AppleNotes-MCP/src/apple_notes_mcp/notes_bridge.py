@@ -8,6 +8,7 @@ from functools import lru_cache
 from html import escape as html_escape
 from pathlib import Path
 
+from apple_mcp_common.apple_events import classify_apple_event_error
 from apple_notes_mcp.config import load_settings
 from apple_notes_mcp.models import AccountInfo, AttachmentInfo, FolderInfo, NoteDetail, NoteSummary
 
@@ -271,14 +272,22 @@ class AppleNotesBridge:
         return payload
 
     def _map_script_error(self, error_text: str) -> NotesBridgeError:
+        failure = classify_apple_event_error(error_text, "Notes")
+        if failure and failure.kind == "automation_denied":
+            return NotesBridgeError("PERMISSION_DENIED", error_text, failure.suggestion)
         lowered = error_text.lower()
-        if "not authorized" in lowered or "automation" in lowered:
+        if failure is None and "not authorized" in lowered:
             return NotesBridgeError("PERMISSION_DENIED", "macOS denied automation access to Notes.", "Allow automation access for the process running this server and retry.")
-        if "can't get note" in lowered or "can’t get note" in lowered:
-            return NotesBridgeError("NOTE_NOT_FOUND", error_text, "List notes first to discover valid note ids.")
-        if "can't get folder" in lowered or "can’t get folder" in lowered:
-            return NotesBridgeError("FOLDER_NOT_FOUND", error_text, "List folders first to discover valid folder ids.")
-        return NotesBridgeError("APPLESCRIPT_EXECUTION_FAILED", error_text or "AppleScript execution failed.", "Inspect Notes.app state and the AppleScript file, then retry.")
+        if failure is None or failure.kind == "object_not_found":
+            if "can't get note" in lowered or "can’t get note" in lowered:
+                return NotesBridgeError("NOTE_NOT_FOUND", error_text, "List notes first to discover valid note ids.")
+            if "can't get folder" in lowered or "can’t get folder" in lowered:
+                return NotesBridgeError("FOLDER_NOT_FOUND", error_text, "List folders first to discover valid folder ids.")
+        return NotesBridgeError(
+            "APPLESCRIPT_EXECUTION_FAILED",
+            error_text or "AppleScript execution failed.",
+            failure.suggestion if failure else "Inspect Notes.app state and the AppleScript file, then retry.",
+        )
 
     def _normalize_summary(
         self,

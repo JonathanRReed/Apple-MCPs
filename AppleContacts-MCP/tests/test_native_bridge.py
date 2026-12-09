@@ -27,6 +27,18 @@ def test_entitlement_failure_has_specific_code():
     assert bridge._map_script_error('Notes cannot be written: special entitlement').error_code == 'CONTACT_NOTE_UNAVAILABLE'
 
 
+@pytest.mark.parametrize("stderr", [
+    "list_contacts.applescript: execution error: Not authorized to send Apple events to Contacts. (-1743)",
+    "list_contacts.applescript: execution error: Keine Berechtigung zum Senden von Apple-Events an Contacts. (-1743)",
+])
+def test_contacts_automation_denial_names_the_settings_switch(tmp_path, stderr):
+    failure = AppleContactsBridge(tmp_path)._map_script_error(stderr)
+
+    assert failure.error_code == "PERMISSION_DENIED"
+    assert "System Settings > Privacy & Security > Automation > " in failure.suggestion
+    assert " > Contacts." in failure.suggestion
+
+
 @pytest.mark.parametrize('restore_source', [False, True])
 def test_compiles_hashed_snapshot_when_source_changes_during_compile(tmp_path, monkeypatch, restore_source):
     source = tmp_path / 'bridge.swift'

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import ClassVar, TypedDict
 
+from apple_mcp_common.apple_events import classify_apple_event_error
 from apple_mcp_common.safety import how_to_set
 from apple_system_mcp.config import GUI_ALLOWED_APPS_ENV_VAR, GUI_ALLOWED_APPS_TITLE, load_settings
 from apple_system_mcp.models import AppRecord, BatteryStatus
@@ -93,7 +94,7 @@ class SystemBridge:
         "up": 126,
     }
 
-    def _run(self, *command: str, input_text: str | None = None) -> str:
+    def _run(self, *command: str, input_text: str | None = None, activation_target: str | None = None) -> str:
         try:
             result = subprocess.run(
                 list(command),
@@ -109,6 +110,9 @@ class SystemBridge:
             raise SystemBridgeError("COMMAND_FAILED", f"Could not run {command[0]}: {exc}", "Run this server on macOS.") from exc
         except subprocess.CalledProcessError as exc:
             stderr = exc.stderr.strip() or exc.stdout.strip()
+            failure = classify_apple_event_error(stderr, "System Events", other_target=activation_target) if command[0] == "osascript" else None
+            if failure and failure.kind == "automation_denied":
+                raise SystemBridgeError("AUTOMATION_PERMISSION_REQUIRED", stderr, failure.suggestion) from exc
             stderr_lower = stderr.lower()
             if "not allowed assistive access" in stderr_lower or "access for assistive devices" in stderr_lower:
                 raise SystemBridgeError(
@@ -128,19 +132,25 @@ class SystemBridge:
                     "The target application did not become frontmost, so no input was sent.",
                     "Bring the target application to the front (background-only apps cannot receive GUI input) and retry.",
                 ) from exc
-            raise SystemBridgeError("COMMAND_FAILED", stderr or "System command failed.", "Check macOS privacy permissions and retry.") from exc
+            raise SystemBridgeError(
+                "COMMAND_FAILED", stderr or "System command failed.",
+                failure.suggestion if failure else "Check macOS privacy permissions and retry.",
+            ) from exc
         except subprocess.TimeoutExpired as exc:
-            raise SystemBridgeError("COMMAND_TIMEOUT", f"System command timed out: {command[0]}", "Retry the request.") from exc
+            suggestion = "Retry the request."
+            if command[0] == "osascript":
+                suggestion = "The action may still complete. Check the affected app for the result before retrying."
+            raise SystemBridgeError("COMMAND_TIMEOUT", f"System command timed out: {command[0]}", suggestion) from exc
         return result.stdout.strip()
 
-    def _run_osascript(self, lines: list[str], args: list[str] | None = None) -> str:
+    def _run_osascript(self, lines: list[str], args: list[str] | None = None, *, activation_target: str | None = None) -> str:
         command = ["osascript"]
         for line in lines:
             command.extend(["-e", line])
         if args:
             command.append("--")
             command.extend(args)
-        return self._run(*command)
+        return self._run(*command, activation_target=activation_target)
 
     def _write_defaults(self, domain: str, key: str, value_flag: str, value: str, current_host: bool = False) -> None:
         command = ["defaults"]
@@ -523,6 +533,7 @@ class SystemBridge:
                 "end run",
             ],
             args=[target_app.name],
+            activation_target=target_app.name,
         )
         return target_app, [item.strip() for item in raw.splitlines() if item.strip()]
 
@@ -555,6 +566,7 @@ class SystemBridge:
                 "end run",
             ],
             args=[target_app.name, *menu_path, target_app.bundle_id or ""],
+            activation_target=target_app.name,
         )
         return target_app
 
@@ -589,6 +601,7 @@ class SystemBridge:
                 "end run",
             ],
             args=[target_app.name, key_value, target_app.bundle_id or ""],
+            activation_target=target_app.name,
         )
         return target_app
 
@@ -607,6 +620,7 @@ class SystemBridge:
                 "end run",
             ],
             args=[target_app.name, text, target_app.bundle_id or ""],
+            activation_target=target_app.name,
         )
         return target_app
 
@@ -649,6 +663,7 @@ class SystemBridge:
                 "end run",
             ],
             args=[target_app.name, label or "", description or "", str(index), target_app.bundle_id or ""],
+            activation_target=target_app.name,
         )
         return target_app
 
@@ -690,6 +705,7 @@ class SystemBridge:
                 "end run",
             ],
             args=[target_app.name, label or "", value, description or "", target_app.bundle_id or ""],
+            activation_target=target_app.name,
         )
         return target_app
 

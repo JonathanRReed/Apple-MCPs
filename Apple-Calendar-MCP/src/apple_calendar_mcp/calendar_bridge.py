@@ -9,15 +9,19 @@ from urllib.parse import unquote
 
 from apple_calendar_mcp.alarm_validation import validate_alarms
 from apple_calendar_mcp.models import CalendarInfo, EventDetail, EventSummary
+from apple_mcp_common.apple_events import AppleEventFailure, classify_apple_event_error
 from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable
 
 
 class CalendarBridgeError(Exception):
-    def __init__(self, error_code: str, message: str, suggestion: str | None = None) -> None:
+    def __init__(
+        self, error_code: str, message: str, suggestion: str | None = None, *, apple_event_failure: AppleEventFailure | None = None,
+    ) -> None:
         super().__init__(message)
         self.error_code = error_code
         self.message = message
         self.suggestion = suggestion
+        self.apple_event_failure = apple_event_failure
 
 
 class EventDeletion(NamedTuple):
@@ -1228,8 +1232,12 @@ function run(argv) {
             payload = self._run_jxa(script, *args, timeout=self._JXA_TIMEOUT_SECONDS)
         except CalendarBridgeError as error:
             if mutation and error.error_code in {"APPLESCRIPT_FALLBACK_FAILED", "APPLESCRIPT_FALLBACK_TIMEOUT", "INVALID_HELPER_OUTPUT"}:
-                raise CalendarBridgeError(error.error_code, error.message,
-                    "The mutation outcome is unknown. Inspect the affected event in Calendar.app before retrying.") from error
+                if error.apple_event_failure and error.apple_event_failure.kind == "timeout":
+                    raise
+                warning = "The mutation outcome is unknown. Inspect the affected event in Calendar.app before retrying."
+                if error.apple_event_failure:
+                    warning = f"{error.apple_event_failure.suggestion} {warning}"
+                raise CalendarBridgeError(error.error_code, error.message, warning) from error
             raise
         if mutation and not payload:
             raise CalendarBridgeError("INVALID_HELPER_OUTPUT", "Calendar returned no mutation result.",
@@ -1281,6 +1289,8 @@ function run(argv) {
             try:
                 payload = self._fallback_list_events(start_iso, end_iso, calendar_id=calendar_key, limit=remaining)
             except CalendarBridgeError as exc:
+                if exc.apple_event_failure and exc.apple_event_failure.kind in {"automation_denied", "automation_consent_required", "timeout"}:
+                    raise
                 if exc.error_code in {"APPLESCRIPT_FALLBACK_FAILED", "APPLESCRIPT_FALLBACK_TIMEOUT"}:
                     continue
                 raise
@@ -1339,10 +1349,13 @@ function run(argv) {
                     "The alert outcome is unknown. No individual alerts were deleted. Inspect this event in Calendar.app before retrying.")
             if "ALARM_RESTORE_FAILED" in completed.stderr:
                 raise CalendarBridgeError("ALARM_RESTORE_FAILED", "Calendar rejected the alert change and could not remove alerts added during the attempt.", "The alert outcome is unknown. Inspect this event in Calendar.app before retrying.")
+            message = completed.stderr.strip() or output or "Calendar AppleScript fallback failed."
+            failure = classify_apple_event_error(message, "Calendar")
             raise CalendarBridgeError(
                 "APPLESCRIPT_FALLBACK_FAILED",
-                completed.stderr.strip() or output or "Calendar AppleScript fallback failed.",
-                "Confirm Calendar.app automation is allowed, then retry.",
+                message,
+                failure.suggestion if failure else "Confirm Calendar.app automation is allowed, then retry.",
+                apple_event_failure=failure,
             )
         if not output:
             return {}

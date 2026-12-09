@@ -304,7 +304,8 @@ def sandbox(monkeypatch, tmp_path: Path):
                 summary="archive",
                 undo_supported=True,
                 undo_tool="mail_move_message",
-                undo_arguments={"message_id": "Account|Archive|1", "target_mailbox": "INBOX", "target_account": "Account"},
+                undo_arguments={"message_id": "Account|INBOX|1", "target_mailbox": "INBOX", "target_account": "Account"},
+                result={"message_id": "Account|INBOX|1", "moved": True, "target_mailbox": "Archive"},
             ),
             AssistantActionRecord(
                 action_id="undo-tampered", action_type="x", created_at="2026-01-01T00:00:00Z", summary="tampered", undo_supported=True, undo_tool="files_delete_path", undo_arguments={"path": "/"}
@@ -423,7 +424,7 @@ def test_safe_manage_sends_no_mail_through_any_tool(sandbox) -> None:
     assert result.ok is False and "APPLE_MAIL_MCP_SAFETY_PROFILE" in result.error.message
 
 
-@pytest.mark.parametrize("action_id", ["undo-note", "undo-reminder", "undo-archive"])
+@pytest.mark.parametrize("action_id", ["undo-note", "undo-reminder"])
 def test_undo_is_held_to_the_domain_safety_mode(sandbox, action_id) -> None:
     sandbox["set_mode"]("safe_readonly")
 
@@ -435,6 +436,20 @@ def test_undo_is_held_to_the_domain_safety_mode(sandbox, action_id) -> None:
     assert status[action_id] == "failed"
 
 
+def test_legacy_archive_undo_does_not_move_mail(sandbox) -> None:
+    sandbox["set_mode"]("full_access")
+
+    result = tools.apple_undo_action("undo-archive")
+    action = next(item for item in tools.apple_list_recent_actions().actions if item.action_id == "undo-archive")
+
+    assert result.ok is False
+    assert result.error.error_code == "UNDO_NOT_SUPPORTED"
+    assert "Archive" in result.error.message
+    assert action.undo_supported is False
+    assert action.undo_status == "not_supported"
+    assert _writes(sandbox["log"]) == []
+
+
 def test_undoing_a_created_reminder_needs_full_access(sandbox) -> None:
     sandbox["set_mode"]("safe_manage")
     result = tools.apple_undo_action("undo-reminder")
@@ -442,7 +457,7 @@ def test_undoing_a_created_reminder_needs_full_access(sandbox) -> None:
     assert _writes(sandbox["log"]) == []
 
 
-def test_undo_dispatches_only_to_its_three_known_tools(sandbox) -> None:
+def test_undo_dispatches_only_to_known_tools(sandbox) -> None:
     # A history file edited to name another tool cannot turn undo into a delete.
     sandbox["set_mode"]("full_access")
     result = tools.apple_undo_action("undo-tampered")

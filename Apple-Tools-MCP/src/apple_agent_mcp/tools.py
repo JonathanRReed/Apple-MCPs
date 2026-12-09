@@ -550,7 +550,14 @@ def _history_path() -> Path:
 
 
 def _get_action_history() -> list[AssistantActionRecord]:
-    return load_action_history(_history_path())
+    actions = load_action_history(_history_path())
+    for action in actions:
+        if action.action_type == "archive_message" and action.undo_status != "undone":
+            action.undo_supported = False
+            action.undo_status = "not_supported"
+            action.undo_tool = None
+            action.undo_arguments = None
+    return actions
 
 
 def _save_action_history(actions: list[AssistantActionRecord]) -> list[AssistantActionRecord]:
@@ -1812,7 +1819,7 @@ def apple_preview_archive_message(
                 "archive_mailbox": archive_mailbox,
                 "archive_account": archive_account,
             },
-            undo_supported=True,
+            undo_supported=False,
         )
     except StateStoreError as exc:
         return _apple_error_response(exc.error_code, exc.message, exc.suggestion)
@@ -2052,13 +2059,7 @@ def apple_archive_message(
             "The message was moved; do not move it again.",
             "archive_message",
             f"Moved '{message.subject or message.message_id}' from {message.mailbox} to {target_mailbox}.",
-            undo_supported=True,
-            undo_tool="mail_move_message",
-            undo_arguments={
-                "message_id": message_id,
-                "target_mailbox": message.mailbox,
-                "target_account": message.account,
-            },
+            undo_supported=False,
             result=_to_jsonable(result),
         )
         if warnings:
@@ -2101,6 +2102,13 @@ def apple_undo_action(action_id: Annotated[str, Field(description="action_id fro
                 f"Assistant action '{action_id}' was not found.",
                 "Call apple_list_recent_actions to inspect the available action ids.",
             )
+        if action.action_type == "archive_message" and action.undo_status != "undone":
+            mailbox = action.result.get("target_mailbox") or "the archive mailbox"
+            return _apple_error_response(
+                "UNDO_NOT_SUPPORTED",
+                f"Archive cannot be undone automatically. The message was moved to {mailbox}.",
+                "Mail gave the message a new id when it moved. Find it with mail_search_messages in that mailbox, then move it back with mail_move_message.",
+            )
         if not action.undo_supported or not action.undo_tool or action.undo_arguments is None:
             return _apple_error_response(
                 "UNDO_NOT_SUPPORTED",
@@ -2114,13 +2122,7 @@ def apple_undo_action(action_id: Annotated[str, Field(description="action_id fro
                 "Pick a different action id.",
             )
 
-        if action.undo_tool == "mail_move_message":
-            undo_result = mail_move_message(**action.undo_arguments)
-            if isinstance(undo_result, MailErrorResponse):
-                updated = action.model_copy(update={"undo_status": "failed"})
-                _update_action_record(updated)
-                return _apple_error_response(undo_result.error_code, undo_result.message, None)
-        elif action.undo_tool == "reminders_delete_reminder":
+        if action.undo_tool == "reminders_delete_reminder":
             undo_result = reminders_delete_reminder(**action.undo_arguments)
             if isinstance(undo_result, RemindersErrorResponse):
                 updated = action.model_copy(update={"undo_status": "failed"})
@@ -2139,8 +2141,7 @@ def apple_undo_action(action_id: Annotated[str, Field(description="action_id fro
                 "Use apple_list_recent_actions to inspect the action history.",
             )
 
-        # These report a refused delete or move as a normal result, not an error.
-        if getattr(undo_result, "deleted", True) is False or getattr(undo_result, "moved", True) is False:
+        if getattr(undo_result, "deleted", True) is False:
             updated = action.model_copy(update={"undo_status": "failed"})
             _update_action_record(updated)
             return _apple_error_response(

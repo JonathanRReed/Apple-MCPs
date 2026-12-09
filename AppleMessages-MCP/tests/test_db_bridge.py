@@ -3,6 +3,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
+
 from apple_messages_mcp.messages_db_bridge import MessagesDBBridge, decode_attributed_body
 
 
@@ -90,6 +92,25 @@ def test_list_conversations_returns_summary(tmp_path) -> None:
     assert conversations[0].participants[0].address == "+15551234567"
 
 
+def test_list_conversations_pages_over_unread_chats(tmp_path) -> None:
+    db_path = tmp_path / "chat.db"
+    _build_fixture(db_path)
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.executemany(
+            "INSERT INTO chat VALUES (?, ?, NULL, NULL, 'iMessage')",
+            [(index, f"chat-guid-{index}") for index in range(2, 8)],
+        )
+        conn.executemany(
+            "INSERT INTO message VALUES (?, ?, 1, 'hello', NULL, 'iMessage', ?, ?, ?, 0)",
+            [(index + 1, f"msg-{index + 1}", index + 1, index == 7, 4 <= index < 7) for index in range(2, 8)],
+        )
+        conn.executemany("INSERT INTO chat_message_join VALUES (?, ?)", [(index, index + 1) for index in range(2, 8)])
+    bridge = MessagesDBBridge(db_path)
+
+    assert [chat.chat_id for chat in bridge.list_conversations(limit=2, unread_only=True)] == ["chat-guid-3", "chat-guid-2"]
+    assert [chat.chat_id for chat in bridge.list_conversations(limit=2, offset=2, unread_only=True)] == ["chat-guid-1"]
+
+
 def test_get_message_and_attachments(tmp_path) -> None:
     db_path = tmp_path / "chat.db"
     _build_fixture(db_path)
@@ -161,6 +182,28 @@ def test_search_matches_attributed_body_text_but_not_archive_internals(tmp_path)
     assert [message.message_id for message in bridge.search_messages(query="DINNER")] == ["msg-3"]
     assert [message.message_id for message in bridge.search_messages(query="hello")] == ["msg-1"]
     assert bridge.search_messages(query="NSDictionary") == []
+
+
+@pytest.mark.parametrize(
+    ("query", "match", "other"),
+    [("100%", "100% done", "1000 done"), ("a_b", "a_b", "axb"), ("a!%b", "a!%b", "a!xb")],
+)
+def test_search_treats_like_metacharacters_literally(tmp_path, query, match, other) -> None:
+    db_path = tmp_path / "chat.db"
+    _build_fixture(db_path)
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.executemany(
+            "INSERT INTO message VALUES (?, ?, 1, ?, ?, 'iMessage', ?, 0, 1, 0)",
+            [
+                (3, "text-match", match, None, 3),
+                (4, "subject-match", None, match, 4),
+                (5, "text-other", other, None, 5),
+                (6, "subject-other", None, other, 6),
+            ],
+        )
+    bridge = MessagesDBBridge(db_path)
+
+    assert [message.message_id for message in bridge.search_messages(query=query)] == ["subject-match", "text-match"]
 
 
 def test_decode_attributed_body_strips_attachment_placeholders_and_accepts_str() -> None:

@@ -48,7 +48,6 @@ class AppleMapsBridge:
             raise MapsBridgeError(exc.error_code, str(exc), suggestion) from exc
 
     def _run_helper(self, command: str, payload: dict[str, object]) -> dict[str, Any]:
-        # Decoded helper JSON; callers validate the shape with the response models.
         executable = self._ensure_helper()
         try:
             result = subprocess.run(

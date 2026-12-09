@@ -7,6 +7,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, InputRequiredResult
 from starlette.applications import Starlette
 
+from apple_mcp_common.confirmation import ConfirmationRounds
 from apple_mcp_common.http_auth import RequireBearerToken, load_http_token
 from apple_mcp_common.runtime import loopback_transport_security
 
@@ -41,6 +42,7 @@ class AppleMCPServer(MCPServer[Any]):
     def __init__(self, *args: Any, env_prefix: str | None = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._env_prefix = env_prefix
+        self._confirmation_rounds = ConfirmationRounds()
 
     def streamable_http_app(self, *, transport_security: TransportSecuritySettings | None = None, host: str = "127.0.0.1", **kwargs: Any) -> Starlette:
         if transport_security is None:
@@ -55,7 +57,7 @@ class AppleMCPServer(MCPServer[Any]):
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
     ) -> CallToolResult | InputRequiredResult:
-        result = await super().call_tool(name, arguments, context)
+        result = await self._confirmation_rounds.run(super().call_tool, name, arguments, context)
         if not isinstance(result, CallToolResult):
             return result
         tool = self._tool_manager.get_tool(name)

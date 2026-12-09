@@ -285,6 +285,18 @@ on quotedOriginal(theMessage)
     return "On " & originalDate & ", " & originalSender & " wrote:" & linefeed & linefeed & "> " & my replaceText(originalText, linefeed, linefeed & "> ")
 end quotedOriginal
 
+-- Returns the first address Mail put on the reply that the user was not shown, or "".
+on firstUnapprovedAddress(actualAddresses, approvedText)
+    set previousDelimiters to AppleScript's text item delimiters
+    set AppleScript's text item delimiters to ASCII character 29
+    set approvedAddresses to text items of approvedText
+    set AppleScript's text item delimiters to previousDelimiters
+    repeat with actualAddress in actualAddresses
+        if (actualAddress as text) is not in approvedAddresses then return actualAddress as text
+    end repeat
+    return ""
+end firstUnapprovedAddress
+
 on run argv
     set accountName to item 1 of argv
     set mailboxName to item 2 of argv
@@ -299,6 +311,9 @@ on run argv
     -- "false" hides a saved draft's window so none is left on screen.
     set showDraft to true
     if (count of argv) ≥ 8 then set showDraft to ((item 8 of argv) is not "false")
+    -- The addresses the user approved in a confirmation. Empty means no confirmation was asked.
+    set approvedText to ""
+    if (count of argv) ≥ 9 then set approvedText to item 9 of argv
 
     set fieldSeparator to ASCII character 31
     set recordSeparator to ASCII character 30
@@ -358,6 +373,11 @@ on run argv
     set draftSaved to false
     set draftVisible to true
     tell application "Mail"
+        if sendNow and approvedText is not "" then
+            -- Mail chooses the reply's recipients. Send only if the user saw every one.
+            set actualAddresses to (address of every to recipient of replyMessage) & (address of every cc recipient of replyMessage) & (address of every bcc recipient of replyMessage)
+            if my firstUnapprovedAddress(actualAddresses, approvedText) is not "" then error "REPLY_RECIPIENTS_NOT_APPROVED"
+        end if
         if sendNow then
             send replyMessage
         else

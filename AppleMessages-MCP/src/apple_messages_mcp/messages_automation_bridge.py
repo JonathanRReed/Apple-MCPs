@@ -179,7 +179,7 @@ class MessagesAutomationBridge:
         if "\0" in f"{recipient}{file_path}{text or ''}":
             raise MessagesAutomationBridgeError("INVALID_INPUT", "recipient, file_path and text must not contain a NUL character", "Remove the character and retry.")
 
-        attachment = self._ensure_attachment_allowed(file_path)
+        attachment = self.resolve_attachment(file_path)
         wanted, _ = self._service_preference(service_name, None)
         try:
             known_transfers = set(self._outgoing_transfers())
@@ -307,7 +307,7 @@ class MessagesAutomationBridge:
                 )
             time.sleep(_TRANSFER_POLL_SECONDS)
 
-    def _ensure_attachment_allowed(self, path: str) -> Path:
+    def resolve_attachment(self, path: str) -> Path:
         # An attachment leaves this Mac, so like every other file tool it stays
         # inside the allowed folders. The resolved path is what gets sent, so
         # `..` and symbolic links cannot leave them.

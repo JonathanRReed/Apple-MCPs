@@ -13,6 +13,7 @@ from types import FunctionType
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
+from anyio.to_thread import run_sync
 from mcp import types
 from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
 from mcp.server.mcpserver import Context
@@ -2886,7 +2887,7 @@ async def apple_send_message_interactive(
                 )
             )
         recipient = resolved.recipient_value
-    return messages_send_message(recipient=recipient, text=text)
+    return await run_sync(lambda: messages_send_message(recipient=recipient, text=text))
 
 
 @mcp.tool(

@@ -4,6 +4,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal, cast
 
+from apple_mcp_common.confirmation import confirmation_enabled
+
+CONFIRMATION_ENV_VAR = "APPLE_MESSAGES_MCP_CONFIRM_SENDS"
+
 SafetyMode = Literal["safe_readonly", "safe_manage", "full_access"]
 VALID_SAFETY_MODES = frozenset({"safe_readonly", "safe_manage", "full_access"})
 
@@ -17,6 +21,7 @@ class Settings:
     log_level: str
     transport: str
     allowed_roots: tuple[Path, ...]
+    confirm_sends: bool = False
 
 
 def _default_roots() -> tuple[Path, ...]:
@@ -56,5 +61,6 @@ def load_settings() -> Settings:
         db_path=Path(os.environ.get("APPLE_MESSAGES_MCP_DB_PATH", str(Path.home() / "Library" / "Messages" / "chat.db"))).expanduser(),
         log_level=os.environ.get("APPLE_MESSAGES_MCP_LOG_LEVEL", "INFO").strip().upper() or "INFO",
         transport=os.environ.get("APPLE_MESSAGES_MCP_TRANSPORT", "stdio").strip().lower() or "stdio",
+        confirm_sends=confirmation_enabled(CONFIRMATION_ENV_VAR),
         allowed_roots=_parse_roots(os.environ.get("APPLE_MESSAGES_MCP_ALLOWED_ROOTS"), os.environ.get("APPLE_FILES_MCP_ALLOWED_ROOTS")),
     )

@@ -69,6 +69,8 @@ This builds one workspace environment with every server's entry point in `.venv/
 }
 ```
 
+To ask before sending a message, reply or file, add `"APPLE_MESSAGES_MCP_CONFIRM_SENDS": "1"` to the server's `env` block and restart the client. With confirmation on, clients that can't show MCP forms cannot send through these tools. Confirmation is off by default. Use `"0"` to turn it off. A blank or mistyped value keeps it on.
+
 Running from a clone instead? Use `/path/to/Apple-MCPs/AppleMessages-MCP/start.sh` as the command with empty `args`.
 
 </details>

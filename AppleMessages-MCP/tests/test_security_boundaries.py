@@ -213,3 +213,14 @@ def test_attachment_escapes_through_the_tool_are_refused(monkeypatch, folders, e
 
     assert result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
     assert folders["reached"] == []
+
+
+def test_required_confirmation_without_forms_blocks_messages_sends(monkeypatch):
+    _configure(monkeypatch, "full_access", APPLE_MESSAGES_MCP_CONFIRM_SENDS="1")
+    bridge, outcomes = _sweep(monkeypatch)
+
+    assert not bridge.sends()
+    for action in MANAGE_ACTIONS:
+        error = json.loads(outcomes[action])["result"]["error"]
+        assert error["error_code"] == "CONFIRMATION_UNAVAILABLE"
+        assert "APPLE_MESSAGES_MCP_CONFIRM_SENDS" in error["message"]

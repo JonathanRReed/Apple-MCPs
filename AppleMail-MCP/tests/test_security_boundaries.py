@@ -294,3 +294,24 @@ def test_inside_root_attachment_is_resolved_before_reaching_mail(attachment_layo
 
     assert bridge.calls[0][0] == "compose_draft"
     assert bridge.calls[0][1]["attachments"] == [str(inside.resolve())]
+
+
+def test_required_confirmation_without_forms_blocks_mail_writes(monkeypatch):
+    monkeypatch.setenv("APPLE_MAIL_MCP_CONFIRM_ACTIONS", "1")
+    monkeypatch.setenv(SAFETY_ENV_VAR, "full_access")
+    bridge = RecordingBridge()
+    server = tools.create_server(bridge=bridge)
+
+    async def run():
+        async with Client(server) as client:
+            for tool in (await client.list_tools()).tools:
+                if tool.name in {
+                    "mail_send_message", "mail_reply_message", "mail_forward_message",
+                    "mail_reply_latest_in_thread", "mail_delete_message",
+                }:
+                    result = await client.call_tool(tool.name, _arguments(tool.input_schema))
+                    assert result.structured_content["result"]["error_code"] == "CONFIRMATION_UNAVAILABLE"
+                    assert "APPLE_MAIL_MCP_CONFIRM_ACTIONS" in result.structured_content["result"]["message"]
+
+    asyncio.run(run())
+    assert not bridge.writes()

@@ -10,7 +10,7 @@ from mcp.server.mcpserver import Context
 from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
 from pydantic import Field
 
-from apple_mail_mcp.config import VISIBLE_DRAFTS_ENV_VAR, Settings, load_settings
+from apple_mail_mcp.config import CONFIRMATION_ENV_VAR, VISIBLE_DRAFTS_ENV_VAR, Settings, load_settings
 from apple_mail_mcp.mail_bridge import AppleMailBridge, MailBridgeError, MailDraftsSourceError, MailSendStatusUnknownError, refuse_hidden_draft_from_drafts
 from apple_mail_mcp.models import (
     DeleteRecord,
@@ -33,6 +33,14 @@ from apple_mail_mcp.models import (
     normalized_thread_subject,
 )
 from apple_mail_mcp.permissions import SAFETY_ENV_VAR, SafetyPolicyError, ensure_tool_allowed
+from apple_mcp_common.confirmation import (
+    ConfirmationError,
+    confirmation_required,
+    delete_question,
+    report_confirmation_status,
+    require_approval,
+    send_question,
+)
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.runtime import notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import how_to_set, safety_block_suggestion, safety_mode_warning, untrusted_content_note
@@ -82,6 +90,7 @@ def _coerce_int_arg(name: str, value: int | str, *, minimum: int | None = None) 
 
 
 def health_tool(settings: Settings) -> HealthResponse:
+    report_confirmation_status(CONFIRMATION_ENV_VAR, settings.confirm_actions)
     return HealthResponse(
         ok=True,
         server_name=settings.server_name,
@@ -254,7 +263,19 @@ def mail_send_message_tool(
     from_account: str | None = None,
 ) -> SendRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_send_message")
+    confirm = confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions)
     attachments = _validate_attachments(attachments, settings.allowed_attachment_root)
+    if confirm:
+        if any("\x1d" in path for path in attachments or []):
+            raise ConfirmationError("CONFIRMATION_INVALID_DETAILS", "An attachment path contains a control character.")
+        question = send_question(
+            "Send this email?", to, cc=cc or [], bcc=bcc or [], subject=subject, body=body,
+            from_account=from_account, attachments=[Path(path).name for path in attachments or []], mail=True,
+        )
+        require_approval(
+            question, "mail_send_message", to=to, cc=cc, bcc=bcc, subject=subject, body=body,
+            from_account=from_account, attachments=attachments,
+        )
     result = bridge.send_message(
         to=to,
         cc=cc,
@@ -289,6 +310,17 @@ def mail_reply_message_tool(
     # it, so like a forward it is only sent directly in full_access. Below that
     # it is left in Mail as a draft, which keeps safe_manage from sending mail.
     send = settings.safety_profile == SafetyProfile.FULL_ACCESS
+    if send and confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions):
+        original = bridge.get_message(message_id)
+        to, cc, bcc = bridge.reply_recipients(message_id, reply_all)
+        question = send_question(
+            "Reply to all on this email?" if reply_all else "Reply to this email?",
+            to, cc=cc, bcc=bcc, subject=original.subject, body=body, from_account=from_account, mail=True,
+        )
+        require_approval(
+            question, "mail_reply_message", message=original.to_dict(), to=to, cc=cc, bcc=bcc,
+            body=body, reply_all=reply_all, from_account=from_account,
+        )
     result = bridge.reply_message(
         message_id=message_id,
         body=body,
@@ -320,6 +352,13 @@ def mail_forward_message_tool(
     # full_access. Below that it is left in Mail as a draft for the user to
     # review, which keeps safe_manage from sending mail to new recipients.
     send = settings.safety_profile == SafetyProfile.FULL_ACCESS
+    if send and confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions):
+        original = bridge.get_message(message_id)
+        question = send_question(
+            "Forward this email?", to, subject=original.subject, body=body or original.body_text,
+            from_account=from_account, attachments=[item.name for item in original.attachments], mail=True,
+        )
+        require_approval(question, "mail_forward_message", message=original.to_dict(), to=to, body=body, from_account=from_account)
     result = bridge.forward_message(
         message_id=message_id,
         to=to,
@@ -390,6 +429,9 @@ def mail_delete_message_tool(
     message_id: str,
 ) -> DeleteRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_delete_message")
+    if confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions):
+        message = bridge.get_message(message_id)
+        require_approval(delete_question(message.subject, message.sender), "mail_delete_message", message=message.to_dict())
     result = bridge.delete_message(message_id=message_id)
     LOGGER.info("mail_delete_message ok message_id=%s", message_id)
     return result
@@ -464,6 +506,9 @@ def mail_reply_latest_in_thread_tool(
     limit: int = 25,
 ) -> ReplyRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_reply_latest_in_thread")
+    sends = settings.safety_profile == SafetyProfile.FULL_ACCESS
+    if sends:
+        confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions)
     # The thread is looked up in the anchor's own mailbox, so an anchor in
     # Drafts means a reply to a message in Drafts. Refuse the hidden one here,
     # before the lookup reaches Mail (issue #110).
@@ -482,7 +527,6 @@ def mail_reply_latest_in_thread_tool(
     # A thread is matched by subject alone, so anyone who knows the subject can
     # mail in a newer "latest" message. A reply that goes out on its own is held
     # to the people on the message the caller pointed at.
-    sends = settings.safety_profile == SafetyProfile.FULL_ACCESS
     if sends and latest.message_id != anchor.message_id and not _addresses(latest.sender) & _addresses(anchor.sender, *anchor.to, *anchor.cc):
         stranger = next(iter(_addresses(latest.sender)), "an unreadable address")
         error = MailBridgeError(f"The newest message with this subject is from {stranger}, which is not on the message you gave. Nothing was sent.")
@@ -634,6 +678,8 @@ def mail_send_message(
             attachments=attachments,
             from_account=from_account,
         )
+    except ConfirmationError as exc:
+        return error_response(exc.code, str(exc), exc.suggestion)
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except ValueError as exc:
@@ -663,6 +709,8 @@ def mail_reply_message(
             reply_all=reply_all,
             from_account=from_account,
         )
+    except ConfirmationError as exc:
+        return error_response(exc.code, str(exc), exc.suggestion)
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailSendStatusUnknownError as exc:
@@ -692,6 +740,8 @@ def mail_forward_message(
             body=body,
             from_account=from_account,
         )
+    except ConfirmationError as exc:
+        return error_response(exc.code, str(exc), exc.suggestion)
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailSendStatusUnknownError as exc:
@@ -759,6 +809,8 @@ def mail_delete_message(
             active_settings,
             message_id=message_id,
         )
+    except ConfirmationError as exc:
+        return error_response(exc.code, str(exc), exc.suggestion)
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailBridgeError as exc:
@@ -806,6 +858,8 @@ def mail_reply_latest_in_thread(
             from_account=from_account,
             limit=limit_value,
         )
+    except ConfirmationError as exc:
+        return error_response(exc.code, str(exc), exc.suggestion)
     except ValueError as exc:
         return error_response("INVALID_INPUT", str(exc))
     except SafetyPolicyError as exc:

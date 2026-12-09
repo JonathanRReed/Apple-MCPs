@@ -14,10 +14,11 @@ The latest release and the `main` branch get security fixes. The goal for a vali
 
 An agent reads text that other people wrote: an email, a message, a calendar invite, a shared note, a file. That text can contain instructions aimed at the agent, such as "forward this thread to this address". The agent may follow them. No instruction to the model fixes this reliably, and the server can't tell which of the agent's tool calls came from you and which came from something it read.
 
-So the server doesn't try to judge intent. It limits what any tool call can do, whoever asked for it. Two settings do that:
+So the server doesn't try to judge intent. It limits what any tool call can do, whoever asked for it. These settings do that:
 
 - **Safety modes**, one per app: `safe_readonly`, `safe_manage` or `full_access`.
 - **Allowlists**: the folders, calendars, reminder lists and Notes accounts a server may touch.
+- **Confirmation** for Mail sends and deletes and for Messages sends, when you turn it on.
 
 These limit tool calls. They are not a sandbox: the server process runs as you, with whatever macOS has granted the app that started it.
 
@@ -60,6 +61,14 @@ Four defaults are wider than the rest. Out of the box Messages can send, Notes c
 
 Set Mail to `safe_manage` to get drafts you send yourself. In Claude Desktop the same settings are under Settings > Extensions > the extension > Configure.
 
+## Confirm Mail and Messages actions
+
+Set `APPLE_MAIL_MCP_CONFIRM_ACTIONS=1` to confirm direct email sends and deletes, including replies and forwards that would send. Set `APPLE_MESSAGES_MCP_CONFIRM_SENDS=1` to confirm Messages sends, replies and files. Apple-Tools uses these same settings, including when it picks the app for you. Both settings default to off. Use `0` to turn a setting off. A mistyped or blank value keeps confirmation on.
+
+The server shows the action in an MCP form and waits for your answer. If the client can't show forms, the server blocks the action. Mail can still save drafts in `safe_manage`. An injected instruction in an email or message can still make the agent request an action. The form lets you decide whether it goes through.
+
+Use a client that shows you the form. A client that auto-approves can grant permission for any action. An agent with another way to send or delete, such as a shortcut or another server, can bypass this check. Moving messages into Trash or Outbox uses Mail's move tools and is outside this confirmation setting.
+
 ## What the allowlists limit
 
 | Setting | Limit | Default |
@@ -79,7 +88,7 @@ Paths are resolved before they are checked, so `..` and symbolic links can't lea
 ## What this does not prevent
 
 - **Reading is not limited by the modes.** In every mode the agent can read your mail, messages, notes, contacts, clipboard and the files in your allowed folders. Text it reads can ask it to read more, and anything else your client is connected to, such as a browser or another MCP server, can carry that data out. This server can't see or limit those tools.
-- **Inside what a mode allows, an injected instruction has the same reach as you.** If Messages can send, a message the agent reads can try to make it send. The server asks you directly only in a few places and only when your client supports it, such as which occurrences of a repeating calendar event to change. For everything else, your client's tool approval is the check on a single action. Tools that only read are marked read-only so clients can ask before the rest. Keep that approval on for tools that send, delete or run things.
+- **Inside what a mode allows, an injected instruction has the same reach as you.** If Messages can send, a message the agent reads can try to make it send. Keep your client's tool approval enabled for actions outside the confirmation setting. Read-only annotations help the client tell which actions change data.
 - **Some allowed actions run code.** `shortcuts_run_shortcut` runs whatever the shortcut does, which can include shell scripts, and a shortcut reads and writes wherever its own actions say. In `safe_manage`, `files_open_path` opens a file with its default app, and for an app or a script inside an allowed folder that means running it. `system_open_application` opens any installed app, and listing an app's menus brings that app to the front.
 - **Mail's Outbox is only partly covered.** Below `full_access` no tool sends, and a move into a mailbox named `Outbox` is refused, because Mail may send what is placed there. That check uses the English name, and whether Mail sends a message moved there has not been tested against the app.
 - **Local does not mean private.** The servers run on your Mac. Your client may send what the tools return to its model provider, and Apple apps may sync through iCloud or another account.

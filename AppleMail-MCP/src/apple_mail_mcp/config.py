@@ -5,10 +5,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from apple_mail_mcp.models import SafetyProfile
+from apple_mcp_common.confirmation import confirmation_enabled
 
 SUPPORTED_TRANSPORTS = {"stdio", "streamable-http"}
 DEFAULT_SCRIPT_TIMEOUT_SECONDS = 120
 MIN_SCRIPT_TIMEOUT_SECONDS = 5
+CONFIRMATION_ENV_VAR = "APPLE_MAIL_MCP_CONFIRM_ACTIONS"
 VISIBLE_DRAFTS_ENV_VAR = "APPLE_MAIL_MCP_VISIBLE_DRAFTS"
 
 
@@ -25,6 +27,7 @@ class Settings:
     default_search_limit: int = 10
     visible_drafts: bool = True
     script_timeout_seconds: int = DEFAULT_SCRIPT_TIMEOUT_SECONDS
+    confirm_actions: bool = False
 
 
 def _parse_bool(value: str | None, default: bool) -> bool:
@@ -87,5 +90,6 @@ def load_settings() -> Settings:
         allowed_attachment_root=allowed_attachment_root,
         default_search_limit=default_search_limit,
         visible_drafts=_parse_bool(os.getenv(VISIBLE_DRAFTS_ENV_VAR), True),
+        confirm_actions=confirmation_enabled(CONFIRMATION_ENV_VAR),
         script_timeout_seconds=_parse_script_timeout(os.getenv("APPLE_MAIL_MCP_SCRIPT_TIMEOUT_SECONDS")),
     )

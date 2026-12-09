@@ -99,6 +99,8 @@ This builds one uv workspace environment with the unified entrypoint at `.venv/b
 
 These values are the defaults for `uvx` and `pip` installs, so you only need the lines you want to change. With these values, replies and forwards are saved as drafts for you to send. To let the assistant send email itself, set `APPLE_MAIL_MCP_SAFETY_PROFILE` to `full_access`. The Claude Desktop bundle defaults Mail to `full_access`, as earlier bundles did; change it under Settings > Extensions > Apple Tools > Configure. Restart the client after changing `env`.
 
+Add `"APPLE_MAIL_MCP_CONFIRM_ACTIONS": "1"` to the server's `env` block to ask before sending or deleting email. Add `"APPLE_MESSAGES_MCP_CONFIRM_SENDS": "1"` to ask before sending a message, reply or file. The unified server uses these same settings for its routing tools, and `apple_health` includes enabled settings in `_meta["apple-mcp/confirmation"]`.
+
 Running from a clone instead? Use `/path/to/Apple-MCPs/Apple-Tools-MCP/start.sh` as the command with empty `args`.
 
 </details>

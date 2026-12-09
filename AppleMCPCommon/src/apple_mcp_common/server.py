@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import cached_property
 from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -7,6 +8,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, InputRequiredResult
 from starlette.applications import Starlette
 
+from apple_mcp_common.confirmation import ConfirmationRounds
 from apple_mcp_common.runtime import loopback_transport_security
 
 
@@ -37,6 +39,10 @@ class AppleMCPServer(MCPServer[Any]):
     not only the three spellings the SDK protects by default.
     """
 
+    @cached_property
+    def _confirmation_rounds(self) -> ConfirmationRounds:
+        return ConfirmationRounds()
+
     def streamable_http_app(self, *, transport_security: TransportSecuritySettings | None = None, host: str = "127.0.0.1", **kwargs: Any) -> Starlette:
         if transport_security is None:
             transport_security = loopback_transport_security(host)
@@ -45,7 +51,7 @@ class AppleMCPServer(MCPServer[Any]):
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
     ) -> CallToolResult | InputRequiredResult:
-        result = await super().call_tool(name, arguments, context)
+        result = await self._confirmation_rounds.run(super().call_tool, name, arguments, context)
         if not isinstance(result, CallToolResult):
             return result
         tool = self._tool_manager.get_tool(name)

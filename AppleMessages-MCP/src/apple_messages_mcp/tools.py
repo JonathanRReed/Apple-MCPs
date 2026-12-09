@@ -8,11 +8,18 @@ from mcp.server.mcpserver import Context
 from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
 from pydantic import Field
 
+from apple_mcp_common.confirmation import (
+    ConfirmationError,
+    confirmation_required,
+    report_confirmation_status,
+    require_approval,
+    send_question,
+)
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.runtime import notify_resources_changed, require_loopback_host
 from apple_mcp_common.safety import safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
-from apple_messages_mcp.config import load_settings
+from apple_messages_mcp.config import CONFIRMATION_ENV_VAR, load_settings
 from apple_messages_mcp.messages_automation_bridge import (
     MessagesAutomationBridge,
     MessagesAutomationBridgeError,
@@ -182,6 +189,7 @@ def messages_draft_reply_prompt() -> str:
 )
 def messages_health() -> HealthResponse:
     settings = load_settings()
+    report_confirmation_status(CONFIRMATION_ENV_VAR, settings.confirm_sends)
     history_access, history_error, automation_access, automation_error = _access_diagnostics()
     caps = MessagesCapabilities(
         can_read_history=history_access,
@@ -398,8 +406,13 @@ def messages_send_message(
 ) -> SendResponse | ErrorResponse:
     try:
         ensure_action_allowed("messages_send_message")
+        if confirmation_required(CONFIRMATION_ENV_VAR, load_settings().confirm_sends):
+            question = send_question("Send this message?", [recipient], body=text)
+            require_approval(question, "messages_send_message", recipient=recipient, text=text, service=service_name)
         result = _automation_bridge().send_message(recipient=recipient, text=text, service_name=service_name)
         return SendResponse(**result)
+    except ConfirmationError as exc:
+        return _error_response(exc.code, str(exc), exc.suggestion)
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except MessagesAutomationBridgeError as exc:
@@ -431,16 +444,23 @@ def messages_reply_in_conversation(
 ) -> SendResponse | ErrorResponse:
     try:
         ensure_action_allowed("messages_reply_in_conversation")
+        confirm = confirmation_required(CONFIRMATION_ENV_VAR, load_settings().confirm_sends)
         participants = _db_bridge().participant_addresses_for_chat(chat_id)
         if len(participants) == 1:
+            services = _thread_service_preference(_db_bridge().latest_service_for_chat(chat_id))
+            if confirm:
+                question = send_question("Reply to this Messages conversation?", participants, body=text)
+                require_approval(question, "messages_reply_in_conversation", chat_id=chat_id, to=participants,
+                                 text=text, service=service_name, services=services)
             result = _automation_bridge().send_message(
-                recipient=participants[0],
-                text=text,
-                service_name=service_name,
-                services=_thread_service_preference(_db_bridge().latest_service_for_chat(chat_id)),
+                recipient=participants[0], text=text, service_name=service_name, services=services,
             )
         elif len(participants) > 1:
             _ensure_group_service_matches(chat_id, service_name)
+            if confirm:
+                question = send_question("Reply to this Messages group?", participants, body=text)
+                require_approval(question, "messages_reply_in_conversation", chat_id=chat_id, to=participants,
+                                 text=text, service=service_name)
             result = _automation_bridge().send_to_group(chat_id=chat_id, text=text)
         else:
             return _error_response(
@@ -453,6 +473,8 @@ def messages_reply_in_conversation(
         response = SendResponse(**result)
         response.chat_id = response.chat_id or chat_id
         return response
+    except ConfirmationError as exc:
+        return _error_response(exc.code, str(exc), exc.suggestion)
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except MessagesDBBridgeError as exc:
@@ -475,8 +497,18 @@ def messages_send_attachment(
 ) -> SendResponse | ErrorResponse:
     try:
         ensure_action_allowed("messages_send_attachment")
-        result = _automation_bridge().send_attachment(recipient=recipient, file_path=file_path, text=text, service_name=service_name)
+        confirm = confirmation_required(CONFIRMATION_ENV_VAR, load_settings().confirm_sends)
+        bridge = _automation_bridge()
+        if confirm:
+            attachment = bridge.resolve_attachment(file_path)
+            file_path = str(attachment)
+            question = send_question("Send this Messages attachment?", [recipient], body=text, attachments=[attachment.name])
+            require_approval(question, "messages_send_attachment", recipient=recipient, file_path=file_path,
+                             text=text, service=service_name)
+        result = bridge.send_attachment(recipient=recipient, file_path=file_path, text=text, service_name=service_name)
         return SendResponse(**result)
+    except ConfirmationError as exc:
+        return _error_response(exc.code, str(exc), exc.suggestion)
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except MessagesAutomationBridgeError as exc:

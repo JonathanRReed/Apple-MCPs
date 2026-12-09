@@ -162,6 +162,7 @@ These are policies enforced by the Python MCP server, not a macOS sandbox. Direc
 
 - `tools/list` returns the full Calendar tool surface. Context-constrained clients can use `search_tools` first, then `get_tool_info` for the Calendar tool they need.
 - Before creating events, confirm the date, time, duration, and title with the user
+- When you create an event or list events in a time window, times without a UTC offset use your Mac's local time zone on the dates you enter.
 - Use Calendar for scheduled time blocks, meetings, and appointments
 
 ## Related
@@ -179,6 +180,8 @@ Event detail and list responses include alarm metadata. EventKit reports relativ
 Thanks to LightSpeedSpirit for the original event-alarm contribution in [PR #26](https://github.com/JonathanRReed/Apple-MCPs/pull/26).
 
 ### Repeating events
+
+Creating a repeating event requires native Calendar access. If Calendar automation is the only option, the server returns `UNSUPPORTED_OPERATION` before attempting to create the event through automation.
 
 Every occurrence of a repeating event shares one `event_id`, so `calendar_update_event` and `calendar_delete_event` take two optional arguments that say which occurrences a write covers. `calendar_list_events` marks these events with `recurring: true`.
 

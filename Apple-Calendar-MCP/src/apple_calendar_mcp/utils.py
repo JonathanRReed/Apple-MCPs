@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import NamedTuple
 
 
@@ -7,17 +7,13 @@ class EventIdentity(NamedTuple):
     uid: str
 
 
-def _local_tzinfo():
-    return datetime.now().astimezone().tzinfo
-
-
 def parse_iso_datetime(value: str) -> datetime:
     normalized = value.strip()
     if normalized.endswith("Z"):
         normalized = f"{normalized[:-1]}+00:00"
     parsed = datetime.fromisoformat(normalized)
     if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=_local_tzinfo())
+        return parsed.astimezone()
     return parsed
 
 
@@ -30,7 +26,7 @@ def iso_to_epoch_seconds(value: str) -> int:
 
 
 def epoch_seconds_to_iso(value: int | float) -> str:
-    return datetime.fromtimestamp(float(value), tz=_local_tzinfo()).isoformat(timespec="seconds")
+    return datetime_to_iso(datetime.fromtimestamp(float(value), tz=UTC))
 
 
 def build_event_id(calendar_name: str, uid: str) -> str:

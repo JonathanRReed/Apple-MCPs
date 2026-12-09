@@ -3,7 +3,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 
 class SafetyProfile(str, Enum):
@@ -72,6 +74,7 @@ class MessageRecord(MessageSummary):
     cc: list[str] = field(default_factory=list)
     body_text: str = ""
     attachments: list[AttachmentRecord] = field(default_factory=list)
+    body_unavailable: Annotated[bool, Field(description="True if the body could not be read. You can try again.")] = False
 
     def to_dict(self) -> dict[str, Any]:
         result = super().to_dict()
@@ -81,6 +84,7 @@ class MessageRecord(MessageSummary):
                 "cc": self.cc,
                 "body_text": self.body_text,
                 "attachments": [attachment.to_dict() for attachment in self.attachments],
+                "body_unavailable": self.body_unavailable,
             }
         )
         return result

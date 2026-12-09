@@ -19,9 +19,10 @@ RECORD_SEPARATOR = "\x1e"
 
 
 class MailBridgeError(Exception):
-    def __init__(self, message: str, suggestion: str | None = None) -> None:
+    def __init__(self, message: str, suggestion: str | None = None, *, code: str | None = None) -> None:
         super().__init__(message)
         self.suggestion = suggestion
+        self.code = code
 
 
 class MailScriptTimeoutError(MailBridgeError):
@@ -230,6 +231,15 @@ class AppleMailBridge:
                 result = self._run_osascript(script_path, args)
         if result.returncode != 0:
             message = result.stderr.strip() or result.stdout.strip() or f"AppleScript '{script_name}' failed."
+            if script_name in {"send_message.applescript", "reply_message.applescript", "forward_message.applescript"}:
+                if message.endswith("NO_RECIPIENTS (-2700)"):
+                    raise MailBridgeError("The message has no recipients. Nothing was sent.", code="NO_RECIPIENTS")
+                if message.endswith("SEND_NOT_CONFIRMED (-2700)"):
+                    raise MailBridgeError(
+                        "Mail did not confirm the send. The message may still have gone out. "
+                        "Check the Sent and Outbox mailboxes before trying again.",
+                        code="SEND_NOT_CONFIRMED",
+                    )
             can_use_gui_sender_picker = script_name in {
                 "compose_draft.applescript",
                 "send_message.applescript",
@@ -319,6 +329,7 @@ class AppleMailBridge:
             cc=_split_list(cc_raw),
             body_text=restored_body_text,
             attachments=attachments,
+            body_unavailable=len(row) > 12 and _parse_bool(row[12]),
         )
         if len(row) > 11:
             message.received_at = _parse_received_at(row[11])

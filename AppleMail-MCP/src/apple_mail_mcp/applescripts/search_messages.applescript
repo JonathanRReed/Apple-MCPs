@@ -75,6 +75,8 @@ on run argv
     set fieldSeparator to ASCII character 31
     set recordSeparator to ASCII character 30
     set rows to {}
+    set mailboxRead to false
+    set firstErrorNumber to missing value
     set unreadOnly to false
     if unreadOnlyText is "true" then
         set unreadOnly to true
@@ -89,10 +91,7 @@ on run argv
         repeat with theAccount in every account
             set accountName to name of theAccount
             set targetMailboxes to {}
-            if accountFilter is not "" and accountName is not accountFilter then
-                -- Skip accounts outside the requested scope.
-            else
-
+            if accountFilter is "" or accountName is accountFilter then
                 if mailboxFilter is "" then
                     repeat with theMailbox in every mailbox of theAccount
                         set mbName to name of theMailbox
@@ -130,8 +129,13 @@ on run argv
                                 set matchedMessages to (every message of theMailbox whose (subject contains queryText or sender contains queryText))
                             end if
                         end if
+                        set mailboxRead to true
                     on error errorMessage number errorNumber
                         if fullSearch then error errorMessage number errorNumber
+                        if firstErrorNumber is missing value then
+                            set firstErrorMessage to errorMessage
+                            set firstErrorNumber to errorNumber
+                        end if
                     end try
 
                     repeat with theMessage in matchedMessages
@@ -178,5 +182,6 @@ on run argv
         end repeat
     end tell
 
+    if not mailboxRead and firstErrorNumber is not missing value then error firstErrorMessage number firstErrorNumber
     return my joinText(rows, recordSeparator)
 end run

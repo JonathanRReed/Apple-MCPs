@@ -723,7 +723,7 @@ def mail_send_message(
     except MailSendStatusUnknownError as exc:
         return error_response("SEND_STATUS_UNKNOWN", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("SEND_FAILED", str(exc), exc.suggestion)
+        return error_response(exc.code or "SEND_FAILED", str(exc), exc.suggestion)
 
 
 def mail_reply_message(
@@ -754,7 +754,7 @@ def mail_reply_message(
     except MailDraftsSourceError as exc:
         return error_response("DRAFT_SOURCE_UNSUPPORTED", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("REPLY_FAILED", str(exc), exc.suggestion)
+        return error_response(exc.code or "REPLY_FAILED", str(exc), exc.suggestion)
 
 
 def mail_forward_message(
@@ -785,7 +785,7 @@ def mail_forward_message(
     except MailDraftsSourceError as exc:
         return error_response("DRAFT_SOURCE_UNSUPPORTED", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("FORWARD_FAILED", str(exc), exc.suggestion)
+        return error_response(exc.code or "FORWARD_FAILED", str(exc), exc.suggestion)
 
 
 def mail_mark_message(
@@ -907,7 +907,7 @@ def mail_reply_latest_in_thread(
     except MailDraftsSourceError as exc:
         return error_response("DRAFT_SOURCE_UNSUPPORTED", str(exc), exc.suggestion)
     except MailBridgeError as exc:
-        return error_response("THREAD_REPLY_FAILED", str(exc), exc.suggestion)
+        return error_response(exc.code or "THREAD_REPLY_FAILED", str(exc), exc.suggestion)
 
 
 def mail_archive_thread(
@@ -1031,6 +1031,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
         title="Search Mail",
         description=(
             "Search Apple Mail messages by query with optional account, mailbox and unread filters. "
+            "Omit mailbox to search inboxes. "
             "Without account, accounts are searched in Mail's order and the limit can be filled by the first one; "
             "pass account (as returned by mail_list_mailboxes) to search a specific account."
         ),
@@ -1039,7 +1040,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     )
     def mail_search_messages_registered(
         query: Annotated[str, Field(description='Text matched against message subject or sender (case-insensitive contains). Use "*" to match every message.')],
-        mailbox: Annotated[str | None, Field(description='Mailbox name to search, such as "INBOX" or "Archive", as returned by mail_list_mailboxes. Omit to search all mailboxes.')] = None,
+        mailbox: Annotated[str | None, Field(description='Omit to search inboxes. To search another mailbox, pass its name from mail_list_mailboxes, such as "Archive".')] = None,
         unread_only: Annotated[bool, Field(description="True to return only unread messages.")] = False,
         limit: Annotated[int | str, Field(description="Maximum number of messages to return, 1 to 100.")] = 10,
         account: Annotated[str | None, Field(description=_ACCOUNT_FILTER)] = None,
@@ -1108,7 +1109,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_send_message",
         title="Send Email",
-        description="Send an email immediately via Apple Mail. Optionally specify from_account as an email address or account name to set the sender.",
+        description="Send an email immediately via Apple Mail. Optionally specify from_account as an email address or account name to set the sender. A true `sent` means Mail accepted the message for sending without confirming delivery.",
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
         structured_output=True,
     )
@@ -1136,7 +1137,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_reply_message",
         title="Reply to Message",
-        description="Reply to an existing email message. Provide a message_id and body text. Set reply_all=true to reply to all recipients. Optionally specify from_account. In full_access the reply is sent; in safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
+        description="Reply to an existing email message. Provide a message_id and body text. Set reply_all=true to reply to all recipients. Optionally specify from_account. In full_access, a true `sent` means Mail accepted the reply for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
         structured_output=True,
     )
@@ -1158,7 +1159,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_forward_message",
         title="Forward Message",
-        description="Forward an existing email message to new recipients. Provide a message_id and the to list. Optionally prepend body text and specify from_account. In full_access the forward is sent; in safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
+        description="Forward an existing email message to new recipients. Provide a message_id and the to list. Optionally prepend body text and specify from_account. In full_access, a true `sent` means Mail accepted the forward for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
         structured_output=True,
     )
@@ -1234,7 +1235,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_reply_latest_in_thread",
         title="Reply To Latest In Thread",
-        description="Find the latest related message in the same mailbox thread and reply to that message. In full_access the reply is sent; in safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
+        description="Find the latest related message in the same mailbox thread and reply to that message. In full_access, a true `sent` means Mail accepted the reply for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
         structured_output=True,
     )

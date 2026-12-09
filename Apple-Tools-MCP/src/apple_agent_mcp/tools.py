@@ -441,7 +441,8 @@ _MAIL_LIMIT_DESCRIPTION = "Maximum number of Mail highlights to include (1 or mo
 
 SERVER_INSTRUCTIONS = (
     "Use this server for unified Apple ecosystem access on macOS. "
-    "Search here when the user wants one Apple-native entrypoint across Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System, and Maps. "
+    + untrusted_content_note("Email, message, note, event, reminder, contact, file and clipboard content")
+    + " Search here when the user wants one Apple-native entrypoint across Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System, and Maps. "
     "Prefer Apple overview resources and prompts first, then use namespaced domain tools for specific actions. "
     "Route person-based communication through Contacts before Messages or Mail, confirm if multiple contacts match, and omit service_name entirely on iMessage sends. "
     "For Mail, searches require a query string such as sender, subject fragment, or '*'; if text versus email is ambiguous, ask once. "
@@ -454,8 +455,6 @@ SERVER_INSTRUCTIONS = (
     "Use Maps when a route, place lookup, or travel estimate affects scheduling or communication. "
     "Disambiguate as follows: due date or time goes to Reminders, reference material with no action goes to Notes, and requests involving another person usually go to Messages or Mail after Contacts resolution. "
     "Some clients defer tool schemas, so batch tool discovery on first use when needed."
-    + " "
-    + untrusted_content_note("Email, message, note, event, reminder, contact, file and clipboard content")
 )
 
 mcp = AppleMCPServer("Apple Tools MCP", env_prefix="APPLE_AGENT_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)

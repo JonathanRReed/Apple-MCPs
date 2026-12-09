@@ -52,9 +52,8 @@ _GUI_INPUT_BUNDLE_ID_DESCRIPTION = (
 
 SERVER_INSTRUCTIONS = (
     "Use this server for macOS system context and control. "
-    "Search here when the user wants battery state, the frontmost app, running applications, clipboard access, local notifications, truthful Focus support metadata, application launch, assistant-relevant macOS settings reads or writes, or bounded GUI fallback automation for the frontmost app."
-    + " "
     + untrusted_content_note("Clipboard contents and text read from other apps")
+    + " Search here when the user wants battery state, the frontmost app, running applications, clipboard access, local notifications, truthful Focus support metadata, application launch, assistant-relevant macOS settings reads or writes, or bounded GUI fallback automation for the frontmost app."
 )
 
 mcp = AppleMCPServer("Apple System MCP", env_prefix="APPLE_SYSTEM_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)

@@ -324,18 +324,21 @@ def test_same_source_fallback_publish_never_replaces_the_winner(monkeypatch, tmp
 
 
 RELAUNCHING_HELPER = """
-import signal, subprocess, sys
-child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+import os, signal, time
+child = os.fork()
+if child == 0:
+    time.sleep(60)
+    os._exit(0)
 
 def stop(number, frame):
-    child.kill()
-    child.wait()
-    sys.exit(1)
+    os.kill(child, signal.SIGKILL)
+    os.waitpid(child, 0)
+    os._exit(1)
 
 signal.signal(signal.SIGTERM, stop)
 signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
-print(child.pid, flush=True)
-child.wait()
+print(child, flush=True)
+os.waitpid(child, 0)
 """
 
 

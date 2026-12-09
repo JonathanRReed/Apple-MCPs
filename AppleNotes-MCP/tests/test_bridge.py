@@ -1,6 +1,4 @@
-import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -289,31 +287,6 @@ def test_create_note_reports_note_id_when_post_create_update_fails(monkeypatch) 
         assert "note-1" in (exc.suggestion or "")
     else:
         raise AssertionError("Expected NotesBridgeError")
-
-
-@pytest.mark.skipif(
-    sys.platform != "darwin" or shutil.which("osacompile") is None,
-    reason="osacompile is only available on macOS",
-)
-def test_mutation_scripts_compile(tmp_path) -> None:
-    repo_root = Path(__file__).resolve().parents[1]
-    scripts_dir = repo_root / "src" / "apple_notes_mcp" / "applescripts"
-    scripts = (
-        scripts_dir / "create_note.applescript",
-        scripts_dir / "delete_note.applescript",
-        scripts_dir / "update_note.applescript",
-        scripts_dir / "delete_folder.applescript",
-    )
-
-    for script_path in scripts:
-        compiled_path = tmp_path / f"{script_path.stem}.scpt"
-        completed = subprocess.run(
-            ["osacompile", "-o", str(compiled_path), str(script_path)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert completed.returncode == 0, completed.stderr or completed.stdout
 
 
 def test_update_note_sets_title_after_body_update() -> None:

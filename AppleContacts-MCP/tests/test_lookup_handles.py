@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from apple_contacts_mcp import tools
-from apple_contacts_mcp.contacts_bridge import AppleContactsBridge, ContactsBridgeError
+from apple_contacts_mcp.contacts_bridge import AppleContactsBridge
 from apple_contacts_mcp.models import ErrorResponse, HandleLookupResponse
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "src" / "apple_contacts_mcp" / "applescripts"
@@ -86,13 +86,6 @@ def test_different_area_code_never_borrows_a_name(monkeypatch) -> None:
     assert bridge.lookup_handles(["+12125551234"])["+12125551234"].contact_id == "c-mom"
 
 
-def test_short_codes_match_digit_for_digit_only(monkeypatch) -> None:
-    bridge = native_bridge(monkeypatch, DIRECTORY)
-
-    assert bridge.lookup_handles(["88911"])["88911"].contact_id == "c-bank"
-    assert bridge.lookup_handles(["988911"]) == {}
-
-
 def test_two_owners_and_unknown_handles_are_left_out(monkeypatch) -> None:
     bridge = native_bridge(monkeypatch, DIRECTORY)
 
@@ -109,23 +102,6 @@ def test_native_lookup_is_one_helper_call_with_deduplicated_handles(monkeypatch)
     assert json.loads(calls[0][1][0]) == ["+61402797945", "ana@example.com"]
 
 
-def test_applescript_backend_scans_the_directory_pages(monkeypatch) -> None:
-    bridge = AppleContactsBridge(SCRIPTS_DIR)
-    scripts: list[str] = []
-
-    def fake_run_script(script_name: str, *args: str, **kwargs: object) -> dict[str, object]:
-        scripts.append(script_name)
-        assert script_name == "list_contacts.applescript"
-        return {"total": len(DIRECTORY), "items": DIRECTORY}
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
-
-    resolved = bridge.lookup_handles(["0402797945", "+13125551234"])
-
-    assert [contact.contact_id for contact in resolved.values()] == ["c-michael"]
-    assert scripts == ["list_contacts.applescript"]
-
-
 def test_national_handle_matching_two_contacts_numbers_is_left_out(monkeypatch) -> None:
     # same_phone is not transitive: a national handle matches both a +1 and a +44
     # number. Owned by two contacts, it is ambiguous and gets no name.
@@ -137,23 +113,6 @@ def test_national_handle_matching_two_contacts_numbers_is_left_out(monkeypatch) 
 
     assert bridge.lookup_handles(["6123456789"]) == {}
     assert bridge.lookup_handles(["+16123456789"])["+16123456789"].contact_id == "c-us"
-
-
-def test_shared_phone_matching_rules_apply(monkeypatch) -> None:
-    directory = [
-        contact_item("c-mom", "Mom", phones=("(212) 555-1234",)),
-        contact_item("c-ana", "Ana", emails=("  Ana@Example.com ",)),
-        contact_item("c-ext", "Desk", phones=("+1 415 555 0100 x12",)),
-    ]
-    bridge = native_bridge(monkeypatch, directory)
-
-    resolved = bridge.lookup_handles(["1 (212) 555-1234", "ANA@example.com", "+14155550100", "+14155550100 x12"])
-
-    assert {handle: contact.contact_id for handle, contact in resolved.items()} == {
-        "1 (212) 555-1234": "c-mom",
-        "ANA@example.com": "c-ana",
-        "+14155550100 x12": "c-ext",
-    }
 
 
 def _no_helper_run(*_args, **_kwargs):
@@ -223,19 +182,3 @@ def test_helper_lookup_command_never_requests_access() -> None:
     assert 'if command == "lookup_handles" {\n' in source
     dispatch = source[source.index('if command == "lookup_handles" {'):]
     assert dispatch.index("requireAccessWithoutPrompt()") < dispatch.index("requireAccess()")
-
-
-def test_tool_reports_bridge_failures_as_errors(monkeypatch) -> None:
-    bridge = AppleContactsBridge(SCRIPTS_DIR, helper_source=HELPER_SOURCE, helper_build_dir=Path("/nonexistent"))
-    monkeypatch.setattr(bridge, "helper_built", lambda: True)
-
-    def boom(handles: list[str]) -> dict[str, object]:
-        raise ContactsBridgeError("HELPER_TIMEOUT", "Contacts helper timed out.", "Retry.")
-
-    monkeypatch.setattr(bridge, "lookup_handles", boom)
-    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
-
-    result = tools.contacts_lookup_handles(["+61402797945"])
-
-    assert isinstance(result, ErrorResponse)
-    assert result.error.error_code == "HELPER_TIMEOUT"

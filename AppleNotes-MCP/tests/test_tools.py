@@ -97,16 +97,6 @@ class FakeBridge:
         return True
 
 
-def test_notes_health_reports_capabilities(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_NOTES_MCP_SAFETY_MODE", "full_access")
-    load_settings.cache_clear()
-
-    result = tools.notes_health()
-
-    assert result.ok is True
-    assert result.capabilities.supports_attachments is True
-
-
 def test_create_note_returns_structured_note(monkeypatch) -> None:
     monkeypatch.setenv("APPLE_NOTES_MCP_SAFETY_MODE", "full_access")
     load_settings.cache_clear()

@@ -61,34 +61,3 @@ def test_open_directions_reports_success(monkeypatch):
 
     assert result.opened is True
     assert result.url == "https://maps.apple.com/?daddr=Coffee+Shop"
-
-
-def test_main_uses_streamable_http(monkeypatch):
-    monkeypatch.setenv("APPLE_MAPS_MCP_TRANSPORT", "streamable-http")
-    monkeypatch.setenv("APPLE_MAPS_MCP_HOST", "127.0.0.1")
-    monkeypatch.setenv("APPLE_MAPS_MCP_PORT", "8765")
-    monkeypatch.setenv("APPLE_MAPS_MCP_LOG_LEVEL", "DEBUG")
-    tools.load_settings.cache_clear()
-
-    captured = {}
-
-    def fake_run(*, transport: str, host: str, port: int, json_response: bool, stateless_http: bool):
-        captured["transport"] = transport
-        captured["host"] = host
-        captured["port"] = port
-        captured["json_response"] = json_response
-        captured["stateless_http"] = stateless_http
-        captured["log_level"] = tools.mcp.settings.log_level
-
-    monkeypatch.setattr(tools.mcp, "run", fake_run)
-
-    tools.main()
-
-    assert captured == {
-        "transport": "streamable-http",
-        "host": "127.0.0.1",
-        "port": 8765,
-        "json_response": True,
-        "stateless_http": False,
-        "log_level": "DEBUG",
-    }

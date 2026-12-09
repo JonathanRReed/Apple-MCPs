@@ -189,8 +189,8 @@ def test_create_note_without_body_returns_script_identity_without_readback(monke
     sys.platform != "darwin" or shutil.which("osacompile") is None,
     reason="osacompile is only available on macOS",
 )
-@pytest.mark.parametrize("script_name", ["get_note", "list_notes", "create_note", "update_note"])
-def test_notes_changed_scripts_compile(tmp_path, script_name) -> None:
+@pytest.mark.parametrize("script_name", sorted(path.stem for path in SCRIPTS_DIR.glob("*.applescript")))
+def test_notes_scripts_compile(tmp_path, script_name) -> None:
     script_path = SCRIPTS_DIR / f"{script_name}.applescript"
     completed = subprocess.run(
         ["osacompile", "-o", str(tmp_path / f"{script_name}.scpt"), str(script_path)],

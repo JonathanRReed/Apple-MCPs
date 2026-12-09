@@ -41,11 +41,10 @@ from apple_messages_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_a
 
 SERVER_INSTRUCTIONS = (
     "Use this server for Apple Messages on macOS. "
-    "Search here when the user wants to inspect message history, summarize conversations, search what someone said, or send and reply through Messages. "
+    + untrusted_content_note("Message text and attachment names")
+    + " Search here when the user wants to inspect message history, summarize conversations, search what someone said, or send and reply through Messages. "
     "History features require Full Disk Access, while send features require Messages automation permission. "
     "Sending a file works most reliably with Full Disk Access too."
-    + " "
-    + untrusted_content_note("Message text and attachment names")
 )
 
 _CHAT_ID = "Conversation id: the chat_id returned by messages_list_conversations or messages_search_messages. Pass it unchanged."

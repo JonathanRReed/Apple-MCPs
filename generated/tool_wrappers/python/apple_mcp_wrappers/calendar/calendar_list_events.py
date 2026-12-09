@@ -17,7 +17,7 @@ async def calendar_list_events(
     List calendar events in a time window, optionally filtered to one calendar. Use calendar_id from calendar_list_calendars. Listing through native EventKit returns native event IDs for full alarm edits.
 
     Example:
-        await calendar_list_events(client, start_iso='2026-04-07T18:00:00', end_iso='2026-04-07T18:00:00')
+        await calendar_list_events(client, start_iso='2026-04-07T18:00:00Z', end_iso='2026-04-07T19:00:00Z')
     """
     arguments = {
         "start_iso": start_iso,

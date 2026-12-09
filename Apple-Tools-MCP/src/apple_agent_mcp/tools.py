@@ -14,7 +14,9 @@ from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from mcp import types
+from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
 from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.resolve import Elicit, Resolve
 from mcp.server.mcpserver.tools import Tool
 from mcp.types import Annotations, ToolAnnotations
 from pydantic import BaseModel, Field
@@ -236,7 +238,7 @@ from apple_maps_mcp.tools import (
 )
 from apple_maps_mcp.tools import mcp as maps_server
 from apple_mcp_common.discovery import install_search_first_discovery
-from apple_mcp_common.runtime import notify_resource_updated, notify_resources_changed, python_log_level, require_loopback_host
+from apple_mcp_common.runtime import client_answers_forms, notify_resource_updated, notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
 from apple_messages_mcp.models import (
@@ -475,6 +477,9 @@ class EventInputRequest(BaseModel):
     notes: str | None = None
     location: str | None = None
     all_day: bool = False
+
+
+_NOT_ASKED = AcceptedElicitation[Any].model_construct(data=None)
 
 
 def _to_jsonable(value: Any) -> Any:
@@ -2812,6 +2817,33 @@ async def apple_recheck_permissions(ctx: Context) -> AppleHealthResponse:
     return response
 
 
+def _ask_message_input(recipient: str | None, text: str | None, ctx: Context) -> Elicit[MessageInputRequest] | None:
+    if (not recipient or not text) and client_answers_forms(ctx):
+        return Elicit("I need the missing Messages details before I can send this.", MessageInputRequest)
+    return None
+
+
+def _event_calendar_id(calendar_id: str | None) -> str | None:
+    if calendar_id is not None:
+        return calendar_id
+    try:
+        return _get_preferences().default_calendar_id
+    except StateStoreError:
+        return None
+
+
+def _ask_event_input(
+    title: str | None,
+    start_iso: str | None,
+    end_iso: str | None,
+    target_calendar_id: Annotated[str | None, Resolve(_event_calendar_id)],
+    ctx: Context,
+) -> Elicit[EventInputRequest] | None:
+    if (not title or not start_iso or not end_iso or not target_calendar_id) and client_answers_forms(ctx):
+        return Elicit("I need the missing Calendar event details before I can create the event.", EventInputRequest)
+    return None
+
+
 @mcp.tool(
     title="Apple Send Message Interactive",
     description="Send an Apple Messages message, asking for missing recipient or text when needed.",
@@ -2822,20 +2854,17 @@ async def apple_send_message_interactive(
     recipient: Annotated[str | None, Field(description="Contact name, phone number, or email address. If missing, clients that support elicitation are asked for it.")] = None,
     text: Annotated[str | None, Field(description="Message text. If missing, clients that support elicitation are asked for it.")] = None,
     ctx: Context | None = None,
+    result: Annotated[ElicitationResult[MessageInputRequest], Resolve(_ask_message_input)] = _NOT_ASKED,
 ) -> SendResponse | MessagesErrorResponse:
-    if ctx is not None and (not recipient or not text):
-        result = await ctx.elicit(
-            message="I need the missing Messages details before I can send this.",
-            schema=MessageInputRequest,
-        )
-        if result.action != "accept" or result.data is None:
-            return MessagesErrorResponse(
-                error=MessagesToolError(
-                    error_code="USER_CANCELLED",
-                    message="The user did not provide the missing Messages details.",
-                    suggestion="Retry with recipient and text.",
-                )
+    if not isinstance(result, AcceptedElicitation):
+        return MessagesErrorResponse(
+            error=MessagesToolError(
+                error_code="USER_CANCELLED",
+                message="The user did not provide the missing Messages details.",
+                suggestion="Retry with recipient and text.",
             )
+        )
+    if result.data is not None:
         recipient = result.data.recipient
         text = result.data.text
     if not recipient or not text:
@@ -2875,27 +2904,19 @@ async def apple_create_event_interactive(
     location: Annotated[str | None, Field(description="Optional event location.")] = None,
     all_day: Annotated[bool, Field(description="Set true for an all-day event.")] = False,
     ctx: Context | None = None,
+    target_calendar_id: Annotated[str | None, Resolve(_event_calendar_id)] = None,
+    result: Annotated[ElicitationResult[EventInputRequest], Resolve(_ask_event_input)] = _NOT_ASKED,
 ) -> EventResponse | CalendarErrorResponse:
-    if calendar_id is None:
-        try:
-            preferences = _get_preferences()
-        except StateStoreError:
-            preferences = AssistantPreferences()
-        if preferences.default_calendar_id is not None:
-            calendar_id = preferences.default_calendar_id
-    if ctx is not None and (not title or not start_iso or not end_iso or not calendar_id):
-        result = await ctx.elicit(
-            message="I need the missing Calendar event details before I can create the event.",
-            schema=EventInputRequest,
-        )
-        if result.action != "accept" or result.data is None:
-            return CalendarErrorResponse(
-                error=CalendarToolError(
-                    error_code="USER_CANCELLED",
-                    message="The user did not provide the missing Calendar details.",
-                    suggestion="Retry with title, start_iso, end_iso, and calendar_id.",
-                )
+    if not isinstance(result, AcceptedElicitation):
+        return CalendarErrorResponse(
+            error=CalendarToolError(
+                error_code="USER_CANCELLED",
+                message="The user did not provide the missing Calendar details.",
+                suggestion="Retry with title, start_iso, end_iso, and calendar_id.",
             )
+        )
+    calendar_id = _event_calendar_id(calendar_id) if ctx is None else target_calendar_id
+    if result.data is not None:
         title = result.data.title
         start_iso = result.data.start_iso
         end_iso = result.data.end_iso

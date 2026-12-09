@@ -204,8 +204,8 @@
       "example_calls": [
         {
           "arguments": {
-            "end_iso": "2026-04-07T18:00:00",
-            "start_iso": "2026-04-07T18:00:00"
+            "end_iso": "2026-04-07T19:00:00Z",
+            "start_iso": "2026-04-07T18:00:00Z"
           },
           "tool": "calendar_list_events"
         }
@@ -309,8 +309,8 @@
         {
           "arguments": {
             "calendar_id": "example_calendar_id",
-            "end_iso": "2026-04-07T18:00:00",
-            "start_iso": "2026-04-07T18:00:00",
+            "end_iso": "2026-04-07T19:00:00Z",
+            "start_iso": "2026-04-07T18:00:00Z",
             "title": "example_title"
           },
           "tool": "calendar_create_event"

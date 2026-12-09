@@ -42,6 +42,12 @@ on date_to_epoch(dateValue)
     return ((current application's NSNumber's numberWithDouble:(cocoaDate's timeIntervalSince1970()))'s stringValue()) as text
 end date_to_epoch
 
+on is_thread_subject(subjectValue, threadSubject)
+    if subjectValue is missing value then return false
+    set trimmedSubject to ((current application's NSString's stringWithString:(subjectValue as text))'s stringByTrimmingCharactersInSet:(current application's NSCharacterSet's whitespaceAndNewlineCharacterSet())) as text
+    return trimmedSubject ends with threadSubject
+end is_thread_subject
+
 on boolText(flagValue)
     if flagValue then
         return "true"
@@ -136,26 +142,33 @@ on run argv
                         set dateEpoch to ""
                         set appleId to ""
                         set isRead to true
+                        set rawSubject to missing value
                         try
-                            set subjectText to my sanitizeText(subject of theMessage)
+                            set rawSubject to (get subject of theMessage)
+                            set subjectText to my sanitizeText(rawSubject)
                         end try
-                        try
-                            set senderText to my sanitizeText(sender of theMessage)
-                        end try
-                        try
-                            set receivedDate to (get date received of theMessage)
-                            set dateText to my sanitizeText(receivedDate as string)
-                            if receivedDate is not missing value then set dateEpoch to my date_to_epoch(receivedDate)
-                        end try
-                        try
-                            set appleId to (id of theMessage) as text
-                        end try
-                        try
-                            set isRead to read status of theMessage
-                        end try
-                        -- Use subject as preview — never read body during search to prevent hangs
-                        set previewText to subjectText
-                        set end of rows to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxLabel) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & previewText & fieldSeparator & dateEpoch
+                        -- A short thread subject ("Hi") is contained in thousands of others.
+                        -- Reading one field decides whether a row can be in the thread, so the
+                        -- unbounded scan does not pay for five reads on every one of them.
+                        if not fullSearch or my is_thread_subject(rawSubject, queryText) then
+                            try
+                                set senderText to my sanitizeText(sender of theMessage)
+                            end try
+                            try
+                                set receivedDate to (get date received of theMessage)
+                                set dateText to my sanitizeText(receivedDate as string)
+                                if receivedDate is not missing value then set dateEpoch to my date_to_epoch(receivedDate)
+                            end try
+                            try
+                                set appleId to (id of theMessage) as text
+                            end try
+                            try
+                                set isRead to read status of theMessage
+                            end try
+                            -- Use subject as preview — never read body during search to prevent hangs
+                            set previewText to subjectText
+                            set end of rows to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxLabel) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & previewText & fieldSeparator & dateEpoch
+                        end if
                     end repeat
 
                     if not fullSearch and (count of rows) >= limitValue then exit repeat

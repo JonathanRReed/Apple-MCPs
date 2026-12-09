@@ -46,6 +46,21 @@ def test_lookup_resolves_objects_instead_of_retaining_live_loop_references(name)
     if name == "move_message.applescript":
         assert "(get every account whose name is targetAccountName)" in code
         assert "(get every mailbox of destAccount whose name is targetMailboxName)" in code
+        assert code.index("set destMailbox to") < code.index("set targetMessage to")
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [("send_message.applescript", "newMessage"), ("reply_message.applescript", "replyMessage"), ("forward_message.applescript", "forwardMessage")],
+)
+def test_send_requires_recipients_and_checks_boolean_false(name, message):
+    source = (SCRIPTS / name).read_text()
+    guard = source.index('if recipientCount is 0 then error "NO_RECIPIENTS"')
+    send = source.index(f"set sendResult to send {message}")
+    for kind in ("to", "cc", "bcc"):
+        assert source.index(f"count of {kind} recipients of {message}") < guard
+    check = source.index('if class of sendResult is boolean and sendResult is false then error "SEND_NOT_CONFIRMED"')
+    assert guard < send < check < source.index("on error number -2753", check)
 
 
 @pytest.fixture(scope="module", params=LOOKUP_SCRIPTS)
@@ -346,8 +361,12 @@ def test_reply_and_forward_send_only_when_asked(name):
     # draft and never reach an unguarded `send`.
     code = "\n".join(line.split("--", 1)[0] for line in (SCRIPTS / name).read_text().splitlines())
     assert 'if (count of argv) ≥ 7 then set sendNow to ((item 7 of argv) is not "false")' in code
-    assert re.findall(r"^\s*send \w+$", code, re.MULTILINE) == [re.search(r"^\s*send \w+$", code, re.MULTILINE).group(0)]
-    assert re.search(r"if sendNow then\n\s*send \w+\n\s*else\n\s*-?-?.*\n?\s*try\n\s*save \w+", (SCRIPTS / name).read_text())
+    sends = list(re.finditer(r"^[ \t]*(?:set \w+ to )?send \w+$", code, re.MULTILINE))
+    assert len(sends) == 1
+    send_branch = code.index("if sendNow then\n")
+    draft_branch = code.index("\n        else\n", send_branch)
+    assert send_branch < sends[0].start() < draft_branch
+    assert re.match(r"\s*else\s+try\s+save \w+", code[draft_branch:])
     assert "return my boolText(sendNow)" in code
 
 
@@ -425,6 +444,10 @@ def compile_script(name, tmp_path):
     )
     assert result.returncode == 0, result.stderr
     return destination
+
+
+def test_send_message_compiles(tmp_path):
+    compile_script("send_message.applescript", tmp_path)
 
 
 @pytest.mark.parametrize("name", ["search_messages.applescript", "get_message.applescript"])

@@ -22,6 +22,7 @@ from apple_mail_mcp.tools import (
     mail_list_mailboxes,
     mail_reply_latest_in_thread,
     mail_reply_message,
+    mail_search_messages,
     mail_send_message,
 )
 
@@ -83,6 +84,24 @@ def test_search_messages_without_account_searches_all_accounts(monkeypatch) -> N
     results = bridge.search_messages("*")
 
     assert [(item.account, item.subject) for item in results] == [("Work", "Hello")]
+
+
+@pytest.mark.parametrize(
+    ("number", "suggestion"),
+    [(-1743, "Privacy & Security > Automation"), (-1712, "timed out")],
+)
+def test_search_reports_native_query_failure(monkeypatch, number, suggestion) -> None:
+    def fake_run(command, **kwargs):
+        assert Path(command[1]).name == "search_messages.applescript"
+        return mail_bridge.CompletedProcess(command, 1, "", f"execution error: Mail got an error. ({number})")
+
+    monkeypatch.setattr(mail_bridge, "run", fake_run)
+    result = mail_search_messages("*", bridge=AppleMailBridge())
+
+    assert result.ok is False
+    assert result.error_code == "MESSAGE_SEARCH_FAILED"
+    assert str(number) in result.message
+    assert suggestion in result.suggestion
 
 
 @pytest.mark.parametrize("failure", (None, MailBridgeError("FORWARD_ATTACHMENT_FAILED")))
@@ -217,6 +236,22 @@ MESSAGE_ID = encode_message_id("Work", "INBOX", "42")
 GET_MESSAGE_ROW = "\x1f".join(
     ["Work", "INBOX", "42", "Hello", "a@example.com", "", "", "date", "true", "Body", ""]
 ) + "\x1e"
+
+
+@pytest.mark.parametrize(("suffix", "unavailable"), [("", False), ("\x1f1", False), ("\x1f1\x1ffalse", False), ("\x1f1\x1ftrue", True)])
+def test_get_message_distinguishes_an_empty_body_from_a_read_failure(monkeypatch, suffix, unavailable) -> None:
+    row = GET_MESSAGE_ROW.replace("\x1fBody\x1f", "\x1f\x1f").removesuffix("\x1e") + suffix + "\x1e"
+
+    def fake_run(command, **kwargs):
+        assert Path(command[1]).name == "get_message.applescript"
+        return mail_bridge.CompletedProcess(command, 0, row, "")
+
+    monkeypatch.setattr(mail_bridge, "run", fake_run)
+    result = mail_get_message(MESSAGE_ID, bridge=AppleMailBridge())
+
+    assert result.body_text == ""
+    assert result.body_unavailable is unavailable
+    assert result.to_dict()["body_unavailable"] is unavailable
 
 
 def _bridge_timing_out_on(monkeypatch, *timing_out: str) -> AppleMailBridge:
@@ -388,6 +423,27 @@ SEND_PATHS = [
         id="forward-send",
     ),
 ]
+
+
+@pytest.mark.parametrize(("script", "call", "where"), SEND_PATHS)
+@pytest.mark.parametrize("code", ["NO_RECIPIENTS", "SEND_NOT_CONFIRMED"])
+def test_send_script_errors_report_whether_the_message_may_have_gone_out(monkeypatch, script, call, where, code) -> None:
+    def fake_run(command, **kwargs):
+        if Path(command[1]).name == script:
+            return mail_bridge.CompletedProcess(command, 1, "", f"execution error: {code} (-2700)")
+        stdout = GET_MESSAGE_ROW if Path(command[1]).name == "get_message.applescript" else ""
+        return mail_bridge.CompletedProcess(command, 0, stdout, "")
+
+    monkeypatch.setattr(mail_bridge, "run", fake_run)
+    result = call(AppleMailBridge())
+
+    assert result.ok is False
+    assert result.error_code == code
+    if code == "NO_RECIPIENTS":
+        assert result.message == "The message has no recipients. Nothing was sent."
+    else:
+        assert result.message == "Mail did not confirm the send. The message may still have gone out. Check the Sent and Outbox mailboxes before trying again."
+        assert result.suggestion is None
 
 
 @pytest.mark.parametrize(("script", "call", "where"), SEND_PATHS)

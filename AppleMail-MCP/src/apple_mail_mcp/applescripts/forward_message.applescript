@@ -395,7 +395,14 @@ on run argv
     set draftVisible to true
     tell application "Mail"
         if sendNow then
-            send forwardMessage
+            set recipientCount to (count of to recipients of forwardMessage) + (count of cc recipients of forwardMessage) + (count of bcc recipients of forwardMessage)
+            if recipientCount is 0 then error "NO_RECIPIENTS"
+            set sendResult to send forwardMessage
+            try
+                if class of sendResult is boolean and sendResult is false then error "SEND_NOT_CONFIRMED"
+            on error number -2753
+                -- Mail returned no result at all. That is not a refusal.
+            end try
         else
             -- Save the draft to Drafts and leave it open, or hidden when asked.
             try

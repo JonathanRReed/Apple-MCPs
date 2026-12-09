@@ -308,7 +308,14 @@ on run argv
     end if
 
     tell application "Mail"
-        send newMessage
+        set recipientCount to (count of to recipients of newMessage) + (count of cc recipients of newMessage) + (count of bcc recipients of newMessage)
+        if recipientCount is 0 then error "NO_RECIPIENTS"
+        set sendResult to send newMessage
+        try
+            if class of sendResult is boolean and sendResult is false then error "SEND_NOT_CONFIRMED"
+        on error number -2753
+            -- Mail returned no result at all. That is not a refusal.
+        end try
     end tell
     return "true" & fieldSeparator & my sanitizeText(subjectText) & fieldSeparator & resolvedAccountLabel & recordSeparator
 end run

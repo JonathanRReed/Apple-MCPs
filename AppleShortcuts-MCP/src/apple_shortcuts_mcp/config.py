@@ -19,7 +19,6 @@ class Settings:
     port: int
     shortcuts_command: str
     command_timeout_seconds: int
-    scripts_root: Path
     allowed_roots: tuple[Path, ...]
 
 
@@ -58,7 +57,6 @@ def _parse_roots(*values: str | None) -> tuple[Path, ...]:
 
 @lru_cache(maxsize=1)
 def load_settings() -> Settings:
-    root_dir = Path(__file__).resolve().parents[2]
     raw_safety_mode = os.environ.get("APPLE_SHORTCUTS_MCP_SAFETY_MODE", "full_access").strip()
     if raw_safety_mode not in VALID_SAFETY_MODES:
         raw_safety_mode = "safe_readonly"
@@ -73,6 +71,5 @@ def load_settings() -> Settings:
         port=_parse_int(os.environ.get("APPLE_SHORTCUTS_MCP_PORT"), 8000),
         shortcuts_command=os.environ.get("APPLE_SHORTCUTS_MCP_SHORTCUTS_COMMAND", "shortcuts").strip() or "shortcuts",
         command_timeout_seconds=_parse_int(os.environ.get("APPLE_SHORTCUTS_MCP_COMMAND_TIMEOUT_SECONDS"), 300),
-        scripts_root=root_dir,
         allowed_roots=_parse_roots(os.environ.get("APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS"), os.environ.get("APPLE_FILES_MCP_ALLOWED_ROOTS")),
     )

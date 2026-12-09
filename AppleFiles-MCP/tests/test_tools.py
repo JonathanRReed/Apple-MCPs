@@ -1,74 +1,11 @@
 import pytest
 
 from apple_files_mcp import tools
-from apple_files_mcp.models import FileEntry
-
-
-class StubBridge:
-    def list_allowed_roots(self):
-        return ["/Users/test/Downloads"]
-
-    def list_directory(self, path: str):
-        return [FileEntry(path=f"{path}/a.txt", name="a.txt", parent=path, is_directory=False, size_bytes=12, modified_at="2026-04-01T00:00:00Z", extension=".txt")]
-
-    def search_files(self, query: str, base_path: str | None = None, limit: int = 25):
-        return [FileEntry(path="/Users/test/Downloads/a.txt", name="a.txt", parent="/Users/test/Downloads", is_directory=False, size_bytes=12, modified_at="2026-04-01T00:00:00Z", extension=".txt")]
-
-    def file_info(self, path: str):
-        return FileEntry(path=path, name="a.txt", parent="/Users/test/Downloads", is_directory=False, size_bytes=12, modified_at="2026-04-01T00:00:00Z", extension=".txt")
-
-    def read_text_file(self, path: str, max_bytes: int = 100_000):
-        return ("hello", False)
-
-    def recent_files(self, limit: int = 25):
-        return [FileEntry(path="/Users/test/Downloads/a.txt", name="a.txt", parent="/Users/test/Downloads", is_directory=False, size_bytes=12, modified_at="2026-04-01T00:00:00Z", extension=".txt")]
-
-    def open_path(self, path: str):
-        return path
-
-    def reveal_in_finder(self, path: str):
-        return path
-
-    def get_tags(self, path: str):
-        return path, ["Work", "Important"], False
-
-    def set_tags(self, path: str, tags: list[str]):
-        return path, tags, False
-
-    def add_tags(self, path: str, tags: list[str]):
-        return path, ["Existing", *tags], False
-
-    def remove_tags(self, path: str, tags: list[str]):
-        return path, ["Existing"], False
-
-    def list_recent_locations(self, limit: int = 15):
-        return [FileEntry(path="/Users/test/Downloads", name="Downloads", parent="/Users/test", is_directory=True, modified_at="2026-04-01T00:00:00Z", location_kind="local")]
-
-    def icloud_status(self):
-        return {
-            "available": True,
-            "root_path": "/Users/test/Library/Mobile Documents/com~apple~CloudDocs",
-            "allowed_root_present": True,
-            "allowed_roots": [
-                {"path": "/Users/test/Downloads", "is_icloud": False, "location_kind": "local"},
-                {"path": "/Users/test/Library/Mobile Documents/com~apple~CloudDocs", "is_icloud": True, "location_kind": "icloud"},
-            ],
-        }
-
-    def create_folder(self, path: str):
-        return path
-
-    def move_path(self, source: str, destination: str):
-        return source, destination
-
-    def delete_path(self, path: str):
-        return path
 
 
 def test_files_health(monkeypatch):
     monkeypatch.setenv("APPLE_FILES_MCP_SAFETY_MODE", "safe_readonly")
     tools.load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
     result = tools.files_health()
     assert result.server_name == "Apple Files MCP"
     assert "list_directory" in result.capabilities
@@ -82,7 +19,6 @@ def test_files_health(monkeypatch):
 def test_files_health_respects_safety_mode(monkeypatch):
     monkeypatch.setenv("APPLE_FILES_MCP_SAFETY_MODE", "safe_manage")
     tools.load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
 
     manage = tools.files_health()
 
@@ -148,7 +84,6 @@ def teardown_function():
 def test_files_health_warns_when_safety_value_is_invalid(monkeypatch):
     monkeypatch.setenv("APPLE_FILES_MCP_SAFETY_MODE", "readonly")
     tools.load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
     try:
         result = tools.files_health()
     finally:
@@ -161,7 +96,6 @@ def test_files_health_warns_when_safety_value_is_invalid(monkeypatch):
 def test_files_health_has_no_safety_warning_for_valid_value(monkeypatch):
     monkeypatch.setenv("APPLE_FILES_MCP_SAFETY_MODE", "safe_manage")
     tools.load_settings.cache_clear()
-    monkeypatch.setattr(tools, "_bridge", lambda: StubBridge())
     try:
         result = tools.files_health()
     finally:

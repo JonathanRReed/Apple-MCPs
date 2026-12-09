@@ -302,7 +302,6 @@ def test_mutation_scripts_compile(tmp_path) -> None:
         scripts_dir / "create_note.applescript",
         scripts_dir / "delete_note.applescript",
         scripts_dir / "update_note.applescript",
-        scripts_dir / "move_note.applescript",
         scripts_dir / "delete_folder.applescript",
     )
 

@@ -64,3 +64,13 @@ def test_recent_files_skips_failed_roots(monkeypatch, tmp_path, failure) -> None
 
     assert len(entries) == 1
     assert entries[0].path == str(file_path)
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_search_files_returns_nothing_for_a_non_positive_limit(monkeypatch, tmp_path, limit) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    root = (tmp_path / "allowed").resolve()
+    root.mkdir()
+    (root / "report.txt").write_text("test")
+
+    assert FilesBridge((root,)).search_files("report", limit=limit) == []

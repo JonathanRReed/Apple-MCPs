@@ -52,7 +52,6 @@ class AppleContactsBridge:
         self.scripts_dir = scripts_dir
         self.helper_source = helper_source
         self.helper_build_dir = helper_build_dir
-        self._native_binary: Path | None = None
         # The app macOS checked during the last permission_diagnostic, when the helper reports it.
         self.permission_client: str | None = None
 
@@ -292,12 +291,9 @@ class AppleContactsBridge:
                     for item in evidence:
                         if (item.kind, item.value) not in existing_pairs:
                             current_evidence.append(item)
+                    confidence = min(0.99, max(current.confidence, minimum_confidence) + (0.04 * max(0, len(current_evidence) - 1)))
                     grouped[key] = current.model_copy(
-                        update={
-                            "evidence": current_evidence,
-                            "confidence": min(0.99, max(current.confidence, minimum_confidence) + (0.04 * max(0, len(current_evidence) - 1))),
-                            "merge_recommended": min(0.99, max(current.confidence, minimum_confidence) + (0.04 * max(0, len(current_evidence) - 1))) >= 0.9,
-                        }
+                        update={"evidence": current_evidence, "confidence": confidence, "merge_recommended": confidence >= 0.9}
                     )
                     continue
                 group_key = "|".join(sorted(key))
@@ -546,7 +542,6 @@ class AppleContactsBridge:
             raise ContactsBridgeError(exc.error_code, str(exc), suggestion) from exc
         except OSError as exc:
             raise ContactsBridgeError("HELPER_BUILD_UNAVAILABLE", str(exc), "Check the packaged Swift source, build directory and Xcode Command Line Tools, or select the AppleScript backend.") from exc
-        self._native_binary = binary
         return binary
 
     def _stop_process(self, process: subprocess.Popen[bytes]) -> None:

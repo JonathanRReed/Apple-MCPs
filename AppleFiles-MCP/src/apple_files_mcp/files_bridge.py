@@ -165,6 +165,8 @@ class FilesBridge:
         if not needle:
             raise FilesBridgeError("INVALID_INPUT", "query must not be empty", "Provide part of a file or folder name.")
         roots = [self._ensure_allowed(base_path)] if base_path else list(self.allowed_roots)
+        if limit <= 0:
+            return []
         matches: list[FileEntry] = []
         for root in roots:
             for current_root, dirnames, filenames in os.walk(root):
@@ -190,13 +192,7 @@ class FilesBridge:
             raw = stream.read(max_bytes + 1)
         truncated = len(raw) > max_bytes
         payload = raw[:max_bytes]
-        try:
-            return payload.decode("utf-8"), truncated
-        except UnicodeDecodeError:
-            try:
-                return payload.decode("utf-8", errors="replace"), truncated
-            except Exception as exc:  # pragma: no cover
-                raise FilesBridgeError("READ_FAILED", f"Unable to decode file: {file_path}", "Choose a UTF-8 text file.") from exc
+        return payload.decode("utf-8", errors="replace"), truncated
 
     def recent_files(self, limit: int = 25) -> list[FileEntry]:
         if limit <= 0:

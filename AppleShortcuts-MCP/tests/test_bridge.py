@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 from apple_shortcuts_mcp.shortcuts_bridge import ShortcutsBridge, ShortcutsBridgeError
@@ -49,7 +51,8 @@ def test_run_shortcut_maps_failure(monkeypatch, tmp_path) -> None:
             name=value, identifier="9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D"
         ),
     )
-    monkeypatch.setattr(bridge, "_run_cli", lambda args, input_data=None: Completed(1, "", "Error: The input of the shortcut could not be processed."))
+    monkeypatch.setattr(bridge, "cli_available", lambda: True)
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: Completed(1, "", "Error: The input of the shortcut could not be processed."))
 
     try:
         bridge.run_shortcut("Open Trunk", input_paths=[str(tmp_path / "input.txt")])

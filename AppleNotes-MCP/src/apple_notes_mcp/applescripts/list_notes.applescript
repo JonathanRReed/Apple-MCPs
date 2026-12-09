@@ -61,7 +61,6 @@ on folder_notes_json(accountId, accountName, folderId, folderName, fld)
 			end if
 		end try
 	end repeat
-	-- Fall back to reading note by note.
 	set folderItems to {}
 	tell application "Notes"
 		repeat with n in notes of fld

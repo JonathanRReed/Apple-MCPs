@@ -90,7 +90,6 @@ def test_native_build_is_a_signed_bundle_with_contacts_usage_description(tmp_pat
     info = plistlib.loads((app / 'Contents' / 'Info.plist').read_bytes())
     assert info['CFBundleIdentifier'] == CONTACTS_HELPER_BUNDLE.bundle_identifier == 'io.github.jonathanrreed.apple-mcps.contacts-bridge'
     assert info['NSContactsUsageDescription'].strip()
-    # Signed in the staging directory, before the bundle is published.
     assert len(signed) == 1
     assert signed[0][:-1] == [CODESIGN, '--force', '--sign', '-', '--identifier', 'io.github.jonathanrreed.apple-mcps.contacts-bridge']
     assert signed[0][-1].endswith('/' + app.parent.name + '/Apple Contacts MCP Helper.app')
@@ -179,8 +178,6 @@ def test_health_names_the_app_macos_checks(monkeypatch):
 
 
 def test_permission_guide_matches_applescript_backend(monkeypatch):
-    # The AppleScript backend never launches the helper, so its guide must point
-    # at the host app's Automation and Contacts access instead.
     from apple_contacts_mcp import tools
     from apple_contacts_mcp.config import load_settings
 

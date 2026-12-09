@@ -50,7 +50,6 @@ def test_native_error_is_not_swallowed_or_retried(monkeypatch, operation):
 
     def run(command, **kwargs):
         calls.append(command)
-        # An error must win even if partial stdout resembles a successful reply.
         return CompletedProcess(command, 1, "true\x1fArchive\x1e", error)
 
     monkeypatch.setattr(mail_bridge, "run", run)

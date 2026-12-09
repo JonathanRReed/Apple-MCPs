@@ -17,17 +17,11 @@ from apple_mcp_common.server import AppleMCPServer
 
 DISCOVERY_TOOLS = {"search_tools", "get_tool_info"}
 
-# Tokens in a tool name that mean it changes or removes existing state, or acts
-# irreversibly toward other people. Such a tool is never read-only and always
-# destructive (spec: "may perform destructive updates to its environment").
 DESTRUCTIVE_ACTIONS = {
     "delete", "send", "run", "update", "set", "remove", "move", "archive", "reply", "forward",
     "rename", "undo", "mark", "complete", "uncomplete", "control", "click", "press", "type", "choose", "tag",
 }
-# Tokens for actions that reach outside the local data store: messages and
-# mail to other people, Shortcuts that can do anything, GUI control of apps.
 OPEN_WORLD_ACTIONS = {"send", "reply", "forward", "run", "control", "click", "press", "type", "choose"}
-# The action token right after the domain prefix for tools that only read.
 READ_ONLY_ACTIONS = {
     "health", "list", "get", "search", "view", "read", "suggest", "preview", "find", "resolve",
     "recent", "status", "build", "overview", "permission",
@@ -102,8 +96,6 @@ def test_every_parameter_is_described(item: tuple[str, types.Tool]) -> None:
 
 
 def test_tools_that_save_preferences_are_not_read_only() -> None:
-    # Review follow-up: these tools persist detected defaults, so clients must
-    # not treat them as read-only.
     tools_by_name = {tool.name: tool for tool in _list(unified.mcp)}
     for name in ("apple_detect_defaults", "apple_detect_digest_folder"):
         assert tools_by_name[name].annotations.read_only_hint is False, name

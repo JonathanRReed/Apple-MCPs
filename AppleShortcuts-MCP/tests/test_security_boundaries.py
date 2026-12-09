@@ -107,7 +107,6 @@ def test_safe_readonly_runs_nothing(monkeypatch) -> None:
 
 @pytest.mark.parametrize("mode", ["safe_manage", "full_access"])
 def test_safe_manage_runs_any_shortcut(monkeypatch, mode) -> None:
-    # Documented: safe_manage may run shortcuts; there is no shortcut allowlist.
     _configure(monkeypatch, mode)
     bridge, _ = _sweep(monkeypatch)
     assert bridge.calls == ["run_shortcut"]

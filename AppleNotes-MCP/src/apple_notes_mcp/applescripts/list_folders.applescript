@@ -54,7 +54,6 @@ on account_folders_json(accountId, accountName, acc)
 			end if
 		end try
 	end repeat
-	-- Fall back to reading folder by folder.
 	set folderItems to {}
 	tell application "Notes"
 		repeat with fld in folders of acc

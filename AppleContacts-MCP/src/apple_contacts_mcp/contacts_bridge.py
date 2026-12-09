@@ -21,7 +21,6 @@ METHOD_FIELD_SEPARATOR = "\x1f"
 METHOD_RECORD_SEPARATOR = "\x1e"
 NO_CHANGE_SENTINEL = "__NOCHANGE__"
 SCRIPT_TIMEOUT_SECONDS = 30
-# Name lookups decorate Messages reads; give up quickly instead of stalling them.
 LOOKUP_HANDLES_TIMEOUT_SECONDS = 5
 MAX_SCRIPT_OUTPUT_BYTES = 8 * 1024 * 1024
 MAX_CONTACTS_PER_REQUEST = 1000
@@ -52,7 +51,6 @@ class AppleContactsBridge:
         self.scripts_dir = scripts_dir
         self.helper_source = helper_source
         self.helper_build_dir = helper_build_dir
-        # The app macOS checked during the last permission_diagnostic, when the helper reports it.
         self.permission_client: str | None = None
 
     def permission_diagnostic(self) -> tuple[bool, ContactsBridgeError | None]:
@@ -119,7 +117,6 @@ class AppleContactsBridge:
             raise ContactsBridgeError("INVALID_INPUT", "query must not be empty", "Provide a non-empty name, phone number, or email address.")
         bounded_limit = max(1, min(limit, 100))
         phone_parts = self._phone_query_parts(query_text)
-        # An explicit extension query identifies a phone method, not a name.
         direct_matches = [] if phone_parts and phone_parts[1] is not None else self._search_contacts_by_name(query, bounded_limit)
         if direct_matches:
             return direct_matches
@@ -141,13 +138,10 @@ class AppleContactsBridge:
     def resolve_message_recipient(self, query: str, channel: str = "phone") -> ResolvedRecipientResponse:
         if channel not in {"phone", "email", "any"}:
             raise ContactsBridgeError("INVALID_INPUT", f"Unsupported channel '{channel}'.", "Use 'phone', 'email', or 'any'.")
-        # A complete email or phone names one method: only its exact owners count,
-        # never a contact whose stored value merely contains it.
         matches = self._exact_method_matches(query)
         if matches is None:
             matches = self.search_contacts(query, limit=10)
         elif not matches and self._is_short_code(query) and self.search_contacts(query, limit=1):
-            # A short code that only matches part of a stored number never picks a person.
             raise ContactsBridgeError(
                 "AMBIGUOUS_PHONE_NUMBER",
                 f"'{query.strip()}' has fewer than {MIN_PHONE_DIGITS} digits and only matches part of a stored phone number.",
@@ -561,8 +555,6 @@ class AppleContactsBridge:
         return [self._normalize_summary(item) for item in payload.get("items", []) if isinstance(item, dict)]
 
     def _map_script_error(self, error_text: str) -> ContactsBridgeError:
-        # The native helper reports permission failures as a JSON object naming
-        # the app macOS checked and exactly where to grant access.
         if error_text.startswith("{"):
             with suppress(json.JSONDecodeError):
                 payload = json.loads(error_text)
@@ -620,8 +612,6 @@ class AppleContactsBridge:
     def _is_exact_match(self, contact: ContactSummary, query_text: str, normalized_query: str) -> bool:
         parts = self._phone_query_parts(query_text)
         if parts is not None and parts[1] is not None:
-            # Same rule as every other phone lookup, so two owners of one number
-            # with an extension are both exact and the result is ambiguous.
             return any(same_phone(query_text, method.value) for method in contact.phones)
         if query_text in {contact.name.lower(), contact.first_name.lower(), contact.last_name.lower()}:
             return True
@@ -773,7 +763,6 @@ class AppleContactsBridge:
             return ""
         rows: list[str] = []
         for method in methods:
-            # A blank value would replace the whole method set with one empty entry.
             if not method.value.strip():
                 raise ContactsBridgeError("INVALID_INPUT", "A phone or email value must not be empty.", "Omit the array to keep the current phones or emails, or give every entry a value.")
             label = method.label.replace(METHOD_FIELD_SEPARATOR, " ").replace(METHOD_RECORD_SEPARATOR, " ")

@@ -155,7 +155,6 @@ def test_events_that_do_not_repeat_are_never_asked_about(bridge: SeriesBridge) -
 
 
 def test_series_without_a_picked_occurrence_is_not_asked_about(bridge: SeriesBridge) -> None:
-    # "Only this occurrence" would be ambiguous, so the agent is told to pick one first.
     asked: list[str] = []
     result = _call("calendar_delete_event", {"event_id": "series-1"}, callback=_answering("accept", {"scope": "occurrence"}, asked))
 

@@ -37,7 +37,6 @@ class ScopeBridge:
 
     def get_event(self, event_id):
         self.get_calls += 1
-        # A second read simulates an event moved between authorization and response.
         return self.events[1] if self.get_calls == 1 else self.events[0]
 
 

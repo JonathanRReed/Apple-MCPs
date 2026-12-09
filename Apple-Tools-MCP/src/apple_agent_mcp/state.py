@@ -18,7 +18,6 @@ def _write_private(path: Path, text: str, encoding: str = "utf-8") -> None:
     file's place in one step. A file an earlier version left readable, or one
     another account owns, never receives it, and a crash can't leave half a file.
     """
-    # A link the user pointed somewhere else is kept; the file it names is replaced.
     target = path.resolve() if path.is_symlink() else path
     descriptor, temporary = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
     try:

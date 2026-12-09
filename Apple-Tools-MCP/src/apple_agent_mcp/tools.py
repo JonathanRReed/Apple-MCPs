@@ -398,8 +398,6 @@ from apple_system_mcp.tools import (
     system_permission_guide as standalone_system_permission_guide,
 )
 
-# Parameter descriptions for the Apple-Tools native tools. Delegated domain
-# tools take theirs from the standalone servers (see _register_delegated_tool).
 _RECIPIENT_DESCRIPTION = "Who to contact: a contact name (resolved through Contacts and checked for duplicates), a phone number, or an email address."
 _PREFERRED_CHANNEL_DESCRIPTION = "Optional channel override: messages, mail, or auto. Omit to use the contact's saved routing, then the assistant default."
 _COMMUNICATION_TEXT_DESCRIPTION = "Message text, or the email body when the communication routes through Mail."
@@ -1108,7 +1106,6 @@ def _permission_guide(domain: str) -> PermissionGuideResponse:
             ],
             notes=["Files access is controlled by environment-scoped roots rather than a macOS privacy prompt."],
         ),
-        # The standalone guides are untyped dicts; let the model validate them.
         "system": PermissionGuideResponse.model_validate({"notes": [], **standalone_system_permission_guide(), "domain": "system"}),
         "maps": PermissionGuideResponse.model_validate({"notes": [], **standalone_maps_permission_guide(), "domain": "maps"}),
         "all": PermissionGuideResponse(
@@ -3159,7 +3156,6 @@ async def apple_completion(
             values = [] if isinstance(response, NotesErrorResponse) else [item.note_id for item in response.notes]
             return types.Completion(values=values, total=len(values), has_more=False)
         if uri == "messages://conversation/{chat_id}" and argument.name == "chat_id":
-            # Only chat ids are completed, so skip the Contacts name lookup.
             response = _messages_list_conversations(limit=50, offset=0)
             values = [] if isinstance(response, MessagesErrorResponse) else [item.chat_id for item in response.conversations]
             return types.Completion(values=values, total=len(values), has_more=False)
@@ -3414,9 +3410,6 @@ UNIFIED_TOOL_FUNCTIONS: list[FunctionType] = [
     messages_send_attachment,
 ]
 
-# Delegated tools reuse the metadata registered on their standalone domain
-# server, so titles, descriptions, annotations, and parameter descriptions
-# cannot drift between Apple-Tools-MCP and the server that implements them.
 STANDALONE_SERVERS: dict[str, AppleMCPServer] = {
     "calendar": calendar_server,
     "contacts": contacts_server,
@@ -3430,7 +3423,6 @@ STANDALONE_SERVERS: dict[str, AppleMCPServer] = {
     "system": system_server,
 }
 
-# Wrappers whose signature intentionally differs from the standalone tool.
 DELEGATED_DESCRIPTION_OVERRIDES = {
     "notes_append_to_note": "Append plain text to an existing note without replacing its current content. Pass the text as body.",
 }

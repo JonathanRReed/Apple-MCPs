@@ -276,7 +276,6 @@ on quotedOriginal(theMessage)
     return "On " & originalDate & ", " & originalSender & " wrote:" & linefeed & linefeed & "> " & my replaceText(originalText, linefeed, linefeed & "> ")
 end quotedOriginal
 
--- Returns the first address Mail put on the reply that the user was not shown, or "".
 on firstUnapprovedAddress(actualAddresses, approvedText)
     set previousDelimiters to AppleScript's text item delimiters
     set AppleScript's text item delimiters to ASCII character 29
@@ -296,13 +295,10 @@ on run argv
     set replyBody to item 4 of argv
     set replyAllFlag to item 5 of argv
     set senderRaw to item 6 of argv
-    -- "false" leaves the reply open in Mail as an unsent draft for the user to review.
     set sendNow to true
     if (count of argv) ≥ 7 then set sendNow to ((item 7 of argv) is not "false")
-    -- "false" hides a saved draft's window so none is left on screen.
     set showDraft to true
     if (count of argv) ≥ 8 then set showDraft to ((item 8 of argv) is not "false")
-    -- The addresses the user approved in a confirmation. Empty means no confirmation was asked.
     set approvedText to ""
     if (count of argv) ≥ 9 then set approvedText to item 9 of argv
 
@@ -333,15 +329,12 @@ on run argv
         end try
         if (id of targetMessage) is not numericMessageId then error "MESSAGE_ID_MISMATCH"
 
-        -- Resolve the sender before opening a compose window, so an unknown
-        -- account fails with ACCOUNT_NOT_FOUND without leaving a stray draft.
         if senderRaw is not "" then
             set matchedAccount to my resolveAccountBySender(senderRaw)
             set senderEmail to my emailForAccount(matchedAccount, senderRaw)
             set senderString to my senderStringForAccount(senderEmail, my fullNameForAccount(matchedAccount))
         end if
 
-        -- A message whose text can't be read still gets the reply, unquoted.
         set replyText to replyBody
         try
             set replyText to replyBody & linefeed & linefeed & my quotedOriginal(targetMessage)
@@ -372,7 +365,6 @@ on run argv
         if sendNow then
             send replyMessage
         else
-            -- Save the draft to Drafts and leave it open, or hidden when asked.
             try
                 save replyMessage
                 set draftSaved to true
@@ -385,8 +377,6 @@ on run argv
                     set visible of replyMessage to false
                 end try
             end if
-            -- Report what Mail shows, so a failed save or hide is not
-            -- described as a hidden draft.
             try
                 set draftVisible to visible of replyMessage
             end try

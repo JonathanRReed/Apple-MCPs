@@ -49,9 +49,6 @@ class AppleNotesBridge:
     ) -> list[NoteSummary]:
         payload = self._run_script("list_notes.applescript", account_name or "", folder_id or "")
         raw_notes = _dict_items(payload.get("items"))
-        # Native note payloads already contain their folder/account metadata.
-        # Resolve incomplete payloads against one request-local snapshot, never
-        # one AppleScript folder scan per note or a stale cross-request cache.
         folder_lookup: dict[str, FolderInfo] | None = None
         if any(
             self._optional_text(item.get("folder_id"))
@@ -94,8 +91,6 @@ class AppleNotesBridge:
         except NotesBridgeError as exc:
             if exc.error_code != "APPLESCRIPT_TIMEOUT":
                 raise
-            # A title and timestamp cannot prove which operation created a note.
-            # Do not adopt a matching note or apply body/tags after an ambiguous create.
             raise NotesBridgeError(
                 "NOTE_CREATE_STATUS_UNKNOWN",
                 f"The create-note AppleScript timed out after {self.script_timeout_seconds} seconds and the outcome could not be verified: a note titled '{title}' may or may not exist in folder '{folder_id}'.",

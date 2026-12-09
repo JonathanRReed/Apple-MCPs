@@ -198,8 +198,6 @@ def test_search_pages_over_decoded_matches_not_archive_bytes(tmp_path) -> None:
     _build_fixture(db_path)
     conn = sqlite3.connect(db_path)
     conn.execute("ALTER TABLE message ADD COLUMN attributedBody BLOB")
-    # 30 newer blob-only rows whose archive bytes contain "name", "string",
-    # "value", ... but whose text does not, plus one older genuine match.
     rows = [
         (100 + index, f"noise-{index}", 1, None, None, "iMessage", 1000 - index, 0, 1, 0, _attributed_body(f"ok {index}"))
         for index in range(30)
@@ -226,8 +224,6 @@ def test_search_pages_over_decoded_matches_not_archive_bytes(tmp_path) -> None:
 
 
 def test_search_attributed_body_matches_case_folded_ascii_queries(tmp_path) -> None:
-    # Release review: an ASCII byte prefilter dropped matches that only exist
-    # after case folding, so STRASSE never found Straße.
     db_path = tmp_path / "chat.db"
     _build_fixture(db_path)
     _add_attributed_body_messages(db_path)
@@ -266,7 +262,6 @@ def test_latest_service_for_chat_skips_failed_sends(tmp_path) -> None:
     conn.execute("ALTER TABLE message ADD COLUMN error INTEGER DEFAULT 0")
     conn.execute("INSERT INTO message (ROWID, guid, handle_id, text, service, date, is_from_me, is_read, cache_has_attachments, error)"
                  " VALUES (8, 'msg-8', 1, 'old sms', 'SMS', 8, 1, 1, 0, 0)")
-    # A newer iMessage that was never delivered must not decide the thread's service.
     conn.execute("INSERT INTO message (ROWID, guid, handle_id, text, service, date, is_from_me, is_read, cache_has_attachments, error)"
                  " VALUES (9, 'msg-9', 1, 'Hi', 'iMessage', 9, 1, 1, 0, 22)")
     conn.executemany("INSERT INTO chat_message_join VALUES (1, ?)", [(8,), (9,)])

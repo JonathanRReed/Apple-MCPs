@@ -80,7 +80,6 @@ def test_phone_without_exact_owner_is_not_found(monkeypatch) -> None:
     ("stored", "query"),
     [
         ("+34 612 345 678", "612345678"),
-        # UK, including the trunk zero
         ("+44 (0)20 7946 0958", "20 7946 0958"),
         ("(555) 123-4567", "+1 555 123 4567"),
     ],
@@ -94,12 +93,9 @@ def test_phone_forms_match_in_both_directions(monkeypatch, stored, query) -> Non
 @pytest.mark.parametrize(
     ("stored", "query"),
     [
-        # Different area code: the leading digits are not a country calling code.
         ("+1 (555) 123-4567", "9991234567"),
         ("+1 (555) 123-4567", "1234567"),
-        # Unassigned prefix.
         ("+999 612 345 678", "612345678"),
-        # A trunk zero is only accepted directly after a country code.
         ("+44 0 0 20 7946 0958", "20 7946 0958"),
     ],
 )
@@ -231,9 +227,6 @@ def test_short_code_matching_only_part_of_a_number_is_ambiguous(monkeypatch) -> 
 
 
 def test_national_number_matching_two_international_numbers_is_ambiguous(monkeypatch) -> None:
-    # Review follow-up: same_phone is not transitive. The national form matches
-    # both international numbers, which are different numbers, so this must not
-    # collapse to one of them.
     bridge = bridge_with(monkeypatch, [ann(phones=[
         {"label": "home", "value": "6123456789"},
         {"label": "US", "value": "+1 6123456789"},
@@ -247,8 +240,6 @@ def test_national_number_matching_two_international_numbers_is_ambiguous(monkeyp
 
 
 def test_two_owners_of_a_number_with_extension_are_ambiguous(monkeypatch) -> None:
-    # Review follow-up: extension queries used plain digit equality to decide
-    # exactness, so only one of two matching owners counted and won silently.
     bridge = bridge_with(monkeypatch, [
         contact_item("a", phone="555-123-4567 x5"),
         contact_item("b", phone="+1 555-123-4567 x5"),

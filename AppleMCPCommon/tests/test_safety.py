@@ -37,9 +37,9 @@ def test_block_suggestion_explains_a_typo_first(monkeypatch) -> None:
         (None, "safe_manage", None),
         ("safe_manage", "safe_manage", None),
         ("  full_access ", "full_access", None),
-        ("SAFE_MANAGE", "safe_manage", None),  # accepted case-insensitively by Files/System
-        ("full_access", "safe_manage", None),  # valid value; injected settings may differ
-        ("SAFE_MANAGE", "safe_readonly", "'SAFE_MANAGE'"),  # case-sensitive servers coerce it
+        ("SAFE_MANAGE", "safe_manage", None),
+        ("full_access", "safe_manage", None),
+        ("SAFE_MANAGE", "safe_readonly", "'SAFE_MANAGE'"),
         ("safe_mange", "safe_readonly", "'safe_mange'"),
         ("", "safe_readonly", "set but blank"),
         ("${user_config.mail_safety_mode}", "safe_readonly", "not a valid safety mode"),
@@ -79,8 +79,6 @@ def test_untrusted_content_note_says_what_and_what_to_do() -> None:
     assert "check with the user before acting" in text
 
 
-# Servers whose tools return text that someone other than the user may have
-# written. Maps is left out: it returns Apple Maps results, not user content.
 CONTENT_SERVERS = (
     "Apple-Tools-MCP/src/apple_agent_mcp/tools.py",
     "Apple-Calendar-MCP/src/apple_calendar_mcp/tools.py",

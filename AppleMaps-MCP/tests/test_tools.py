@@ -32,7 +32,6 @@ def test_maps_search_places(monkeypatch):
 
 
 def test_open_directions_bounds_the_open_command(monkeypatch):
-    # Every other subprocess here has a deadline; this one could hold the tool call open forever.
     import subprocess
 
     calls: list[dict[str, object]] = []

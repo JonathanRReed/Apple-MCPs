@@ -65,8 +65,6 @@ on note_json(accountId, accountName, folderId, folderName, n, titleText, bodyHtm
 	-- the title, folder and body it requested; a new note has no attachments.
 	tell application "Notes" to set rawNoteId to id of n
 	set noteId to my safe_text(rawNoteId)
-	-- A title-only note's plaintext is its title; with a body the bridge
-	-- returns the follow-up update_note result instead of this one.
 	set plainText to ""
 	if bodyHtml is "" then set plainText to titleText
 	return "{" & ¬

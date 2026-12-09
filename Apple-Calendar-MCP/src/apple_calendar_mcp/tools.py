@@ -74,7 +74,6 @@ class RecurringScopeChoice(BaseModel):
     ]
 
 
-# Default for direct calls, where no resolver runs: nothing was asked.
 _NOT_ASKED: ElicitationResult[RecurringScopeChoice] = AcceptedElicitation[Any].model_construct(data=None)
 _PROMPT_NAME_DESCRIPTION = "Prompt name from calendar_list_prompts."
 _PROMPT_ARGUMENTS_DESCRIPTION = "Prompt arguments as a JSON object string; omit when the prompt takes none."
@@ -151,8 +150,6 @@ def _calendar_name_from_id(calendar_id: str | None) -> str | None:
     try:
         return match_calendar(_bridge().list_calendars(), calendar_id).name
     except CalendarBridgeError as exc:
-        # Unknown targets stay unresolved so allowlists fail closed; an
-        # ambiguous name is reported so the caller can pick a calendar_id.
         if exc.error_code == "CALENDAR_NOT_FOUND":
             return None
         raise
@@ -237,16 +234,12 @@ def _list_visible_events(start_iso: str, end_iso: str, calendar_id: str | None =
                 "The requested calendar could not be resolved within the allowed calendar list.",
                 "Choose a calendar_id returned by calendar_list_calendars.",
             )
-    # Scope native and automation reads before pagination: excluded events must
-    # neither leak to clients nor consume the caller's result limit.
     events = [
         event
         for calendar in calendars
         for event in bridge.list_events(start_iso, end_iso, calendar_id=calendar.calendar_id, limit=limit)
         if event.calendar_name in allowed
     ]
-    # A scoped backend response is checked again in case a calendar was renamed
-    # or an event moved during the read. Preserve chronological global limits.
     return sorted(events, key=lambda event: parse_iso_datetime(event.start))[:limit]
 
 
@@ -513,9 +506,6 @@ def calendar_update_event(
         if not isinstance(choice, AcceptedElicitation):
             return _declined("changed")
         if calendar_id is not None:
-            # A move is a write to the destination as much as to the source, so the
-            # destination is checked too -- otherwise an allowlisted calendar's events
-            # could be relocated out of it past the allowlist.
             ensure_action_allowed("calendar_update_event", _calendar_name_from_id(calendar_id))
         alarms_value = _validate_alarms(alarms)
         event = _bridge().update_event(

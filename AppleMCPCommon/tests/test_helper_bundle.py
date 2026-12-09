@@ -111,8 +111,6 @@ def test_missing_codesign_is_not_fatal(monkeypatch, tmp_path, source):
 
 @pytest.mark.parametrize("failure", ["exit", "timeout"])
 def test_signing_failure_publishes_nothing_and_retries(monkeypatch, tmp_path, source, failure):
-    # Review follow-up: a failed signature used to be published and then reused
-    # forever, leaving the helper without its stable identity.
     calls = []
     build_fixture(monkeypatch, calls, sign_result=1)
     if failure == "timeout":

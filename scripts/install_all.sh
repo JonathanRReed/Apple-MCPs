@@ -3,8 +3,6 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Preferred path: uv workspace sync (creates $ROOT_DIR/.venv with every server
-# and its console script installed).
 if command -v uv >/dev/null 2>&1; then
   (cd "$ROOT_DIR" && uv sync --all-packages)
   cat <<EOF

@@ -270,8 +270,6 @@ on run argv
         if senderRaw is not "" then
             set forceVisible to true
         end if
-        -- Resolve the sender before opening a compose window, so an unknown
-        -- account fails with ACCOUNT_NOT_FOUND without leaving a stray draft.
         if senderRaw is not "" then
             set matchedAccount to my resolveAccountBySender(senderRaw)
             set senderEmail to my emailForAccount(matchedAccount, senderRaw)

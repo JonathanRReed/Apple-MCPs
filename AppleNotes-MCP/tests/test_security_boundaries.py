@@ -33,8 +33,6 @@ WRITE_METHODS = {"create_note", "update_note", "append_to_note", "delete_note", 
 ARGUMENTS: dict[str, Any] = {"title": "T", "folder_id": "work", "note_id": "work", "folder_name": "Work", "account_name": "iCloud"}
 EXTRA_ARGUMENTS: dict[str, dict[str, Any]] = {"notes_append_to_note": {"body_text": "appended"}}
 
-# note_id -> (account, folder_id, folder_name). "blank" is a note whose folder
-# Notes did not report; the bridge normalizes that to "" (see notes_bridge._normalize_summary).
 NOTES = {
     "work": ("iCloud", "work", "Work"),
     "private": ("iCloud", "private", "Private"),
@@ -162,15 +160,11 @@ def test_safe_readonly_reaches_no_notes_write(monkeypatch, isolated) -> None:
 
 @pytest.mark.parametrize("mode", ["safe_manage", "full_access"])
 def test_manage_modes_reach_every_write_including_delete(monkeypatch, isolated, mode) -> None:
-    # Control for the sweep above, and the documented "full_access: same as safe_manage".
     _configure(monkeypatch, mode)
     _sweep()
     assert set(isolated.writes()) == WRITE_METHODS
 
 
-# Each write a note or folder outside the allowlist could reach, including a note
-# whose folder Notes did not report ("blank"): None never reaches the check here,
-# because the bridge normalizes missing metadata to "" and "" is not allowed.
 BLOCKED_WRITES = {
     "create-in-other-folder": lambda: tools.notes_create_note("T", "private"),
     "create-in-other-account": lambda: tools.notes_create_note("T", "gmail-work"),
@@ -219,7 +213,6 @@ def test_notes_allowlists_hide_out_of_scope_reads(monkeypatch, isolated, note_id
 
 
 def test_missing_folder_metadata_is_normalized_to_blank_not_none(tmp_path) -> None:
-    # The allowlist check lets None through; this is why notes never carry None.
     bridge = AppleNotesBridge(tmp_path)
     summary = bridge._normalize_summary({"note_id": "n1", "title": "T", "folder_id": "", "account_name": None, "folder_name": None})
     assert summary.folder_name == "" and summary.account_name == ""

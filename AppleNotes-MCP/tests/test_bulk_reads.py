@@ -83,7 +83,6 @@ def test_bulk_note_values_build_the_same_json_as_before(tmp_path) -> None:
         "attachment_count": 2,
         "plaintext": "line 1\nline 2\n#tag",
     }
-    # Same fallbacks as the per-note reader: text coercion of missing value, 0 for unreadable dates.
     assert second["title"] == "missing value"
     assert (second["created_epoch"], second["modified_epoch"], second["shared"], second["attachment_count"]) == (0, 0, False, 0)
 
@@ -106,7 +105,6 @@ def test_bulk_folder_values_build_the_same_json_as_before(tmp_path) -> None:
         "replace_text",
     )
     item, child = _run_probe(tmp_path, run_body, handlers)["items"]
-    # A folder inside another folder reports its parent (review follow-up).
     assert (child["parent_folder_id"], child["parent_folder_name"]) == ("fld-1", "Work")
     assert item == {
         "folder_id": "fld-1",

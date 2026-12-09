@@ -52,7 +52,6 @@ COUNTRY_CALLING_CODES: frozenset[str] = frozenset({
     "998",
 })
 MIN_PHONE_DIGITS = 7
-# The name PR #62 used for the same limit.
 MIN_PHONE_HANDLE_DIGITS = MIN_PHONE_DIGITS
 
 _PHONE_PATTERN = re.compile(

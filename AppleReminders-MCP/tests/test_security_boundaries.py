@@ -141,7 +141,6 @@ def test_safe_manage_reaches_no_delete(monkeypatch, isolated) -> None:
     assert {"delete_reminder", "delete_list"}.isdisjoint(isolated.writes())
     for name in FULL_ACCESS_ACTIONS:
         assert "full_access" in outcomes[name], outcomes[name]
-    # Control: the non-delete writes do reach the bridge in safe_manage.
     assert set(isolated.writes()) == WRITE_METHODS - {"delete_reminder", "delete_list"}
 
 
@@ -151,8 +150,6 @@ def test_full_access_control_reaches_every_write(monkeypatch, isolated) -> None:
     assert set(isolated.writes()) == WRITE_METHODS
 
 
-# Cases test_scope_regressions.py does not already cover (it covers delete_list,
-# update source/destination and create in an unresolved list).
 BLOCKED_BY_LIST = {
     "create-in-other-list": lambda: tools.reminders_create_reminder("Task", "Private"),
     "complete-in-other-list": lambda: tools.reminders_complete_reminder("Private"),

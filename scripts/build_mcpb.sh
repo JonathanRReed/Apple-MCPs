@@ -27,7 +27,6 @@ REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="$REPO_DIR/dist/mcpb"
 
 ALL_SERVERS="Apple-Tools-MCP Apple-Calendar-MCP AppleContacts-MCP AppleFiles-MCP AppleMail-MCP AppleMaps-MCP AppleMessages-MCP AppleNotes-MCP AppleReminders-MCP AppleShortcuts-MCP AppleSystem-MCP"
-# Domain packages the unified Apple-Tools-MCP server imports at runtime.
 SIBLING_SERVERS="AppleMail-MCP Apple-Calendar-MCP AppleReminders-MCP AppleShortcuts-MCP AppleNotes-MCP AppleMessages-MCP AppleContacts-MCP AppleFiles-MCP AppleSystem-MCP AppleMaps-MCP"
 
 STAGE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/apple-mcpb.XXXXXX")"
@@ -41,7 +40,6 @@ die() {
   exit 1
 }
 
-# Folder name -> distribution name from that folder's pyproject.toml.
 dist_name_for_folder() {
   case "$1" in
     Apple-Tools-MCP) echo "apple-tools-mcp" ;;
@@ -59,8 +57,7 @@ dist_name_for_folder() {
   esac
 }
 
-# All local workspace packages a staged pyproject may reference, as
-# "distribution:Folder" pairs (bash 3.2 has no associative arrays).
+# (bash 3.2 has no associative arrays).
 WORKSPACE_PKGS="apple-mcp-common:AppleMCPCommon apple-tools-mcp:Apple-Tools-MCP apple-calendar-mcp:Apple-Calendar-MCP apple-contacts-mcp:AppleContacts-MCP apple-files-mcp:AppleFiles-MCP apple-mcp-mail:AppleMail-MCP apple-maps-mcp:AppleMaps-MCP apple-messages-mcp:AppleMessages-MCP apple-mcp-notes:AppleNotes-MCP apple-mcp-reminders:AppleReminders-MCP apple-shortcuts-mcp:AppleShortcuts-MCP apple-system-mcp:AppleSystem-MCP"
 
 # copy_tree <src_dir> <dst_dir>
@@ -90,9 +87,6 @@ copy_tree() {
   ) | (cd "$dst" && tar -xf -)
 }
 
-# vendor_pkg <src_dir> <dst_dir>
-# Minimal installable copy of a workspace package: pyproject + license/readme
-# (both referenced by the pyproject) + src/.
 vendor_pkg() {
   src="$1"
   dst="$2"
@@ -103,10 +97,6 @@ vendor_pkg() {
   copy_tree "$src/src" "$dst/src"
 }
 
-# rewrite_workspace_sources <pyproject> <vendor_prefix>
-# Point every `<dist> = { workspace = true }` line in [tool.uv.sources] at a
-# bundle-local path (<vendor_prefix>/<Folder>) so the bundle resolves its local
-# packages from vendor/ instead of the repo's uv workspace.
 rewrite_workspace_sources() {
   f="$1"
   prefix="$2"
@@ -144,8 +134,6 @@ build_one() {
   vendor_pkg "$REPO_DIR/AppleMCPCommon" "$stage/vendor/AppleMCPCommon"
 
   if [ "$folder" = "Apple-Tools-MCP" ]; then
-    # The unified server depends on every sibling domain package; vendor them
-    # all so the bundle is self-contained.
     for s in $SIBLING_SERVERS; do
       vendor_pkg "$REPO_DIR/$s" "$stage/vendor/$s"
       rewrite_workspace_sources "$stage/vendor/$s/pyproject.toml" ".."

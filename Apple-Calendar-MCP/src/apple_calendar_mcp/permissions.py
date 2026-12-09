@@ -53,8 +53,6 @@ def ensure_action_allowed(action: str, calendar_name: str | None = None) -> None
                 "Writes are restricted to APPLE_CALENDAR_MCP_WRITE_ALLOWED_CALENDARS; reading other calendars is still permitted. To write here, ask the user to add this calendar to that setting (Claude Desktop: \"Calendars the assistant may change\" in the extension settings), then restart the MCP client.",
             )
         if calendar_name is None and settings.write_allowed_calendars:
-            # A write whose target calendar could not be resolved must fail closed: an
-            # unresolvable name is exactly the case an allowlist exists to catch.
             raise SafetyError(
                 "CALENDAR_WRITE_BLOCKED",
                 f"Action '{action}' has no resolvable target calendar, so it cannot be checked against the write allowlist.",

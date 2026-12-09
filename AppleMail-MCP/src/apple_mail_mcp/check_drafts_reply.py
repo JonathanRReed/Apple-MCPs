@@ -78,8 +78,6 @@ def run_check(
         out(f"FAIL: could not create the test draft ({draft.error_code}). Check Drafts for '{token}' and delete it if it is there.")
         return FAIL
     if draft.visible:
-        # The report was about a source draft that Mail holds hidden. A window
-        # left open is a different case, so nothing more is tried.
         out("INCONCLUSIVE: Mail left the test draft's window open, so this is not the hidden case and the reply was not tried.")
         out(f"   Close that window, then delete the draft '{token}' from Drafts by hand.")
         return INCONCLUSIVE

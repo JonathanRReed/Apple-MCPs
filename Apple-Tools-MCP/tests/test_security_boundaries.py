@@ -91,8 +91,6 @@ WRITES = {
     "shortcuts": {"run_shortcut"},
 }
 
-# Tools that complete in safe_readonly because they write only Apple-Tools' own
-# preference file, which no safety mode covers. See the findings report.
 UNGATED_STATE_WRITERS = {
     "apple_update_preferences",
     "apple_update_contact_preferences",
@@ -100,7 +98,6 @@ UNGATED_STATE_WRITERS = {
     "apple_detect_defaults",
     "apple_detect_digest_folder",
 }
-# Maps has no safety mode; opening directions launches the Maps app (tested below).
 NO_SAFETY_MODE = {"maps_open_directions_in_maps"}
 
 START, END = "2026-03-02T09:00:00+00:00", "2026-03-02T10:00:00+00:00"
@@ -169,7 +166,7 @@ class Recorder:
         self._domain = domain
         self._log = log
         self._reads = reads
-        self.helper_source = None  # Contacts: handle lookups stay passive.
+        self.helper_source = None
 
     def __getattr__(self, name: str):
         if name.startswith("_"):
@@ -376,8 +373,6 @@ def test_safe_readonly_reaches_no_domain_write_through_any_tool(sandbox) -> None
 
 
 def test_read_only_tools_reach_no_write_and_leave_saved_state_alone(sandbox) -> None:
-    # Annotations are not trusted: every read-only tool, including previews,
-    # briefings and suggestions, is called too, in full_access so no gate hides a write.
     sandbox["set_mode"]("full_access")
     history_before = sandbox["history"].read_text()
     called: list[str] = []
@@ -400,8 +395,6 @@ def test_read_only_tools_reach_no_write_and_leave_saved_state_alone(sandbox) -> 
 
 
 def test_full_access_control_reaches_a_write_through_every_gated_tool(sandbox) -> None:
-    # Proves the sweep above is not vacuous: with every domain open, each tool
-    # outside the ungated set reaches a domain write with the same arguments.
     sandbox["set_mode"]("full_access")
 
     outcomes = _sweep(sandbox)
@@ -443,7 +436,6 @@ def test_undoing_a_created_reminder_needs_full_access(sandbox) -> None:
 
 
 def test_undo_dispatches_only_to_its_three_known_tools(sandbox) -> None:
-    # A history file edited to name another tool cannot turn undo into a delete.
     sandbox["set_mode"]("full_access")
     result = tools.apple_undo_action("undo-tampered")
     assert result.ok is False and result.error.error_code == "UNDO_NOT_SUPPORTED"
@@ -495,8 +487,6 @@ def test_file_wrappers_stay_in_the_files_roots(sandbox, monkeypatch) -> None:
 
 
 def test_saved_routing_cannot_redirect_mail_to_a_new_address(sandbox) -> None:
-    # Untrusted content could ask the agent to save routing for a contact. The
-    # saved address is used only when it is one of that contact's own addresses.
     sandbox["set_mode"]("full_access")
     boss = ContactDetail(contact_id="boss", name="Boss", emails=[ContactMethod(label="work", value="boss@example.com")])
     READS["contacts"].update(
@@ -519,8 +509,6 @@ def test_saved_routing_cannot_redirect_mail_to_a_new_address(sandbox) -> None:
 
 
 def test_maps_directions_open_only_an_apple_maps_url(sandbox, monkeypatch) -> None:
-    # Maps has no safety mode, so this runs in safe_readonly too. It opens only a
-    # maps.apple.com URL with the destination encoded, never another scheme.
     sandbox["set_mode"]("safe_readonly")
     opened: list[list[str]] = []
     monkeypatch.setattr(maps_tools, "_bridge", lambda: AppleMapsBridge(Path("/nonexistent"), Path("/nonexistent")))

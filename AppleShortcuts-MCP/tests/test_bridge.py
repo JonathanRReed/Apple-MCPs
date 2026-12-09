@@ -112,7 +112,6 @@ def test_run_shortcut_passes_input_from_inside_an_allowed_folder(monkeypatch, tm
     captured: list[list[str]] = []
     bridge = _bridge_with_root(monkeypatch, root, captured)
 
-    # A folder is valid input, and so is the allowed folder itself.
     bridge.run_shortcut("Open Trunk", input_paths=[str(root / "sub" / ".." / "in.txt"), str(root)])
 
     assert captured == [["run", "9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D", "--input-path", str((root / "in.txt").resolve()), "--input-path", str(root.resolve())]]
@@ -120,8 +119,6 @@ def test_run_shortcut_passes_input_from_inside_an_allowed_folder(monkeypatch, tm
 
 @pytest.mark.parametrize("escape", ["outside", "dotdot", "link", "home"])
 def test_run_shortcut_refuses_input_outside_allowed_folders(monkeypatch, tmp_path, escape) -> None:
-    # A shortcut can upload or send its input, so a path such as ~/.ssh/id_ed25519
-    # must not reach it. Only output_path was checked before.
     root = tmp_path / "allowed"
     private = tmp_path / "private"
     root.mkdir()
@@ -142,7 +139,6 @@ def test_run_shortcut_refuses_input_outside_allowed_folders(monkeypatch, tmp_pat
 
     assert error.value.error_code == "PATH_NOT_ALLOWED"
     assert "APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS" in error.value.suggestion
-    # The refusal names the path as given, not where a link points.
     assert path in error.value.message
     if escape == "link":
         assert str(private) not in error.value.message

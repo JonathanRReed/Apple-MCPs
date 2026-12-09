@@ -192,7 +192,6 @@ def system_health() -> HealthResponse:
                 "gui_list_menu_bar_items",
             ]
         )
-    # With an empty allow-list every GUI input is refused, so none is advertised.
     if settings.safety_mode in {"safe_manage", "full_access"} and settings.gui_allowed_apps:
         capabilities.extend(
             [

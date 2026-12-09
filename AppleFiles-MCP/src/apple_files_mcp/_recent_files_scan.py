@@ -24,7 +24,6 @@ def _scan(root: Path) -> list[tuple[int, str]]:
                 continue
             metadata = os.stat(name, dir_fd=fd, follow_symlinks=False)
             if stat.S_ISREG(metadata.st_mode):
-                # Keep the whole-second sort key used by BSD stat's %m.
                 candidates.append((metadata.st_mtime_ns // 1_000_000_000, os.path.join(directory, name)))
     return candidates
 

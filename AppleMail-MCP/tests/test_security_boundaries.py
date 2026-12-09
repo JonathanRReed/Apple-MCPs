@@ -22,12 +22,9 @@ from apple_mail_mcp.config import Settings
 from apple_mail_mcp.models import MessageRecord, SafetyProfile
 from apple_mail_mcp.permissions import _ALLOWED_TOOLS, SAFETY_ENV_VAR, SafetyPolicyError
 
-# Bridge methods that only read. Everything else on the bridge changes Mail.
 READ_METHODS = {"list_mailboxes", "search_messages", "get_message"}
 SEND_CAPABLE_METHODS = {"send_message", "reply_message", "forward_message"}
 
-# Registered tools the permission table does not list. Each must be annotated
-# read-only; a new tool missing from both lists fails test_every_registered_tool_is_classified.
 UNLISTED_READ_ONLY_TOOLS = {
     "mail_health",
     "mail_permission_guide",
@@ -154,7 +151,6 @@ def test_every_registered_tool_is_classified() -> None:
         if _mutating(tool):
             assert name in gated, f"{name} writes but is missing from the permission table"
             assert name not in _ALLOWED_TOOLS[SafetyProfile.SAFE_READONLY], f"safe_readonly allows the write tool {name}"
-    # Stale entries would hide a renamed tool.
     assert gated - set(registered) == {"health"}, "permission table lists tools that are not registered"
 
 
@@ -171,7 +167,6 @@ def test_safe_manage_sends_nothing() -> None:
     names = [name for name, _ in bridge.writes()]
     assert "send_message" not in names
     send_calls = [(name, kwargs) for name, kwargs in bridge.calls if name in {"reply_message", "forward_message"}]
-    # reply, forward and reply-latest each reach Mail, and only as drafts.
     assert len(send_calls) == 3, send_calls
     assert all(kwargs["send"] is False for _, kwargs in send_calls), send_calls
 
@@ -215,7 +210,6 @@ def test_other_mailboxes_and_full_access_still_move() -> None:
 
 
 def test_full_access_control_reaches_every_write() -> None:
-    # Proves the sweep above is not vacuous: the same calls do reach Mail when allowed.
     bridge, _ = _sweep(SafetyProfile.FULL_ACCESS)
     reached = {name for name, _ in bridge.writes()}
     assert reached >= {"compose_draft", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message"}
@@ -223,7 +217,6 @@ def test_full_access_control_reaches_every_write() -> None:
 
 
 def test_reply_forward_and_reply_latest_cannot_carry_local_files() -> None:
-    # Local files reach Mail only through compose/send, which check the attachment root.
     registered = _registered(tools.create_server(settings=Settings(), bridge=RecordingBridge()))
     with_attachments = {name for name, tool in registered.items() if "attachments" in tool.input_schema.get("properties", {})}
     assert with_attachments == {"mail_compose_draft", "mail_send_message"}

@@ -65,10 +65,6 @@ def decode_message_id(message_id: str) -> tuple[str, str, str]:
     return account, mailbox, apple_id
 
 
-# The names a Drafts mailbox goes by, lower case. The message id holds a mailbox
-# name and nothing about its role, and asking Mail which mailbox is Drafts
-# would be one more call that has never run against Mail. English, plus the
-# names mail providers use in other languages.
 DRAFTS_MAILBOX_NAMES = frozenset(
     {
         "drafts",
@@ -88,7 +84,6 @@ DRAFTS_MAILBOX_NAMES = frozenset(
         "임시보관함",
     }
 )
-# Where providers nest it: "[Gmail]/Drafts", "INBOX.Drafts".
 DRAFTS_MAILBOX_PARENTS = ("[gmail]/", "[google mail]/", "inbox/", "inbox.")
 
 
@@ -444,7 +439,6 @@ class AppleMailBridge:
                 ],
             )
         except MailScriptTimeoutError as exc:
-            # A draft-mode reply never sends, so its timeout is an ordinary failure.
             if not send:
                 exc.suggestion = DRAFT_TIMEOUT_SUGGESTION
                 raise
@@ -483,7 +477,6 @@ class AppleMailBridge:
         account, mailbox, apple_id = decode_message_id(message_id)
         refuse_hidden_draft_from_drafts(message_id, "forward", send, visible)
         try:
-            # A forward with a body copies the original's attachments here to add them back.
             with TemporaryDirectory(prefix="apple-mail-mcp-") as attachment_dir:
                 raw = self._run_script(
                     "forward_message.applescript",
@@ -500,7 +493,6 @@ class AppleMailBridge:
                     ],
                 )
         except MailScriptTimeoutError as exc:
-            # A draft-mode forward never sends, so its timeout is an ordinary failure.
             if not send:
                 exc.suggestion = DRAFT_TIMEOUT_SUGGESTION
                 raise

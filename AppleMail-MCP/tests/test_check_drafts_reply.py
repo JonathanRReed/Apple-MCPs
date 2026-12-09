@@ -118,7 +118,6 @@ def test_no_recognised_drafts_mailbox_creates_nothing_and_asks_for_the_names(mon
     assert lines[1] == "1. Mail answers: 2 mailboxes. Recognised as Drafts: none"
     assert lines[2].startswith("INCONCLUSIVE: no mailbox here has a name this version recognises as Drafts")
     assert lines[-1] == "   Nothing was created. Please report the name of the mailbox your drafts go to."
-    # Other mailbox names can be private (a client, a project), so none is printed.
     assert "Acme" not in " ".join(lines) and "INBOX" not in " ".join(lines)
 
 
@@ -173,8 +172,6 @@ def test_a_search_that_fails_before_the_reply_is_inconclusive_and_says_so(monkey
 
 
 def test_a_final_search_that_fails_is_never_a_pass(monkeypatch) -> None:
-    # The reply and forward were refused and Mail answers, but the search that
-    # would show a stray reply failed. That must not read as "none found".
     code, lines, _scripts = _run(monkeypatch, _failing_search_from(2))
 
     assert code == INCONCLUSIVE
@@ -221,9 +218,6 @@ def test_a_final_search_that_skipped_the_test_drafts_mailbox_is_never_a_pass(mon
 
 
 def test_two_mailboxes_with_the_drafts_name_in_one_account_are_never_a_pass(monkeypatch) -> None:
-    # The account has two folders named Drafts. A row from one looks the same
-    # as a row from the other, so a search that skipped the test draft's
-    # folder cannot be told from one that did not.
     def stdout_for(script, args, scripts):
         if script == "list_mailboxes.applescript":
             return _mailboxes("INBOX", "Drafts", "drafts")
@@ -261,8 +255,6 @@ def test_a_test_draft_left_visible_is_inconclusive_and_the_reply_is_not_tried(mo
 
 
 def test_a_version_that_would_not_refuse_never_tries_the_reply(monkeypatch) -> None:
-    # The check asks the guard itself first. If the guard would let the call
-    # through, the tool is not called, so the check cannot cause the hang.
     def stdout_for(script, args, scripts):
         if script == "list_mailboxes.applescript":
             return _mailboxes("INBOX", "Drafts")

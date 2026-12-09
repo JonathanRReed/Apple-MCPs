@@ -226,8 +226,6 @@ def test_concurrent_builds_install_only_complete_binaries(monkeypatch, tmp_path)
 @pytest.mark.parametrize("app_bundle", [False, True])
 @pytest.mark.parametrize("hard_link_errno", [None, *sorted({errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM})])
 def test_distinct_source_versions_keep_their_returned_executables(monkeypatch, tmp_path, app_bundle, hard_link_errno):
-    # Delay execution until BOTH versions have installed. A lock around a shared
-    # binary + stamp cannot pass this: the returned shared path changes later.
     binary = tmp_path / "helper"
     if app_bundle:
         binary = tmp_path / "helper.app" / "Contents" / "MacOS" / "helper"

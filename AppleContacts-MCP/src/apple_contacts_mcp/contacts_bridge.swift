@@ -1,8 +1,3 @@
-// Native Contacts helper for apple-contacts-mcp. It replaces the AppleScript files the
-// server used to run through osascript and talks to the Contacts framework
-// (CNContactStore) instead, so it never launches or waits on Contacts.app and needs
-// only the Privacy > Contacts permission. AppleContactsBridge compiles it on first use.
-//
 // Usage: apple-contacts-bridge <command> [args...]
 // Each command takes the same positional arguments as the AppleScript of the same
 // name and prints the same JSON object on stdout; errors go to stderr with exit 1.
@@ -26,9 +21,6 @@ import Darwin
 import Foundation
 
 // BEGIN SHARED HELPER RESPONSIBILITY
-// Keep this block identical in apple_pim_bridge.swift and contacts_bridge.swift;
-// scripts/check_bridge_sync.sh compares the copies.
-//
 // macOS privacy (TCC) decides access for the *responsible* process, not for this
 // helper. A helper spawned by an MCP server inherits the app that started the
 // server (Claude, Terminal, an Electron editor), so that app's grant and its
@@ -50,7 +42,6 @@ func responsibleProcessID() -> pid_t? {
     return pid > 0 ? pid : nil
 }
 
-/// True when macOS attributes privacy requests to this helper itself.
 func helperIsSelfResponsible() -> Bool {
     guard let responsible = responsibleProcessID() else {
         return getenv(selfResponsibleEnvironmentKey) != nil
@@ -67,7 +58,6 @@ func helperBundleIdentifier() -> String {
     Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
 }
 
-/// The name System Settings shows for the app macOS holds responsible, for messages.
 func responsibleAppName() -> String {
     if helperIsSelfResponsible() {
         return helperDisplayName()
@@ -87,7 +77,6 @@ func responsibleAppName() -> String {
     return (path as NSString).lastPathComponent
 }
 
-/// Where to grant access, written for a person or an agent relaying it.
 func privacyGuidance(pane: String, tccService: String) -> String {
     let helper = helperDisplayName()
     if helperIsSelfResponsible() {
@@ -131,7 +120,6 @@ func relaunchAsSelfResponsible() {
         envp.forEach { free($0) }
     }
     var child: pid_t = 0
-    // The child inherits stdin, stdout and stderr, so callers see its output unchanged.
     guard posix_spawn(&child, executable, nil, &attributes, argv, envp) == 0 else {
         return
     }
@@ -173,7 +161,6 @@ func emit(_ object: [String: Any]) {
 
 let store = CNContactStore()
 
-/// Writes a structured error to stderr and exits; the server reads its code and suggestion.
 func failPermission(_ code: String, _ message: String, _ suggestion: String) -> Never {
     let object: [String: Any] = ["ok": false, "error_code": code, "message": message, "suggestion": suggestion]
     if let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) {
@@ -189,8 +176,6 @@ func contactsAccessGranted(_ status: CNAuthorizationStatus) -> Bool {
     status == .authorized || status.rawValue == 4
 }
 
-/// Hands the command to a self-responsible copy of the helper when the
-/// launching app has no grant. Never returns when the relaunch happens.
 func relaunchIfContactsAccessMissing() {
     let status = CNContactStore.authorizationStatus(for: .contacts)
     if status == .notDetermined || status == .denied {
@@ -232,7 +217,6 @@ func requireAccess() {
     }
 }
 
-/// Fails with PERMISSION_DENIED or AUTHORIZATION_UNKNOWN instead of asking for access.
 func requireAccessWithoutPrompt() {
     relaunchIfContactsAccessMissing()
     let status = CNContactStore.authorizationStatus(for: .contacts)
@@ -246,8 +230,7 @@ func requireAccessWithoutPrompt() {
 }
 
 // The note field is deliberately absent: reading it needs an entitlement that an
-// unsigned command-line tool cannot have, and the AppleScript version never
-// returned it either.
+// unsigned command-line tool cannot have.
 let summaryKeys: [CNKeyDescriptor] = [
     CNContactIdentifierKey as CNKeyDescriptor,
     CNContactGivenNameKey as CNKeyDescriptor,
@@ -259,7 +242,7 @@ let summaryKeys: [CNKeyDescriptor] = [
 ]
 
 // Contacts.app shows built-in labels as plain words; the framework stores them as
-// "_$!<Word>!$_" constants. Map both ways so labels round-trip like before.
+// "_$!<Word>!$_" constants.
 let labelNames: [(String, String)] = [
     (CNLabelHome, "home"), (CNLabelWork, "work"), (CNLabelOther, "other"), (CNLabelSchool, "school"),
     (CNLabelPhoneNumberMobile, "mobile"), (CNLabelPhoneNumberiPhone, "iPhone"),
@@ -435,7 +418,6 @@ struct NativeContactsBridge {
         case "search_contacts":
             let query = argument(args, 0)
             let limit = max(0, intArgument(args, 1, "LIMIT"))
-            // Same rule as the AppleScript: name or organization contains the query, ignoring case.
             let matches = allContacts().filter {
                 displayName($0).range(of: query, options: .caseInsensitive) != nil
                     || $0.organizationName.range(of: query, options: .caseInsensitive) != nil
@@ -468,8 +450,6 @@ struct NativeContactsBridge {
             contact.emailAddresses = methods(argument(args, 4)).map {
                 CNLabeledValue(label: storedLabel($0.label), value: $0.value as NSString)
             }
-            // A fresh CNMutableContact reports the note key as available, so setNote's guard
-            // would pass and the save would fail on the missing entitlement. Refuse up front.
             if !argument(args, 5).isEmpty { fail(noteUnavailableMessage) }
             let request = CNSaveRequest()
             request.add(contact, toContainerWithIdentifier: nil)

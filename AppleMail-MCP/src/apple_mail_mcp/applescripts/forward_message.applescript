@@ -317,12 +317,10 @@ on run argv
     set toRaw to item 4 of argv
     set forwardBody to item 5 of argv
     set senderRaw to item 6 of argv
-    -- "false" leaves the forward open in Mail as an unsent draft for the user to review.
     set sendNow to true
     if (count of argv) ≥ 7 then set sendNow to ((item 7 of argv) is not "false")
     set attachmentDir to ""
     if (count of argv) ≥ 8 then set attachmentDir to item 8 of argv
-    -- "false" hides a saved draft's window so none is left on screen.
     set showDraft to true
     if (count of argv) ≥ 9 then set showDraft to ((item 9 of argv) is not "false")
 
@@ -350,15 +348,12 @@ on run argv
         end try
         if (id of targetMessage) is not numericMessageId then error "MESSAGE_ID_MISMATCH"
 
-        -- Resolve the sender before opening a compose window, so an unknown
-        -- account fails with ACCOUNT_NOT_FOUND without leaving a stray draft.
         if senderRaw is not "" then
             set matchedAccount to my resolveAccountBySender(senderRaw)
             set senderEmail to my emailForAccount(matchedAccount, senderRaw)
             set senderString to my senderStringForAccount(senderEmail, my fullNameForAccount(matchedAccount))
         end if
 
-        -- Do this before opening a compose window, so a failure leaves no stray draft.
         set forwardText to ""
         set savedAttachments to {}
         if forwardBody is not "" then
@@ -397,7 +392,6 @@ on run argv
         if sendNow then
             send forwardMessage
         else
-            -- Save the draft to Drafts and leave it open, or hidden when asked.
             try
                 save forwardMessage
                 set draftSaved to true
@@ -410,8 +404,6 @@ on run argv
                     set visible of forwardMessage to false
                 end try
             end if
-            -- Report what Mail shows, so a failed save or hide is not
-            -- described as a hidden draft.
             try
                 set draftVisible to visible of forwardMessage
             end try

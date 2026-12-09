@@ -3,7 +3,6 @@ from datetime import datetime
 
 from apple_calendar_mcp.utils import parse_iso_datetime
 
-# Keep these limits identical to the native eventAlarms validator.
 MAX_ALARM_MINUTES = 525600
 MAX_EVENT_ALARMS = 100
 

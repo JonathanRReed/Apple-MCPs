@@ -457,8 +457,6 @@ def messages_reply_in_conversation(
                 "Could not determine participants for this conversation.",
                 "Use messages_send_message with an explicit recipient.",
             )
-        # One-to-one sends address the participant, so echo the conversation
-        # the caller replied in.
         response = SendResponse(**result)
         response.chat_id = response.chat_id or chat_id
         return response
@@ -529,7 +527,7 @@ def _thread_service_preference(latest_service: str | None) -> list[str] | None:
         return ["RCS", "SMS"]  # RCS threads can fall back to SMS, as the iPhone does
     if latest == "sms":
         return ["SMS"]
-    return None  # iMessage or unknown: keep the default
+    return None
 
 
 def _serialize_prompt_messages(messages: list[PromptMessage]) -> list[dict[str, object]]:

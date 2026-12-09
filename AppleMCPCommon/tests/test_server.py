@@ -46,7 +46,6 @@ def test_flag_failed_tool_result_keeps_content() -> None:
     assert flagged.is_error is True
     assert flagged.structured_content == {"result": {"ok": False}}
     assert flagged.content == content
-    # A top-level "result" key is only unwrapped for SDK-wrapped outputs.
     assert flag_failed_tool_result(wrapped, wrapped=False).is_error is False
     assert flag_failed_tool_result(CallToolResult(content=[], structured_content={"ok": True}), wrapped=False).is_error is False
     assert flag_failed_tool_result(CallToolResult(content=[]), wrapped=False).is_error is False
@@ -69,7 +68,6 @@ def test_failed_payloads_set_is_error_on_the_wire() -> None:
             assert plain.is_error is True
             assert plain.structured_content == {"ok": False, "message": "plain"}
 
-            # Only the top-level ok flag counts; nested ok=false sub-results are data.
             assert (await client.call_tool("dict_tool", {})).is_error is False
             assert (await client.call_tool("dict_tool", {"fail": True})).is_error is True
 

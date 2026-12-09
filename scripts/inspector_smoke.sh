@@ -23,13 +23,11 @@ if ! command -v npx >/dev/null 2>&1; then
   exit 1
 fi
 
-# Ensure the shared workspace venv has every server's console script
-# installed. --inexact adds anything missing without uninstalling extras a
+# --inexact adds anything missing without uninstalling extras a
 # developer may have synced (e.g. pytest/ruff from the dev extra).
 uv sync --all-packages --inexact
 
-# Map a package directory to its console-script name (bash 3.2 has no
-# associative arrays, so use a case statement).
+# (bash 3.2 has no associative arrays, so use a case statement).
 binary_for() {
   case "$1" in
     AppleFiles-MCP) echo "apple-files-mcp" ;;
@@ -62,7 +60,6 @@ run_inspector_check() {
   binary="$(binary_for "$package")"
 
   echo "==> ${package}: ${method}"
-  # Launch the server through `uv run` so it uses the shared workspace venv.
   # Note: the inspector CLI mis-parses extra dash-flags in the server command,
   # so the command must stay flag-free; uv finds the workspace via cwd.
   npx -y @modelcontextprotocol/inspector@2.18.0 --cli uv run "$binary" --method "$method" >"$CHECK_OUTPUT"

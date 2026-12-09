@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 GUI_ALLOWED_APPS_ENV_VAR = "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS"
-# Title of the matching Claude Desktop extension setting (MCPB user_config).
 GUI_ALLOWED_APPS_TITLE = "Apps that accept GUI input"
 
 

@@ -112,8 +112,6 @@ on mailboxHoldingMessage(matchedMailboxes, numericMessageId)
     error "MESSAGE_NOT_FOUND"
 end mailboxHoldingMessage
 
--- The resolver's only question to Mail, in its own handler so the tests can
--- answer it without Mail.
 on mailboxHoldsMessage(candidateMailbox, numericMessageId)
     tell application "Mail"
         return (count of (get every message of candidateMailbox whose id is numericMessageId)) > 0
@@ -133,13 +131,10 @@ on run argv
     tell application "Mail"
         -- Resolve concrete Mail objects instead of retaining repeat-loop item
         -- references (issue #23). Refuse a duplicate account name rather than guessing;
-        -- a duplicate mailbox name is settled by the message id (mailboxHoldingMessage).
         set sourceAccount to my requireSingleMatch((get every account whose name is accountName), "ACCOUNT_NOT_FOUND", "ACCOUNT_AMBIGUOUS")
         set sourceMailbox to my mailboxHoldingMessage((get every mailbox of sourceAccount whose name is mailboxName), numericMessageId)
 
-        -- Use the ID from search, scoped to its original account and mailbox.
         -- Mail's "message id" is a separate property; use a numeric-id filter.
-        -- No global search or automatic mutation retry if the message has moved.
         try
             set targetMessage to (get first message of sourceMailbox whose id is numericMessageId)
         on error errorMessage number errorNumber

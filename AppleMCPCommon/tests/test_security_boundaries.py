@@ -50,7 +50,6 @@ def test_foreign_or_null_origin_is_refused(host_setting, origin) -> None:
 
 @pytest.mark.parametrize("origin", ["http://127.0.0.1:8000", "http://localhost:3000"])
 def test_loopback_origin_is_accepted(origin) -> None:
-    # Documented limit: a page served from localhost or 127.0.0.1 is accepted.
     assert _post("127.0.0.1", {"host": "127.0.0.1:8000", "origin": origin}) == 200
 
 

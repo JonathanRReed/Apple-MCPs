@@ -540,7 +540,7 @@ def mail_reply_latest_in_thread_tool(
     refuse_hidden_draft_from_drafts(
         message_id,
         "reply",
-        send=settings.safety_profile == SafetyProfile.FULL_ACCESS,
+        send=sends,
         visible=settings.visible_drafts,
     )
     anchor, _, matched = _find_thread_messages(bridge, message_id, search_limit=None)

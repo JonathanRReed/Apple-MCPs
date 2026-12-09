@@ -64,15 +64,6 @@ on resolveAccountBySender(senderRaw)
     error "ACCOUNT_NOT_FOUND"
 end resolveAccountBySender
 
-on primaryEmailForAccount(theAccount)
-    tell application "Mail"
-        try
-            return item 1 of (email addresses of theAccount) as text
-        end try
-    end tell
-    return ""
-end primaryEmailForAccount
-
 on senderMatches(candidateText, senderRaw, senderEmail)
     set normalizedCandidate to my normalizeText(candidateText)
     if senderEmail is not "" then

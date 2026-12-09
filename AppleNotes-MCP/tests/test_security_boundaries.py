@@ -219,7 +219,6 @@ def test_notes_allowlists_hide_out_of_scope_reads(monkeypatch, isolated, note_id
 
 
 def test_missing_folder_metadata_is_normalized_to_blank_not_none(tmp_path) -> None:
-    # The allowlist check lets None through; this is why notes never carry None.
     bridge = AppleNotesBridge(tmp_path)
     summary = bridge._normalize_summary({"note_id": "n1", "title": "T", "folder_id": "", "account_name": None, "folder_name": None})
     assert summary.folder_name == "" and summary.account_name == ""

@@ -73,3 +73,27 @@ def test_execution_uses_the_path_returned_by_ensure(monkeypatch, tmp_path):
     monkeypatch.setattr(bridge, "_ensure_helper", ensure)
     monkeypatch.setattr(subprocess, "run", run)
     assert bridge._run_helper("test") == {"ok": True}
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_reminders_helper_reports_timeout(monkeypatch, tmp_path, write):
+    bridge = RemindersBridge(tmp_path / "source.swift", tmp_path)
+    monkeypatch.setattr(bridge, "_ensure_helper", lambda: tmp_path / "helper")
+
+    def run(command, **kwargs):
+        timeout = kwargs.get("timeout")
+        assert timeout is not None and timeout > 60
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(RemindersBridgeError) as failure:
+        if write:
+            bridge.set_completed("reminder-id", True)
+        else:
+            bridge.list_lists()
+
+    assert failure.value.error_code == "HELPER_TIMEOUT"
+    assert ("outcome is unknown" in failure.value.message) is write
+    if write:
+        assert "List or fetch" in failure.value.suggestion
+        assert "before retrying" in failure.value.suggestion

@@ -110,16 +110,14 @@ class MessagesDBBridge:
                 LEFT JOIN chat_message_join cmj ON cmj.chat_id = c.ROWID
                 LEFT JOIN message m ON m.ROWID = cmj.message_id
                 GROUP BY c.ROWID
+                HAVING NOT ? OR COUNT(CASE WHEN COALESCE(m.is_from_me, 0) = 0 AND COALESCE(m.is_read, 1) = 0 THEN 1 END) > 0
                 ORDER BY last_date IS NULL, last_date DESC
                 LIMIT ? OFFSET ?
                 """,
-                (limit, offset),
+                (unread_only, limit, offset),
             ).fetchall()
 
-            conversations = [self._conversation_summary(conn, row) for row in rows]
-            if unread_only:
-                conversations = [item for item in conversations if item.unread_count > 0]
-            return conversations
+            return [self._conversation_summary(conn, row) for row in rows]
 
     def get_conversation(self, chat_id: str, limit: int = 50, offset: int = 0) -> ConversationRecord:
         with self._connect() as conn:
@@ -199,12 +197,13 @@ class MessagesDBBridge:
             # differ from the query (STRASSE finds Straße), so only the decoded,
             # case-folded comparison decides.
             body_clause = f"{_BODY_MATCH_FUNCTION}({body_col}, ?)"
-            body_params: list[object] = [query]
+            escaped_query = query.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            pattern = f"%{escaped_query}%"
             clauses = [
-                "(COALESCE(m.text, '') LIKE ? OR COALESCE(m.subject, '') LIKE ?"
+                "(COALESCE(m.text, '') LIKE ? ESCAPE '!' OR COALESCE(m.subject, '') LIKE ? ESCAPE '!'"
                 f" OR (COALESCE(m.text, '') = '' AND {body_col} IS NOT NULL AND {body_clause}))"
             ]
-            params: list[object] = [f"%{query}%", f"%{query}%", *body_params]
+            params: list[object] = [pattern, pattern, query]
             if chat_id is not None:
                 clauses.append("(c.guid = ? OR CAST(c.ROWID AS TEXT) = ?)")
                 params.extend([chat_id, chat_id])

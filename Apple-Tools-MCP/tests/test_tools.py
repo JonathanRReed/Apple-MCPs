@@ -774,6 +774,7 @@ def test_archive_account_override_uses_its_own_mailbox(monkeypatch, workflow_ser
         assert result.ok is True
         assert result.summary == "Move 'Project update' from Inbox to B / Archived Mail."
         assert result.execution_arguments == {"message_id": "msg-1", "archive_mailbox": None, "archive_account": "B"}
+        assert result.undo_supported is False
     else:
         result = tools.apple_archive_message("msg-1", archive_account="B")
         assert (result.target_mailbox, result.target_account) == ("Archived Mail", "B")
@@ -798,7 +799,7 @@ def test_archive_account_without_archive_fails_closed(workflow_services, preview
 
 
 @pytest.mark.parametrize("existing_default", [False, True])
-def test_explicit_archive_pair_preserves_defaults_and_undo(monkeypatch, workflow_services, existing_default) -> None:
+def test_explicit_archive_pair_records_non_undoable_move(monkeypatch, workflow_services, existing_default) -> None:
     state_file, _ = workflow_services
     if existing_default:
         tools.apple_update_preferences(default_archive_mailbox="Archive", default_archive_account="A")
@@ -807,20 +808,25 @@ def test_explicit_archive_pair_preserves_defaults_and_undo(monkeypatch, workflow
 
     def move_message(message_id, target_mailbox, target_account=None):
         captured.append((message_id, target_mailbox, target_account))
-        return SimpleNamespace(message_id=message_id, moved=True, target_mailbox=target_mailbox, target_account=target_account)
+        return MoveRecord(message_id=message_id, moved=True, target_mailbox=target_mailbox)
 
     monkeypatch.setattr(tools, "mail_move_message", move_message)
     preview = tools.apple_preview_archive_message("msg-1", archive_mailbox="Keep", archive_account="B")
     assert preview.summary == "Move 'Project update' from Inbox to B / Keep."
 
     result = tools.apple_archive_message(**preview.execution_arguments)
-    action = tools.apple_list_recent_actions().actions[0]
+    action = state.load_action_history(state_file.with_name("actions.json"))[0]
     undo = tools.apple_undo_action(action.action_id)
 
     assert result.moved is True
-    assert undo.ok is True
-    assert undo.action.undo_status == "undone"
-    assert captured == [("msg-1", "Keep", "B"), ("msg-1", "Inbox", "B")]
+    assert action.undo_supported is False
+    assert action.undo_status == "not_supported"
+    assert action.undo_arguments is None
+    assert undo.ok is False
+    assert undo.error.error_code == "UNDO_NOT_SUPPORTED"
+    assert "cannot be undone automatically" in undo.error.message
+    assert "Keep" in undo.error.message
+    assert captured == [("msg-1", "Keep", "B")]
     assert (state_file.read_bytes() if state_file.exists() else None) == before
 
 
@@ -1351,17 +1357,10 @@ def test_follow_up_keeps_what_it_created_when_history_cannot_be_saved(monkeypatc
     assert "The note was created; do not create it again." in result.warnings[1]
 
 
-@pytest.mark.parametrize(
-    ("tool_name", "arguments", "undo_tool", "undo_result"),
-    [
-        ("apple_create_note_with_defaults", {"title": "Plan"}, "notes_delete_note", SimpleNamespace(deleted=False)),
-        ("apple_archive_message", {"message_id": "msg-1"}, "mail_move_message", SimpleNamespace(moved=False)),
-    ],
-)
-def test_undo_that_changed_nothing_is_not_reported_as_undone(monkeypatch, stub_writes, tool_name, arguments, undo_tool, undo_result) -> None:
-    getattr(tools, tool_name)(**arguments)
+def test_undo_that_changed_nothing_is_not_reported_as_undone(monkeypatch, stub_writes) -> None:
+    tools.apple_create_note_with_defaults(title="Plan")
     action_id = tools.apple_list_recent_actions().actions[0].action_id
-    monkeypatch.setattr(tools, undo_tool, lambda **kwargs: undo_result)
+    monkeypatch.setattr(tools, "notes_delete_note", lambda **kwargs: SimpleNamespace(deleted=False))
 
     result = tools.apple_undo_action(action_id)
 
@@ -1385,13 +1384,14 @@ def test_undo_that_changed_nothing_never_says_undone_when_history_is_broken(monk
 
 def test_undo_reports_success_when_history_cannot_be_updated(monkeypatch, stub_writes) -> None:
     history, calls = stub_writes
-    tools.apple_archive_message("msg-1")
+    tools.apple_create_note_with_defaults(title="Plan")
     action_id = tools.apple_list_recent_actions().actions[0].action_id
+    monkeypatch.setattr(tools, "notes_delete_note", _counted(calls, "delete", lambda **kwargs: SimpleNamespace(deleted=True)))
     _break_history(history, "unwritable", monkeypatch)
 
     result = tools.apple_undo_action(action_id)
 
-    assert calls == ["move", "move"]
+    assert calls == ["note", "delete"]
     assert result.ok is True
     assert result.action.undo_status == "undone"
     _assert_warns_not_to_repeat(result.warnings, "The action was undone; do not undo it again.", "STATE_WRITE_FAILED")

@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import NamedTuple
 
 
@@ -15,18 +15,6 @@ def parse_iso_datetime(value: str) -> datetime:
     if parsed.tzinfo is None:
         return parsed.astimezone()
     return parsed
-
-
-def datetime_to_iso(value: datetime) -> str:
-    return value.astimezone().isoformat(timespec="seconds")
-
-
-def iso_to_epoch_seconds(value: str) -> int:
-    return int(parse_iso_datetime(value).timestamp())
-
-
-def epoch_seconds_to_iso(value: int | float) -> str:
-    return datetime_to_iso(datetime.fromtimestamp(float(value), tz=UTC))
 
 
 def build_event_id(calendar_name: str, uid: str) -> str:

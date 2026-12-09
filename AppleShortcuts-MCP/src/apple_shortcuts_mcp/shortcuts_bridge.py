@@ -63,9 +63,7 @@ class ShortcutsBridge:
 
     def view_shortcut(self, shortcut_name_or_identifier: str) -> ShortcutInfo:
         shortcut = self.resolve_shortcut(shortcut_name_or_identifier)
-        output = self._run_cli(["view", shortcut.name])
-        if output.returncode != 0:
-            raise self._map_error("view", output)
+        self._run_cli(["view", shortcut.name])
         return shortcut
 
     def run_shortcut(
@@ -91,8 +89,6 @@ class ShortcutsBridge:
             args.extend(["--output-type", output_type])
 
         output = self._run_cli(args, input_data=input_text)
-        if output.returncode != 0:
-            raise self._map_error("run", output)
 
         artifacts: list[ShortcutArtifact] = []
         if output_path is not None:

@@ -72,34 +72,13 @@ def _resource_json(value: object) -> str:
     return json.dumps(value, indent=2, sort_keys=True, default=str)
 
 
-def _setting_mutation_response(section: str, setting: str, payload: SettingMutation, used_gui_fallback: bool = False) -> SettingMutationResponse:
+def _setting_mutation_response(section: str, setting: str, payload: SettingMutation) -> SettingMutationResponse:
     return SettingMutationResponse(
         section=section,
         setting=setting,
         requested_value=payload["requested_value"],
         observed_value=payload.get("observed_value"),
         restarted_processes=list(payload.get("restarted_processes", [])),
-        used_gui_fallback=used_gui_fallback,
-    )
-
-
-def _gui_action_response(
-    action: str,
-    application: str | None,
-    bundle_id: str | None = None,
-    process_id: int | None = None,
-    target: str | None = None,
-    selector_type: str | None = None,
-    value: bool | str | list[str] | None = None,
-) -> GuiActionResponse:
-    return GuiActionResponse(
-        action=action,
-        application=application,
-        bundle_id=bundle_id,
-        process_id=process_id,
-        target=target,
-        selector_type=selector_type,
-        value=value,
     )
 
 
@@ -661,8 +640,8 @@ def system_gui_click_menu_path(
     try:
         ensure_action_allowed("system_gui_click_menu_path")
         target_app = _bridge().gui_click_menu_path(menu_path=menu_path, application=application, bundle_id=bundle_id)
-        return _gui_action_response(
-            "click_menu_path",
+        return GuiActionResponse(
+            action="click_menu_path",
             application=target_app.name,
             bundle_id=target_app.bundle_id,
             process_id=target_app.process_id,
@@ -692,8 +671,8 @@ def system_gui_press_keys(
         value: bool | str | list[str] | None = key
         if modifiers:
             value = [key, *modifiers]
-        return _gui_action_response(
-            "press_keys",
+        return GuiActionResponse(
+            action="press_keys",
             application=target_app.name,
             bundle_id=target_app.bundle_id,
             process_id=target_app.process_id,
@@ -719,8 +698,8 @@ def system_gui_type_text(
     try:
         ensure_action_allowed("system_gui_type_text")
         target_app = _bridge().gui_type_text(text=text, application=application, bundle_id=bundle_id)
-        return _gui_action_response(
-            "type_text",
+        return GuiActionResponse(
+            action="type_text",
             application=target_app.name,
             bundle_id=target_app.bundle_id,
             process_id=target_app.process_id,
@@ -749,8 +728,8 @@ def system_gui_click_button(
         target_app = _bridge().gui_click_button(label=label, description=description, index=index, application=application, bundle_id=bundle_id)
         selector_type = "button_name" if label else "button_description"
         target_value = label or description
-        return _gui_action_response(
-            "click_button",
+        return GuiActionResponse(
+            action="click_button",
             application=target_app.name,
             bundle_id=target_app.bundle_id,
             process_id=target_app.process_id,
@@ -779,8 +758,8 @@ def system_gui_choose_popup_value(
         ensure_action_allowed("system_gui_choose_popup_value")
         target_app = _bridge().gui_choose_popup_value(label=label, value=value, description=description, application=application, bundle_id=bundle_id)
         selector_type = "popup_name" if label else "popup_description"
-        return _gui_action_response(
-            "choose_popup_value",
+        return GuiActionResponse(
+            action="choose_popup_value",
             application=target_app.name,
             bundle_id=target_app.bundle_id,
             process_id=target_app.process_id,

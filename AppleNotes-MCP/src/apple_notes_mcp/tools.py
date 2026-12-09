@@ -59,10 +59,6 @@ def _error_response(error_code: str, message: str, suggestion: str | None = None
     return ErrorResponse(error=ToolError(error_code=error_code, message=message, suggestion=suggestion))
 
 
-def _capabilities() -> NotesCapabilities:
-    return NotesCapabilities()
-
-
 def _resource_json(value: object) -> str:
     return json.dumps(value, indent=2, sort_keys=True, default=str)
 
@@ -76,15 +72,6 @@ def _coerce_int_arg(name: str, value: int | str, *, minimum: int | None = None) 
         comparator = "greater than zero" if minimum == 1 else f"at least {minimum}"
         raise ValueError(f"{name} must be {comparator}")
     return normalized
-
-
-def _folder_account_name(folder_id: str | None) -> str | None:
-    if folder_id is None:
-        return None
-    for folder in _bridge().list_folders():
-        if folder.folder_id == folder_id:
-            return folder.account_name
-    raise NotesBridgeError("FOLDER_NOT_FOUND", f"No folder matched '{folder_id}'.", "List folders first to discover valid folder ids.")
 
 
 def _scope_visible(account_name: str, folder_name: str | None = None) -> bool:
@@ -192,7 +179,7 @@ def notes_health() -> HealthResponse:
         version=settings.version,
         safety_mode=settings.safety_mode,
         safety_mode_warning=safety_mode_warning(SAFETY_ENV_VAR, settings.safety_mode),
-        capabilities=_capabilities(),
+        capabilities=NotesCapabilities(),
     )
 
 

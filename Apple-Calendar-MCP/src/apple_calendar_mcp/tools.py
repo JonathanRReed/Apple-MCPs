@@ -10,7 +10,7 @@ from mcp.server.mcpserver.resolve import Elicit, Resolve
 from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
 from pydantic import BaseModel, Field, WithJsonSchema
 
-from apple_calendar_mcp.alarm_validation import coerce_alarm_minutes, validate_alarms
+from apple_calendar_mcp.alarm_validation import validate_alarms
 from apple_calendar_mcp.calendar_bridge import CALENDAR_HELPER_BUNDLE, CalendarBridge, CalendarBridgeError, match_calendar
 from apple_calendar_mcp.config import load_settings
 from apple_calendar_mcp.models import CalendarInfo, CalendarListResponse, DeleteEventResponse, ErrorResponse, EventListResponse, EventResponse, EventSummary, HealthResponse, ToolError
@@ -139,10 +139,6 @@ def _validate_time_window(start_iso: str, end_iso: str) -> tuple[str, str]:
     if end <= start:
         raise ValueError("end_iso must be later than start_iso")
     return start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds")
-
-
-def _coerce_alarm_minutes(value: object) -> float:
-    return coerce_alarm_minutes(value)
 
 
 def _validate_alarms(alarms: object) -> list[dict[str, object]] | None:

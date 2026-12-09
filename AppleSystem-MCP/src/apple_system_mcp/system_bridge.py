@@ -325,9 +325,6 @@ class SystemBridge:
     def frontmost_application(self) -> AppRecord:
         return self._target_application()
 
-    def frontmost_app(self) -> str:
-        return self.frontmost_application().name
-
     def running_apps(self) -> list[AppRecord]:
         raw = self._run_osascript(
             [

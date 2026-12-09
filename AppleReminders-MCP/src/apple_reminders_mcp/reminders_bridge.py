@@ -42,7 +42,6 @@ class RemindersBridge:
     def __init__(self, helper_source: Path, helper_build_dir: Path) -> None:
         self.helper_source = helper_source
         self.helper_build_dir = helper_build_dir
-        self.helper_binary: Path | None = None
 
     def helper_available(self) -> tuple[bool, bool]:
         source_available = self.helper_source.exists()
@@ -79,7 +78,7 @@ class RemindersBridge:
             "due_before": due_before,
         }
         payload = self._run_helper("list-reminders", json.dumps(request))
-        return [self._to_summary(item) for item in payload.get("items", [])]
+        return [ReminderSummary.model_validate(item) for item in payload.get("items", [])]
 
     def get_reminder(self, reminder_id: str) -> ReminderDetail:
         payload = self._run_helper("get-reminder", reminder_id)
@@ -223,9 +222,7 @@ class RemindersBridge:
                 "Restore the shared Swift helper and retry.",
             )
         try:
-            helper_binary = ensure_helper_bundle(self.helper_source, self.helper_build_dir, REMINDERS_HELPER_BUNDLE)
-            self.helper_binary = helper_binary
-            return helper_binary
+            return ensure_helper_bundle(self.helper_source, self.helper_build_dir, REMINDERS_HELPER_BUNDLE)
         except NativeHelperError as exc:
             raise RemindersBridgeError(exc.error_code, str(exc), exc.suggestion or "Confirm Xcode command line tools and Swift are available, then retry.") from exc
 
@@ -246,9 +243,6 @@ class RemindersBridge:
             stderr_text or stdout_text or "Native helper execution failed.",
             "Inspect helper stderr and retry.",
         )
-
-    def _to_summary(self, payload: object) -> ReminderSummary:
-        return ReminderSummary.model_validate(payload)
 
     def _subtasks_unsupported(self) -> RemindersBridgeError:
         return RemindersBridgeError(

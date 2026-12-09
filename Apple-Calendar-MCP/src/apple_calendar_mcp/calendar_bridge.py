@@ -407,6 +407,13 @@ class CalendarBridge:
         except CalendarBridgeError as exc:
             if not self._should_use_fallback(exc):
                 raise
+            if recurrence is not None:
+                raise CalendarBridgeError(
+                    "UNSUPPORTED_OPERATION",
+                    "Native Calendar access failed. Calendar automation cannot create repeating events.",
+                    "Open System Settings > Privacy & Security > Calendars and grant full Calendar access. "
+                    "List calendars again and retry with the calendar ID from that list.",
+                ) from exc
             # The identifier came from the JXA read fallback (a calendar NAME,
             # not a real EKCalendar.calendarIdentifier), so the native helper
             # can never resolve it. Create the event by name instead.

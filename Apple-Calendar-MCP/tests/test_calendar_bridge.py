@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 from datetime import date, datetime, time
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.parse import quote, unquote
 
 import pytest
@@ -2297,6 +2298,29 @@ def test_recurrence_change_is_not_dropped_when_the_native_helper_falls_back(monk
     assert error.value.error_code == "UNSUPPORTED_OPERATION"
     assert "automation cannot apply recurrence" in error.value.message
     assert mutations == []
+
+
+@pytest.mark.parametrize("error_code", ["PERMISSION_DENIED", "CALENDAR_NOT_FOUND"])
+def test_recurring_create_refuses_automation_fallback(monkeypatch, error_code) -> None:
+    bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
+    native = Mock(side_effect=CalendarBridgeError(error_code, "native unavailable"))
+    fallback = Mock(return_value=dict(_EVENT_PAYLOAD))
+    monkeypatch.setattr(bridge, "_run_helper", native)
+    monkeypatch.setattr(bridge, "_fallback_create_event", fallback)
+
+    with pytest.raises(CalendarBridgeError) as error:
+        bridge.create_event(
+            title="Planning",
+            calendar_id="Work",
+            start_iso=_EVENT_PAYLOAD["start"],
+            end_iso=_EVENT_PAYLOAD["end"],
+            recurrence={"frequency": "weekly", "interval": 1},
+        )
+
+    assert error.value.error_code == "UNSUPPORTED_OPERATION"
+    assert "Calendar automation cannot create repeating events" in error.value.message
+    assert error.value.suggestion
+    fallback.assert_not_called()
 
 
 def test_listed_events_say_whether_they_repeat(monkeypatch) -> None:

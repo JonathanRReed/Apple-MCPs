@@ -43,11 +43,11 @@ passed for 1.1.9. For 1.1.10 the protocol check ran in CI on the release commit.
 
 CI runs current and legacy conformance separately, plus protocol and Inspector
 checks. MCPB packaging uses `@anthropic-ai/mcpb@2.1.2` and Inspector uses
-`@modelcontextprotocol/inspector@2.17.0`. Bundle manifests follow the
+`@modelcontextprotocol/inspector@2.18.0`. Bundle manifests follow the
 [MCPB manifest specification](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md)
 (manifest 0.4) and declare their generated tools and prompts. Registry records
 use the `2025-12-11` `server.json` schema, still the latest, and all 11 generated
-records validate with `mcp-publisher` 1.8.9.
+records validate with `mcp-publisher` 1.8.23.
 
 ## Security review
 

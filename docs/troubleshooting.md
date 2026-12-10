@@ -18,7 +18,7 @@ Every server exposes diagnostic tools; call them before anything else:
 The `version` in the health output is the version actually running. After an
 upgrade, restart the client and check it: `uvx` can keep serving a cached older
 version until then. To fetch one version, add it to the command, as in
-`uvx apple-tools-mcp@1.1.10`.
+`uvx apple-tools-mcp@1.1.11`.
 
 `apple_overview` and `apple_detect_defaults` don't open apps or ask for
 permissions, so they report `not_probed` for app data they haven't read. That
@@ -87,9 +87,9 @@ transparently falls back to AppleScript:
   the whole series and can't pick occurrences, so the write returns
   `UNSUPPORTED_OPERATION` and changes nothing.
 - Replacing or clearing an event's alerts returns `ALARM_EDIT_REQUIRES_NATIVE`.
-- A `recurrence` passed to `calendar_create_event` is not applied. The event
-  is created once, and the result shows `recurring: false`.
-- To lift both limits, grant Full Access, restart the client, and list
+- A `recurrence` passed to `calendar_create_event` returns
+  `UNSUPPORTED_OPERATION`, and no event is created.
+- To lift these limits, grant Full Access, restart the client, and list
   calendars and events again. Ids from before the change still go through
   AppleScript, so use the newly listed ones.
 - `calendar_health` shows the current tier (`can_read_events` /
@@ -224,16 +224,21 @@ In a checkout, run
 | --- | --- | --- |
 | `PERMISSION_DENIED` | macOS blocked automation or data access | Call `<server>_permission_guide`, grant the permission, then `<server>_recheck_permissions` |
 | `APPLESCRIPT_TIMEOUT` | The target app stalled past the deadline | The app may be busy or syncing; verify state before retrying a mutation |
-| `HELPER_TIMEOUT` | The native Contacts helper passed its deadline | Answer any open macOS permission prompt, then retry; verify state before retrying a mutation |
+| `HELPER_TIMEOUT` | The native Calendar, Reminders, Contacts or Maps helper passed its deadline. Calendar and Reminders wait 90 seconds | Answer any open macOS permission prompt, then retry. If the call was a change, list or fetch the item first, because the change may have happened |
 | `NOTE_CREATE_STATUS_UNKNOWN` | Create timed out and could not be verified | Check the target folder for the title before creating again |
 | `SEND_STATUS_UNKNOWN` | A Mail send, reply or forward timed out; it may have gone out | Check the account's Sent mailbox before sending again |
+| `NO_RECIPIENTS` | A Mail send, reply or forward had no To, Cc or Bcc address. Nothing was sent | Add a recipient and try again |
+| `SEND_NOT_CONFIRMED` | Mail returned false for a send, reply or forward. It may still have gone out | Check the Sent and Outbox mailboxes before sending again |
 | `DRAFT_SOURCE_UNSUPPORTED` | A hidden Mail reply or forward draft was asked for on a message that is itself in Drafts. That reply has hung Mail, and the forward is refused as a precaution. Nothing was sent to Mail | Reply to the received message, or write a new draft with `mail_compose_draft`. See "Replying to a message in Drafts with drafts hidden" above |
 | `SEND_STATUS_UNKNOWN` (Messages) | Messages hasn't confirmed an attachment within 20 seconds; it may still go out | Check the conversation before sending again |
 | `ATTACHMENT_NOT_DELIVERED` | Messages reported that the file failed; no text was sent | Follow the `suggestion`, then retry |
+| `OPEN_REQUIRES_FULL_ACCESS` | `files_open_path` was asked to open an app, installer, script or other file that runs when opened, below `full_access` | Use `files_reveal_in_finder` to show it. To open it, ask the user to set `APPLE_FILES_MCP_SAFETY_MODE=full_access` and restart the client |
+| `PATH_ALREADY_EXISTS` | A Files move points at a path that is already taken, or `files_create_folder` points at a file. An existing folder is not an error | Choose another path |
 | `PATH_NOT_ALLOWED` | A Files, Shortcuts or Messages path is outside the allowed folders, or is an allowed root itself (for Files moves and deletes, also a folder that contains one) | Follow the `suggestion`. Shortcuts and Messages name the folders and the setting to change, then restart the client. For Files, call `files_list_allowed_roots`, or change `APPLE_FILES_MCP_ALLOWED_ROOTS` and restart the client. A root itself can't be moved or deleted, so act on the items inside it |
 | `UNDO_FAILED` | `apple_undo_action` ran but the app reported nothing changed | Check whether the item still exists, then undo it in the app |
+| `UNDO_NOT_SUPPORTED` | The action can't be undone. This includes every `apple_archive_message`, because Mail gives a moved message a new id | The error names the archive mailbox. Find the message there with `mail_search_messages` and move it back with `mail_move_message` |
 | `CALENDAR_NOT_FOUND` / `EVENT_NOT_FOUND` | Id did not resolve | List calendars/events first — ids change shape under Add Only access |
-| `UNSUPPORTED_OPERATION` (Calendar) | The event repeats and the write went through AppleScript, or a `scope` was passed without Full Access; nothing changed | Grant Full Access to Calendars, restart the client, list the events again and retry with the new `event_id` |
+| `UNSUPPORTED_OPERATION` (Calendar) | The event repeats and the write went through AppleScript, a repeating event was created without native access, or a `scope` was passed without Full Access; nothing changed | Grant Full Access to Calendars, restart the client, list the events again and retry with the new `event_id` |
 | `RECURRING_EVENT_SCOPE_REQUIRED` | A write to a repeating event didn't say which occurrences; nothing changed | Ask the user: this occurrence, this and following, or the whole series. Then call again with `scope` |
 | `OPEN_TIMEOUT` (Maps) | The `open` command didn't return in 15 seconds | Check the Maps app before retrying |
 | `WRITE_BLOCKED` / `SAFETY_RESTRICTION` / `SAFETY_POLICY_BLOCK` | The server's safety mode does not allow this tool | The error's `suggestion` names the setting and value. Ask the user, change it in the client's `env` block (Claude Desktop: Settings > Extensions > the extension > Configure), then restart the client |

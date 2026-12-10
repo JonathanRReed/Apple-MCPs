@@ -150,6 +150,7 @@ See [how to require a token over HTTP](https://github.com/JonathanRReed/Apple-MC
 ## macOS Permissions
 
 - Calendar access is required
+- A call to the native helper stops after 90 seconds with `HELPER_TIMEOUT`. If it was a change, list or fetch the event before retrying, because the change may have happened.
 - `calendar_health` reports native `access_status`, read access, and write access without trying AppleScript fallback or requesting permissions. Explicit Calendar reads can still use the existing automation fallback.
 
 ## Launch Checklist

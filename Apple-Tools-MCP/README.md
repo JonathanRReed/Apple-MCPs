@@ -15,7 +15,7 @@ One entrypoint for Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcu
 - Per-contact preferences for people who always route a specific way
 - Helper workflows for communication routing, archiving mail, capturing follow-ups, and collaboration summaries
 - Mail thread helpers and Contacts method editing in one place
-- Preview, audit, and undo for reversible actions
+- Preview, audit, and undo for reversible actions. Archiving a message can't be undone automatically
 - Files-aware attachment and document workflows within scoped roots
 - System-aware workflows using the frontmost app, clipboard, notifications, running apps, and assistant-relevant macOS settings
 - Truthful Focus context and combined system snapshots for briefing and routing
@@ -128,7 +128,7 @@ claude mcp add --transport stdio --scope user apple-tools -- uvx apple-tools-mcp
 - Communication tools: prepare, send, preview
 - Workflow tools: archive, create reminders and notes with defaults, preview those defaulted writes, capture follow-ups, preview follow-up capture, and summarize event collaboration
 - Launch-hardening tools: strict Maps wrappers, duplicate-contact detection, digest-folder helpers, and Shortcut bridge routing
-- Audit tools: list recent actions and undo
+- Audit tools: list recent actions and undo. Undo covers reminders and notes created with defaults, and returns `UNDO_NOT_SUPPORTED` for an archived message
 - Briefing tools: daily, weekly, and communications triage
 - Prompt fallback: `apple_list_prompts` and `apple_get_prompt`
 - Mail thread tools: get, reply, archive
@@ -158,7 +158,7 @@ When a reminder or note operation needs a missing destination, it discovers defa
 
 By default the state file is stored at `~/.apple-tools-mcp/preferences.json`. Override it with `APPLE_AGENT_MCP_STATE_FILE`.
 
-Apple-Tools-MCP also stores recent assistant actions in `~/.apple-tools-mcp/actions.json` so the unified server can expose audit history and undo for reversible operations.
+Apple-Tools-MCP also stores recent assistant actions in `~/.apple-tools-mcp/actions.json` so the unified server can expose audit history and undo for reversible operations. An archived message can't be undone, because Mail gives a moved message a new id. `apple_undo_action` names the mailbox it went to, so you can move it back with `mail_move_message`.
 
 Archive, reminder, note, and Mail follow-up previews leave saved preferences and action history unchanged, including when defaults must be discovered or a destination cannot be resolved. An explicit reminder-list or notes-folder ID uses its saved label only when it matches the default; other IDs appear directly in the preview.
 
@@ -182,7 +182,7 @@ Archive discovery stays within the selected account. An explicit account overrid
 - Use Shortcuts as the explicit bridge when native domain support is missing, rather than ad hoc shell or GUI work.
 - Use the dedicated digest folder helpers before saving daily or weekly briefings into Notes.
 - Use Maps when routing or travel time affects scheduling or communication.
-- Use `apple_list_recent_actions` and `apple_undo_action` for reversible operations.
+- Use `apple_list_recent_actions` and `apple_undo_action` for reversible operations. To undo an archive, move the message back with `mail_move_message`.
 - When Mail must use a specific sender identity, pass the exact sender email in `from_account`, not just an account nickname.
 
 ## macOS Permissions
@@ -242,9 +242,6 @@ The briefing and triage tools (`apple_generate_daily_briefing`, `apple_generate_
 
 ## Launch Docs
 
-- [Golden Workflows](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/golden-workflows.md)
-- [Failure Modes](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/failure-modes.md)
-- [Compatibility and Version Pinning](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/compatibility.md)
 - [Code Mode](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/code-mode.md)
 - [Demo Script](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/demo-script.md)
 - [Checklist Template Prompt](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/prompts/checklist-template.md)

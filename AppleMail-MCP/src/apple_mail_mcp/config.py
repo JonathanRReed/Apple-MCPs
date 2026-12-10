@@ -17,7 +17,7 @@ VISIBLE_DRAFTS_ENV_VAR = "APPLE_MAIL_MCP_VISIBLE_DRAFTS"
 @dataclass(slots=True)
 class Settings:
     server_name: str = "Apple Mail MCP"
-    version: str = "1.1.10"
+    version: str = "1.1.11"
     safety_profile: SafetyProfile = SafetyProfile.SAFE_MANAGE
     transport: str = "stdio"
     host: str = "127.0.0.1"
@@ -81,7 +81,7 @@ def load_settings() -> Settings:
 
     return Settings(
         server_name="Apple Mail MCP",
-        version="1.1.10",
+        version="1.1.11",
         safety_profile=safety_profile,
         transport=_parse_transport(os.getenv("APPLE_MAIL_MCP_TRANSPORT")),
         host=os.getenv("APPLE_MAIL_MCP_HOST", "127.0.0.1"),

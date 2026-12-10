@@ -159,6 +159,8 @@ Restart the MCP client after upgrading. A fix merged on GitHub is not available 
 - Run Contacts before any send or reply when the user identifies a person rather than an email address.
 - `tools/list` returns the full Mail tool surface. Context-constrained clients can call `search_tools` first, then `get_tool_info` for the exact Mail tool they plan to call.
 - `mail_search_messages` requires a query string. Use a sender, a subject fragment, or `*` as a wildcard.
+- Without `mailbox`, `mail_search_messages` searches each account's mailbox named `INBOX` or `Inbox`. Pass `mailbox` to search another one.
+- `mail_get_message` sets `body_unavailable: true` when Mail could not read the body. `body_text` is then empty, so try again.
 - Pass `account` (an account name from `mail_list_mailboxes`) to search one account. Without it, accounts are searched in Mail's order and stop once `limit` results are collected, so a busy first account can fill the whole result set and hide mailboxes with the same name in other accounts.
 - There is no list-all recent-mail endpoint.
 - Use `mail_get_thread` when the user means a conversation, not a single message.
@@ -170,6 +172,7 @@ Restart the MCP client after upgrading. A fix merged on GitHub is not available 
 - Every AppleScript call is bounded by `APPLE_MAIL_MCP_SCRIPT_TIMEOUT_SECONDS` (whole seconds, default `120`, minimum `5`; an invalid or smaller value uses the default) so a pending macOS consent prompt surfaces as an error instead of a hung request. The default leaves room for slow but legitimate searches: a subject/sender search of a 4,900-message Exchange mailbox took about 56 seconds.
 - If a reply or forward that is saved as a draft times out, the error's `suggestion` says not to retry yet: Mail may have stopped responding. Check that `mail_list_mailboxes` still answers, quit and reopen Mail if it does not, and look in Drafts before trying again.
 - If `mail_send_message`, or a sending `mail_reply_message`, `mail_reply_latest_in_thread` or `mail_forward_message`, times out, the result is `SEND_STATUS_UNKNOWN`, not a failure: Mail may already have sent it. Check the account's Sent mailbox (`mail_search_messages` with `mailbox` set to `Sent Messages`, or the name `mail_list_mailboxes` shows, such as `Sent Items`) before retrying, or the message can go out twice.
+- `sent: true` means Mail accepted the message for sending. A send, reply or forward with no recipients returns `NO_RECIPIENTS` and sends nothing, and `SEND_NOT_CONFIRMED` means Mail returned false, so check Sent and Outbox before retrying.
 
 ## Related
 

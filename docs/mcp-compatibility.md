@@ -1,6 +1,6 @@
 # MCP compatibility for 1.1.11
 
-Reviewed December 3, 2026 against the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28), still the latest stable revision, and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0), still the latest SDK release.
+Reviewed December 9, 2026 against the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28), still the latest stable revision, and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0), still the latest SDK release.
 
 The suite uses the official Python SDK and requires `mcp>=2.3.0,<3`.
 Resource notifications use the SDK's subscription methods for modern protocols and its session notification methods for legacy protocols. A wire test verifies both legacy resource-update and list-change messages. All servers
@@ -52,7 +52,16 @@ records validate with `mcp-publisher` 1.8.23.
 
 ## Security review
 
-Checked on December 3, 2026 for 1.1.10:
+Checked on December 9, 2026 for 1.1.11:
+
+- All 38 third-party Python packages in the lockfile and in a clean install of
+  the 12 wheels, and the three pinned build requirements, were looked up by
+  exact version in the OSV database. None has a known vulnerability.
+- `npm audit` on the bundle packer's lockfile found no vulnerabilities.
+- The repository had no open Dependabot, code scanning or secret scanning
+  alert.
+
+Checked on December 3, 2026 for 1.1.10 and not repeated:
 
 - All 38 third-party Python packages in the lockfile, including development
   tools, were looked up by exact version in the OSV database. None has a known
@@ -192,10 +201,28 @@ was removed, renamed or retyped.
 
 ## Client and native-app checks
 
-Nothing was run against the real apps for 1.1.11. Its Mail, Notes and Contacts
-script changes, and the Messages database changes, are tested with the app or
-database replaced. The Files launch check and the Calendar and Reminders helper
-timeout are tested without a real app or helper.
+For 1.1.11 the maintainer ran these against the real apps on macOS 27.3:
+
+- Read-only calls through wheels built from the commit before the version
+  bump, one server at a time: Calendar and Reminders lists through Swift
+  helpers built earlier at the paths 1.1.10 uses, with no rebuild; a
+  Contacts list; a Maps search, which rebuilt the Maps helper first; a Mail
+  search and `mail_get_message`, which returned `body_unavailable: false`; a
+  Notes folder list; `files_recent_files`, which reported two large folders in
+  `skipped_roots` after a timeout; `messages_list_conversations` with
+  `unread_only`; and the Shortcuts and System health tools.
+- Mail's `send` returns true for a message with no recipients, and the new
+  check refuses that message with `NO_RECIPIENTS` before Mail is asked to send.
+- Mail gives a message a new id when it moves it, which is why archive can no
+  longer be undone.
+- Notes answers error -1728 for a note that does not exist, the one error
+  `notes_delete_note` still reports as `deleted: false`.
+
+Not run against the real apps: `SEND_NOT_CONFIRMED`, because Mail could not be
+made to return false; a helper that really hangs for 90 seconds; a denied
+Notes delete; the Contacts AppleScript backend; the confirmation forms and
+the HTTP token in a real client. Those are tested with the app, helper or
+client replaced. The Files launch check is tested without opening anything.
 
 Nothing was run against the real apps for 1.1.10. **Its Mail change was not
 run against real Mail.** The change is a refusal: with drafts hidden, a reply

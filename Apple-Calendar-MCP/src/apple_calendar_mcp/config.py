@@ -41,7 +41,7 @@ def load_settings() -> Settings:
 
     return Settings(
         server_name="Apple Calendar",
-        version="1.1.10",
+        version="1.1.11",
         safety_mode=cast(SafetyMode, raw_safety_mode),
         allowed_calendars=_parse_allowed_calendars(os.environ.get("APPLE_CALENDAR_MCP_ALLOWED_CALENDARS")),
         write_allowed_calendars=_parse_allowed_calendars(os.environ.get("APPLE_CALENDAR_MCP_WRITE_ALLOWED_CALENDARS")),

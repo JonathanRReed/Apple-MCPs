@@ -1,10 +1,10 @@
-# MCP compatibility for 1.1.10
+# MCP compatibility for 1.1.11
 
-Reviewed December 3, 2026 against the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28), still the latest stable revision, and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0), still the latest SDK release.
+Reviewed December 9, 2026 against the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28), still the latest stable revision, and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0), still the latest SDK release.
 
 The suite uses the official Python SDK and requires `mcp>=2.3.0,<3`.
 Resource notifications use the SDK's subscription methods for modern protocols and its session notification methods for legacy protocols. A wire test verifies both legacy resource-update and list-change messages. All servers
-report version 1.1.10 and expose JSON Schema inputs and structured outputs.
+report version 1.1.11 and expose JSON Schema inputs and structured outputs.
 Streamable HTTP preserves sessions for legacy clients so their GET notification
 streams remain available. MCP 2026-07-28 requests still use the SDK's
 self-contained stateless request path. HTTP remains restricted to loopback addresses,
@@ -40,7 +40,7 @@ current and legacy modes. It validates tool discovery, input/output schemas,
 structured results, missing-tool errors, and reported versions. The same checks
 run against unpacked bundles through each manifest's launch command with
 `python scripts/bundle_smoke.py` after building the bundles. All 22 runs of each
-passed for 1.1.9. For 1.1.10 the protocol check ran in CI on the release commit. The bundle check was not run beforehand; the release workflow runs it on the tagged commit before anything is published, and the bundle manifests differ from 1.1.9 only in the version. The `start.sh` check with no `uv` on the PATH was run for 1.1.7 (unified server) and 1.1.6 (the others) and not repeated; 1.1.8, 1.1.9 and 1.1.10 do not change the start scripts.
+passed for 1.1.9. For 1.1.10 the protocol check ran in CI on the release commit. The bundle check was not run beforehand; the release workflow runs it on the tagged commit before anything is published, and the bundle manifests differ from 1.1.9 only in the version. For 1.1.11 both ran locally on the release commit, the protocol check against the installed wheels and the bundle check against freshly built bundles, and all 22 runs of each passed. Its bundle manifests differ from 1.1.10 only in the version, and its start scripts only in removed comments. The `start.sh` check with no `uv` on the PATH was run for 1.1.7 (unified server) and 1.1.6 (the others) and not repeated; 1.1.8, 1.1.9 and 1.1.10 do not change the start scripts.
 
 CI runs current and legacy conformance separately, plus protocol and Inspector
 checks. MCPB packaging uses `@anthropic-ai/mcpb@2.1.2` and Inspector uses
@@ -52,7 +52,16 @@ records validate with `mcp-publisher` 1.8.23.
 
 ## Security review
 
-Checked on December 3, 2026 for 1.1.10:
+Checked on December 9, 2026 for 1.1.11:
+
+- All 38 third-party Python packages in the lockfile and in a clean install of
+  the 12 wheels, and the three pinned build requirements, were looked up by
+  exact version in the OSV database. None has a known vulnerability.
+- `npm audit` on the bundle packer's lockfile found no vulnerabilities.
+- The repository had no open Dependabot, code scanning or secret scanning
+  alert.
+
+Checked on December 3, 2026 for 1.1.10 and not repeated:
 
 - All 38 third-party Python packages in the lockfile, including development
   tools, were looked up by exact version in the OSV database. None has a known
@@ -87,6 +96,25 @@ Client ID Metadata and to `_meta` on client-side request types. Neither touches
 these servers. The next specification release is planned for March 30, 2027.
 
 ## Upgrade check
+
+1.1.11 refuses some calls that 1.1.10 allowed, adds two output fields and two
+opt-in settings, and reorders three servers' instructions. The 12 published
+1.1.10 packages were installed from PyPI into a clean virtual environment, then
+upgraded in place to the 1.1.11 wheels. Across all 11 servers (369 tools),
+tools, input and output schemas, annotations, prompts, resources, resource
+templates and instructions were compared over stdio in both protocol modes,
+with the opt-in settings off. The only differences were the reported version;
+the descriptions of `files_open_path`, `mail_send_message`,
+`mail_reply_message`, `mail_forward_message`, `mail_reply_latest_in_thread`
+and `mail_search_messages`; the `mailbox` description on
+`mail_search_messages` and the `limit` description on
+`mail_reply_latest_in_thread`; a new optional `body_unavailable` output field on
+`mail_get_message` and `skipped_roots` on `files_recent_files`; and the
+`instructions` of the unified, Messages and System servers, which keep the same
+sentences and length in a new order. The Mail and Files changes show in both
+the standalone and the unified servers. No tool, parameter or output field was
+removed, renamed or retyped. The refusals themselves are covered by the test
+suite, which ran with the app bridges replaced.
 
 1.1.10 adds one refusal, a `suggestion` on a draft that times out, and one
 manual check to the Mail package. It changes no AppleScript, tool, schema,
@@ -172,6 +200,29 @@ numbers and the intended Calendar changes: the new optional `scope` and
 was removed, renamed or retyped.
 
 ## Client and native-app checks
+
+For 1.1.11 the maintainer ran these against the real apps on macOS 27.3:
+
+- Read-only calls through wheels built from the commit before the version
+  bump, one server at a time: Calendar and Reminders lists through Swift
+  helpers built earlier at the paths 1.1.10 uses, with no rebuild; a
+  Contacts list; a Maps search, which rebuilt the Maps helper first; a Mail
+  search and `mail_get_message`, which returned `body_unavailable: false`; a
+  Notes folder list; `files_recent_files`, which reported two large folders in
+  `skipped_roots` after a timeout; `messages_list_conversations` with
+  `unread_only`; and the Shortcuts and System health tools.
+- Mail's `send` returns true for a message with no recipients, and the new
+  check refuses that message with `NO_RECIPIENTS` before Mail is asked to send.
+- Mail gives a message a new id when it moves it, which is why archive can no
+  longer be undone.
+- Notes answers error -1728 for a note that does not exist, the one error
+  `notes_delete_note` still reports as `deleted: false`.
+
+Not run against the real apps: `SEND_NOT_CONFIRMED`, because Mail could not be
+made to return false; a helper that really hangs for 90 seconds; a denied
+Notes delete; the Contacts AppleScript backend; the confirmation forms and
+the HTTP token in a real client. Those are tested with the app, helper or
+client replaced. The Files launch check is tested without opening anything.
 
 Nothing was run against the real apps for 1.1.10. **Its Mail change was not
 run against real Mail.** The change is a refusal: with drafts hidden, a reply

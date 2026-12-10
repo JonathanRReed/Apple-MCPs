@@ -99,6 +99,7 @@ See [how to require a token over HTTP](https://github.com/JonathanRReed/Apple-MC
 ## macOS Permissions
 
 - Reminders access is required
+- A call to the native helper stops after 90 seconds with `HELPER_TIMEOUT`. If it was a change, list or fetch the reminder before retrying, because the change may have happened.
 
 ## Launch Checklist
 

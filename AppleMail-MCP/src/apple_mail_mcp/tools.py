@@ -11,7 +11,15 @@ from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnot
 from pydantic import Field
 
 from apple_mail_mcp.config import CONFIRMATION_ENV_VAR, VISIBLE_DRAFTS_ENV_VAR, Settings, load_settings
-from apple_mail_mcp.mail_bridge import AppleMailBridge, MailBridgeError, MailDraftsSourceError, MailSendStatusUnknownError, refuse_hidden_draft_from_drafts
+from apple_mail_mcp.mail_bridge import (
+    AppleMailBridge,
+    MailBridgeError,
+    MailDraftsSourceError,
+    MailSendStatusUnknownError,
+    refuse_hidden_draft_from_drafts,
+    validate_recipients,
+    validate_sender_account,
+)
 from apple_mail_mcp.models import (
     DeleteRecord,
     DraftRecord,
@@ -234,18 +242,22 @@ def mail_compose_draft_tool(
     from_account: str | None = None,
 ) -> DraftRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_compose_draft")
+    normalized_to = validate_recipients(to, field_name="to")
+    normalized_cc = validate_recipients(cc, field_name="cc") if cc is not None else None
+    normalized_bcc = validate_recipients(bcc, field_name="bcc") if bcc is not None else None
+    normalized_from = validate_sender_account(from_account)
     attachments = _validate_attachments(attachments, settings.allowed_attachment_root)
     draft = bridge.compose_draft(
-        to=to,
-        cc=cc,
-        bcc=bcc,
+        to=normalized_to,
+        cc=normalized_cc,
+        bcc=normalized_bcc,
         subject=subject,
         body=body,
         attachments=attachments,
         visible=settings.visible_drafts,
-        from_account=from_account,
+        from_account=normalized_from,
     )
-    LOGGER.info("mail_compose_draft ok subject=%s recipients=%s", subject, len(to))
+    LOGGER.info("mail_compose_draft ok subject=%s recipients=%s", subject, len(normalized_to))
     return draft
 
 
@@ -261,27 +273,31 @@ def mail_send_message_tool(
     from_account: str | None = None,
 ) -> SendRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_send_message")
+    normalized_to = validate_recipients(to, field_name="to")
+    normalized_cc = validate_recipients(cc, field_name="cc") if cc is not None else None
+    normalized_bcc = validate_recipients(bcc, field_name="bcc") if bcc is not None else None
+    normalized_from = validate_sender_account(from_account)
     confirm = confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions)
     attachments = _validate_attachments(attachments, settings.allowed_attachment_root)
     if confirm:
         question = send_question(
-            "Send this email?", to, cc=cc or [], bcc=bcc or [], subject=subject, body=body,
-            from_account=from_account, attachments=[Path(path).name for path in attachments or []],
+            "Send this email?", normalized_to, cc=normalized_cc or [], bcc=normalized_bcc or [], subject=subject, body=body,
+            from_account=normalized_from, attachments=[Path(path).name for path in attachments or []],
         )
         require_approval(
-            question, "mail_send_message", to=to, cc=cc, bcc=bcc, subject=subject, body=body,
-            from_account=from_account, attachments=attachments,
+            question, "mail_send_message", to=normalized_to, cc=normalized_cc, bcc=normalized_bcc, subject=subject, body=body,
+            from_account=normalized_from, attachments=attachments,
         )
     result = bridge.send_message(
-        to=to,
-        cc=cc,
-        bcc=bcc,
+        to=normalized_to,
+        cc=normalized_cc,
+        bcc=normalized_bcc,
         subject=subject,
         body=body,
         attachments=attachments,
-        from_account=from_account,
+        from_account=normalized_from,
     )
-    LOGGER.info("mail_send_message ok subject=%s recipients=%s", subject, len(to))
+    LOGGER.info("mail_send_message ok subject=%s recipients=%s", subject, len(normalized_to))
     return result
 
 
@@ -302,6 +318,7 @@ def mail_reply_message_tool(
     from_account: str | None = None,
 ) -> ReplyRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_reply_message")
+    normalized_from = validate_sender_account(from_account)
     send = settings.safety_profile == SafetyProfile.FULL_ACCESS
     approved: dict[str, list[str]] = {}
     if send and confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions):
@@ -309,11 +326,11 @@ def mail_reply_message_tool(
         to, cc = bridge.reply_recipients(message_id, reply_all)
         question = send_question(
             "Reply to all on this email?" if reply_all else "Reply to this email?",
-            to, cc=cc, subject=original.subject, body=body, from_account=from_account,
+            to, cc=cc, subject=original.subject, body=body, from_account=normalized_from,
         )
         require_approval(
             question, "mail_reply_message", message=_approved_message(original), to=to, cc=cc,
-            body=body, reply_all=reply_all, from_account=from_account,
+            body=body, reply_all=reply_all, from_account=normalized_from,
         )
         # Mail picks the reply's recipients itself, so the script refuses to send to anyone not shown here.
         approved = {"approved_recipients": [*to, *cc]}
@@ -321,7 +338,7 @@ def mail_reply_message_tool(
         message_id=message_id,
         body=body,
         reply_all=reply_all,
-        from_account=from_account,
+        from_account=normalized_from,
         send=send,
         visible=settings.visible_drafts,
         **approved,
@@ -345,19 +362,21 @@ def mail_forward_message_tool(
     from_account: str | None = None,
 ) -> ForwardRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_forward_message")
+    normalized_to = validate_recipients(to, field_name="to")
+    normalized_from = validate_sender_account(from_account)
     send = settings.safety_profile == SafetyProfile.FULL_ACCESS
     if send and confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions):
         original = bridge.get_message(message_id)
         question = send_question(
-            "Forward this email?", to, subject=original.subject, body=body or original.body_text,
-            from_account=from_account, attachments=[item.name for item in original.attachments],
+            "Forward this email?", normalized_to, subject=original.subject, body=body or original.body_text,
+            from_account=normalized_from, attachments=[item.name for item in original.attachments],
         )
-        require_approval(question, "mail_forward_message", message=_approved_message(original), to=to, body=body, from_account=from_account)
+        require_approval(question, "mail_forward_message", message=_approved_message(original), to=normalized_to, body=body, from_account=normalized_from)
     result = bridge.forward_message(
         message_id=message_id,
-        to=to,
+        to=normalized_to,
         body=body,
-        from_account=from_account,
+        from_account=normalized_from,
         send=send,
         visible=settings.visible_drafts,
     )
@@ -367,7 +386,7 @@ def mail_forward_message_tool(
             f"'{settings.safety_profile.value}'. {_draft_review_hint(result.visible)} "
             f"To send forwards directly, {how_to_set(SAFETY_ENV_VAR, SafetyProfile.FULL_ACCESS.value)}."
         )
-    LOGGER.info("mail_forward_message ok message_id=%s recipients=%s sent=%s", message_id, len(to), result.sent)
+    LOGGER.info("mail_forward_message ok message_id=%s recipients=%s sent=%s", message_id, len(normalized_to), result.sent)
     return result
 
 
@@ -486,6 +505,11 @@ def _find_thread_messages(
     matched: list[MessageSummary] = []
     seen: set[str] = set()
     for candidate in [*candidates, anchor]:
+        if candidate.message_id != anchor.message_id:
+            if anchor.account and candidate.account != anchor.account:
+                continue
+            if anchor.mailbox and candidate.mailbox != anchor.mailbox:
+                continue
         candidate_subject = normalized_thread_subject(candidate.subject)
         if normalized_subject and candidate_subject.lower() != normalized_subject.lower():
             continue
@@ -543,6 +567,10 @@ def mail_reply_latest_in_thread_tool(
         error = MailBridgeError("A thread message has no received timestamp, so the newest message could not be determined. Nothing was drafted or sent.")
         error.suggestion = "Read the thread with mail_get_thread, then reply to the message you want with mail_reply_message."
         raise error
+    if len(matched) > 1 and matched[-1].received_at == matched[-2].received_at:
+        error = MailBridgeError("Multiple thread messages share the newest received timestamp, so the latest message could not be determined uniquely. Nothing was drafted or sent.")
+        error.suggestion = "Read the thread with mail_get_thread, then reply to the message you want with mail_reply_message."
+        raise error
     if sends and latest.message_id != anchor.message_id and not _addresses(latest.sender) & _addresses(anchor.sender, *anchor.to, *anchor.cc):
         stranger = next(iter(_addresses(latest.sender)), "an unreadable address")
         error = MailBridgeError(f"The newest message with this subject is from {stranger}, which is not on the message you gave. Nothing was sent.")
@@ -567,18 +595,29 @@ def mail_archive_thread_tool(
     limit: int = 25,
 ) -> ThreadMutationRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_archive_thread")
-    thread = mail_get_thread_tool(bridge, settings, message_id=message_id, limit=limit)
-    if thread.messages and _move_needs_approval(settings, archive_mailbox):
+    _ensure_not_outbox(settings, archive_mailbox)
+    anchor, normalized_subject, matched = _find_thread_messages(bridge, message_id, search_limit=max(25, min(limit * 4, 100)))
+    page = matched[:limit]
+    anchor_participants = _addresses(anchor.sender, *anchor.to, *anchor.cc)
+    for item in page:
+        if item.message_id != anchor.message_id and not (_addresses(item.sender) & anchor_participants):
+            stranger = next(iter(_addresses(item.sender)), "an unreadable address")
+            error = MailBridgeError(
+                f"A message with this subject is from {stranger}, which is not on the anchor message. Nothing was moved."
+            )
+            error.suggestion = "Inspect the thread with mail_get_thread, then move the exact messages you want with mail_move_message."
+            raise error
+    if page and _move_needs_approval(settings, archive_mailbox):
         require_approval(
             message_question(
-                f"Move {len(thread.messages)} emails with this subject to {archive_mailbox.strip()}?",
-                thread.normalized_subject, ", ".join(dict.fromkeys(item.sender for item in thread.messages)),
+                f"Move {len(page)} emails with this subject to {archive_mailbox.strip()}?",
+                normalized_subject, ", ".join(dict.fromkeys(item.sender for item in page)),
             ),
-            "mail_archive_thread", messages=[item.message_id for item in thread.messages],
+            "mail_archive_thread", messages=[item.message_id for item in page],
             archive_mailbox=archive_mailbox, archive_account=archive_account,
         )
     affected: list[str] = []
-    for item in thread.messages:
+    for item in page:
         result = mail_move_message_tool(
             bridge,
             settings,
@@ -591,7 +630,7 @@ def mail_archive_thread_tool(
             affected.append(result.message_id)
     return ThreadMutationRecord(
         anchor_message_id=message_id,
-        normalized_subject=thread.normalized_subject,
+        normalized_subject=normalized_subject,
         affected_message_ids=affected,
         count=len(affected),
     )
@@ -739,6 +778,8 @@ def mail_reply_message(
         return error_response(exc.code, str(exc), exc.suggestion)
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
+    except ValueError as exc:
+        return error_response("INVALID_INPUT", str(exc))
     except MailSendStatusUnknownError as exc:
         return error_response("SEND_STATUS_UNKNOWN", str(exc), exc.suggestion)
     except MailDraftsSourceError as exc:
@@ -770,6 +811,8 @@ def mail_forward_message(
         return error_response(exc.code, str(exc), exc.suggestion)
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
+    except ValueError as exc:
+        return error_response("INVALID_INPUT", str(exc))
     except MailSendStatusUnknownError as exc:
         return error_response("SEND_STATUS_UNKNOWN", str(exc), exc.suggestion)
     except MailDraftsSourceError as exc:

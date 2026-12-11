@@ -132,17 +132,26 @@ bash scripts/inspector_smoke.sh
 uv run python scripts/protocol_smoke.py
 ```
 
-For the official conformance suite, start the server in a separate terminal:
+For the official conformance suite, create a disposable test token and start the server in the background. Run both commands in the same shell at the repository root.
 
 ```bash
+test_token="$(openssl rand -hex 32)"
+APPLE_AGENT_MCP_HTTP_TOKEN="$test_token" \
 APPLE_AGENT_MCP_TRANSPORT=streamable-http \
 APPLE_AGENT_MCP_PORT=8765 \
 APPLE_AGENT_MCP_CONFORMANCE_MODE=1 \
-./Apple-Tools-MCP/start.sh
+./Apple-Tools-MCP/start.sh &
+server_pid=$!
 ```
 
+Once the server is listening, run the client.
+
 ```bash
+APPLE_MCP_CONFORMANCE_TOKEN="$test_token" \
+NODE_OPTIONS="--import=./scripts/conformance-auth.mjs" \
 npx -y @modelcontextprotocol/conformance@0.2.0-alpha.12 server --url http://127.0.0.1:8765/mcp --requirements 2026-07-28
+kill "$server_pid"
+unset test_token server_pid
 ```
 
 Conformance mode registers test fixtures. Use it only for protocol validation. [CI](.github/workflows) runs lint, macOS and Linux tests, generated-file checks, Inspector smoke checks, and conformance tests.

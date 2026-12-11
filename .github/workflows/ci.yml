@@ -217,6 +217,9 @@ jobs:
       - name: Start Apple-Tools-MCP in conformance mode
         working-directory: Apple-Tools-MCP
         run: |
+          umask 077
+          openssl rand -hex 32 > "$RUNNER_TEMP/apple-tools-conformance.token"
+          APPLE_AGENT_MCP_HTTP_TOKEN="$(cat "$RUNNER_TEMP/apple-tools-conformance.token")" \
           APPLE_AGENT_MCP_TRANSPORT=streamable-http \
           APPLE_AGENT_MCP_PORT=8765 \
           APPLE_AGENT_MCP_CONFORMANCE_MODE=1 \
@@ -242,6 +245,8 @@ jobs:
 
       - name: Run official MCP conformance suite
         run: |
+          APPLE_MCP_CONFORMANCE_TOKEN="$(cat "$RUNNER_TEMP/apple-tools-conformance.token")" \
+          NODE_OPTIONS="--import=./scripts/conformance-auth.mjs" \
           npx -y @modelcontextprotocol/conformance@0.2.0-alpha.12 server \
             --url http://127.0.0.1:8765/mcp \
             --requirements 2026-07-28
@@ -253,6 +258,7 @@ jobs:
       - name: Stop Apple-Tools-MCP
         if: always()
         run: |
+          rm -f "$RUNNER_TEMP/apple-tools-conformance.token"
           if [ -f "$RUNNER_TEMP/apple-tools-conformance.pid" ]; then
             kill "$(cat "$RUNNER_TEMP/apple-tools-conformance.pid")" || true
           fi
@@ -279,6 +285,9 @@ jobs:
       - name: Start Apple-Tools-MCP in legacy conformance mode
         working-directory: Apple-Tools-MCP
         run: |
+          umask 077
+          openssl rand -hex 32 > "$RUNNER_TEMP/apple-tools-conformance.token"
+          APPLE_AGENT_MCP_HTTP_TOKEN="$(cat "$RUNNER_TEMP/apple-tools-conformance.token")" \
           APPLE_AGENT_MCP_TRANSPORT=streamable-http \
           APPLE_AGENT_MCP_PORT=8765 \
           APPLE_AGENT_MCP_CONFORMANCE_MODE=legacy \
@@ -304,6 +313,8 @@ jobs:
 
       - name: Run legacy MCP conformance suite
         run: |
+          APPLE_MCP_CONFORMANCE_TOKEN="$(cat "$RUNNER_TEMP/apple-tools-conformance.token")" \
+          NODE_OPTIONS="--import=./scripts/conformance-auth.mjs" \
           npx -y @modelcontextprotocol/conformance@0.1.16 server \
             --url http://127.0.0.1:8765/mcp \
             --suite active \
@@ -316,6 +327,7 @@ jobs:
       - name: Stop Apple-Tools-MCP
         if: always()
         run: |
+          rm -f "$RUNNER_TEMP/apple-tools-conformance.token"
           if [ -f "$RUNNER_TEMP/apple-tools-conformance-legacy.pid" ]; then
             kill "$(cat "$RUNNER_TEMP/apple-tools-conformance-legacy.pid")" || true
           fi

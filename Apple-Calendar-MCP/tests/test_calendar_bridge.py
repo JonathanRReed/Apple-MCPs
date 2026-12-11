@@ -2,7 +2,7 @@ import json
 import shutil
 import subprocess
 import tempfile
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 from urllib.parse import quote, unquote
@@ -2252,3 +2252,21 @@ def test_list_events_pages_wide_window_and_stops_at_limit(monkeypatch, tmp_path)
     assert len(seen_windows) == 2
     for page_start, page_end in seen_windows:
         assert (datetime.fromisoformat(page_end) - datetime.fromisoformat(page_start)).days <= 31
+
+
+def test_fallback_lists_midnight_at_page_boundary_once(monkeypatch, tmp_path):
+    events = [
+        _identity_event(id=i, title=title, start=when, end=(datetime.fromisoformat(when) + timedelta(minutes=30)).isoformat())
+        for i, (title, when) in enumerate([
+            ("Before", "2026-01-31T23:59:59.900Z"),
+            ("Boundary", "2026-02-01T00:00:00Z"),
+            ("After", "2026-02-01T00:00:01Z"),
+            ("End", "2026-03-01T00:00:00Z"),
+        ], start=1)
+    ]
+    bridge, _ = _identity_bridge(monkeypatch, tmp_path, [{"name": "Work", "id": "calendar-1", "events": events}])
+    end = "2026-03-01T00:00:00Z"
+    wide = bridge.list_events("2026-01-01T00:00:00Z", end, calendar_id="Work")
+    short = bridge.list_events("2026-02-01T00:00:00Z", end, calendar_id="Work", limit=1)
+    assert [event.title for event in wide] == ["Before", "Boundary", "After"]
+    assert [event.title for event in short] == ["Boundary"]

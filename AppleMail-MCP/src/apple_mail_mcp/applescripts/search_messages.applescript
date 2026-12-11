@@ -55,6 +55,45 @@ on boolText(flagValue)
     return "false"
 end boolText
 
+on readMessageRow(theMessage, accountName, mailboxLabel, queryText, fullSearch, fieldSeparator)
+    set subjectText to ""
+    set senderText to ""
+    set dateText to ""
+    set dateEpoch to ""
+    set appleId to ""
+    set isRead to true
+    set rawSubject to missing value
+    tell application "Mail"
+        try
+            set rawSubject to (get subject of theMessage)
+            set subjectText to my sanitizeText(rawSubject)
+        end try
+        -- A short thread subject ("Hi") is contained in thousands of others.
+        -- Reading one field decides whether a row can be in the thread, so the
+        -- unbounded scan does not pay for five reads on every one of them.
+        if fullSearch and not my is_thread_subject(rawSubject, queryText) then
+            return ""
+        end if
+        try
+            set senderText to my sanitizeText(sender of theMessage)
+        end try
+        try
+            set receivedDate to (get date received of theMessage)
+            set dateText to my sanitizeText(receivedDate as string)
+            if receivedDate is not missing value then set dateEpoch to my date_to_epoch(receivedDate)
+        end try
+        try
+            set appleId to (id of theMessage) as text
+        end try
+        try
+            set isRead to read status of theMessage
+        end try
+    end tell
+    -- Use subject as preview — never read body during search to prevent hangs
+    set previewText to subjectText
+    return my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxLabel) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & previewText & fieldSeparator & dateEpoch
+end readMessageRow
+
 on run argv
     set queryText to item 1 of argv
     set mailboxFilter to item 2 of argv
@@ -70,6 +109,9 @@ on run argv
     if queryText is "*" or queryText is "%" then
         set queryText to ""
     end if
+    if fullSearch and queryText is "" then
+        error "WILDCARD_LIMIT_REQUIRED"
+    end if
 
     set fieldSeparator to ASCII character 31
     set recordSeparator to ASCII character 30
@@ -83,7 +125,9 @@ on run argv
 
     tell application "Mail"
         if accountFilter is not "" then
-            if (count of (get every account whose name is accountFilter)) is 0 then error "ACCOUNT_NOT_FOUND"
+            set matchingAccounts to (get every account whose name is accountFilter)
+            if (count of matchingAccounts) is 0 then error "ACCOUNT_NOT_FOUND"
+            if fullSearch and (count of matchingAccounts) > 1 then error "ACCOUNT_AMBIGUOUS"
         end if
         repeat with theAccount in every account
             set accountName to name of theAccount
@@ -102,21 +146,75 @@ on run argv
                             set end of targetMailboxes to theMailbox
                         end if
                     end repeat
+                    if fullSearch and (count of targetMailboxes) > 1 then error "MAILBOX_AMBIGUOUS"
                 end if
 
                 repeat with theMailbox in targetMailboxes
                     set mailboxLabel to name of theMailbox
-                    set matchedMessages to {}
-                    try
-                        if unreadOnly then
-                            if queryText is "" then
-                                set matchedMessages to (every message of theMailbox whose read status is false)
-                            else
+                    if queryText is "" and unreadOnly then
+                        -- Page unread wildcard searches over progressive time windows
+                        -- so Mail constrains candidates before materializing.
+                        set nowDate to current date
+                        set upperBound to missing value
+                        set dayWindows to {7, 30, 90, 365}
+                        repeat with windowDays in dayWindows
+                            if (count of rows) ≥ limitValue then exit repeat
+                            set lowerBound to nowDate - ((windowDays as integer) * days)
+                            set windowMessages to {}
+                            try
+                                if upperBound is missing value then
+                                    set windowMessages to (every message of theMailbox whose read status is false and date received ≥ lowerBound)
+                                else
+                                    set windowMessages to (every message of theMailbox whose read status is false and date received < upperBound and date received ≥ lowerBound)
+                                end if
+                                set mailboxRead to true
+                            on error errorMessage number errorNumber
+                                if firstErrorNumber is missing value then
+                                    set firstErrorMessage to errorMessage
+                                    set firstErrorNumber to errorNumber
+                                end if
+                            end try
+                            repeat with theMessage in windowMessages
+                                if (count of rows) ≥ limitValue then exit repeat
+                                set rowText to my readMessageRow(theMessage, accountName, mailboxLabel, queryText, fullSearch, fieldSeparator)
+                                if rowText is not "" then set end of rows to rowText
+                            end repeat
+                            set upperBound to lowerBound
+                        end repeat
+                        if (count of rows) < limitValue and upperBound is not missing value then
+                            set olderMessages to {}
+                            try
+                                set olderMessages to (every message of theMailbox whose read status is false and date received < upperBound)
+                                set mailboxRead to true
+                            on error errorMessage number errorNumber
+                                if firstErrorNumber is missing value then
+                                    set firstErrorMessage to errorMessage
+                                    set firstErrorNumber to errorNumber
+                                end if
+                            end try
+                            repeat with theMessage in olderMessages
+                                if (count of rows) ≥ limitValue then exit repeat
+                                set rowText to my readMessageRow(theMessage, accountName, mailboxLabel, queryText, fullSearch, fieldSeparator)
+                                if rowText is not "" then set end of rows to rowText
+                            end repeat
+                        end if
+                    else
+                        set matchedMessages to {}
+                        try
+                            if unreadOnly then
                                 set matchedMessages to (every message of theMailbox whose (subject contains queryText or sender contains queryText) and read status is false)
-                            end if
-                        else
-                            if queryText is "" then
-                                set matchedMessages to (every message of theMailbox)
+                            else if queryText is "" then
+                                set remainingNeeded to limitValue - (count of rows)
+                                set totalCount to count of messages of theMailbox
+                                if totalCount > 0 and remainingNeeded > 0 then
+                                    set fetchCount to totalCount
+                                    if fetchCount > remainingNeeded then set fetchCount to remainingNeeded
+                                    if fetchCount is 1 then
+                                        set matchedMessages to {get message 1 of theMailbox}
+                                    else
+                                        set matchedMessages to (get messages 1 thru fetchCount of theMailbox)
+                                    end if
+                                end if
                             else if fullSearch then
                                 -- The unbounded scan serves thread lookup, which keeps only
                                 -- subject matches. A sender match (a subject of "Hello" and
@@ -125,57 +223,26 @@ on run argv
                             else
                                 set matchedMessages to (every message of theMailbox whose (subject contains queryText or sender contains queryText))
                             end if
-                        end if
-                        set mailboxRead to true
-                    on error errorMessage number errorNumber
-                        if fullSearch then error errorMessage number errorNumber
-                        if firstErrorNumber is missing value then
-                            set firstErrorMessage to errorMessage
-                            set firstErrorNumber to errorNumber
-                        end if
-                    end try
-
-                    repeat with theMessage in matchedMessages
-                        if not fullSearch and (count of rows) >= limitValue then exit repeat
-                        set subjectText to ""
-                        set senderText to ""
-                        set dateText to ""
-                        set dateEpoch to ""
-                        set appleId to ""
-                        set isRead to true
-                        set rawSubject to missing value
-                        try
-                            set rawSubject to (get subject of theMessage)
-                            set subjectText to my sanitizeText(rawSubject)
+                            set mailboxRead to true
+                        on error errorMessage number errorNumber
+                            if fullSearch then error errorMessage number errorNumber
+                            if firstErrorNumber is missing value then
+                                set firstErrorMessage to errorMessage
+                                set firstErrorNumber to errorNumber
+                            end if
                         end try
-                        -- A short thread subject ("Hi") is contained in thousands of others.
-                        -- Reading one field decides whether a row can be in the thread, so the
-                        -- unbounded scan does not pay for five reads on every one of them.
-                        if not fullSearch or my is_thread_subject(rawSubject, queryText) then
-                            try
-                                set senderText to my sanitizeText(sender of theMessage)
-                            end try
-                            try
-                                set receivedDate to (get date received of theMessage)
-                                set dateText to my sanitizeText(receivedDate as string)
-                                if receivedDate is not missing value then set dateEpoch to my date_to_epoch(receivedDate)
-                            end try
-                            try
-                                set appleId to (id of theMessage) as text
-                            end try
-                            try
-                                set isRead to read status of theMessage
-                            end try
-                            -- Use subject as preview — never read body during search to prevent hangs
-                            set previewText to subjectText
-                            set end of rows to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxLabel) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & previewText & fieldSeparator & dateEpoch
-                        end if
-                    end repeat
 
-                    if not fullSearch and (count of rows) >= limitValue then exit repeat
+                        repeat with theMessage in matchedMessages
+                            if not fullSearch and (count of rows) ≥ limitValue then exit repeat
+                            set rowText to my readMessageRow(theMessage, accountName, mailboxLabel, queryText, fullSearch, fieldSeparator)
+                            if rowText is not "" then set end of rows to rowText
+                        end repeat
+                    end if
+
+                    if not fullSearch and (count of rows) ≥ limitValue then exit repeat
                 end repeat
             end if
-            if not fullSearch and (count of rows) >= limitValue then exit repeat
+            if not fullSearch and (count of rows) ≥ limitValue then exit repeat
         end repeat
     end tell
 

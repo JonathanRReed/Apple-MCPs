@@ -137,6 +137,7 @@ def test_gui_input_scripts_verify_frontmost_bundle_before_input(monkeypatch) -> 
     bridge, captured = _gui_bridge(monkeypatch, AppRecord(name="TextEdit", bundle_id="com.apple.TextEdit", process_id=1))
     try:
         _allow_gui_apps(monkeypatch, "com.apple.textedit")
+        bridge.gui_list_menu_bar_items(application="TextEdit")
         bridge.gui_type_text("hello", application="TextEdit")
         bridge.gui_press_keys("return", application="TextEdit")
         bridge.gui_click_button(label="OK", application="TextEdit")
@@ -145,13 +146,13 @@ def test_gui_input_scripts_verify_frontmost_bundle_before_input(monkeypatch) -> 
     finally:
         load_settings.cache_clear()
 
-    assert len(captured) == 5
+    assert len(captured) == 6
     for command in captured:
         script = [command[index + 1] for index, part in enumerate(command[: command.index("--")]) if part == "-e"]
         guard = script.index('if frontBundle is not targetBundle then error "GUI_TARGET_NOT_FRONTMOST"')
         assert "tell application id targetBundle to activate" in script
         assert not any("appName to activate" in line for line in script)
-        assert not any(("keystroke" in line or "key code" in line or "click" in line) for line in script[:guard])
+        assert not any(("keystroke" in line or "key code" in line or "click" in line or "menu bar item" in line) for line in script[:guard])
         assert command[-1] == "com.apple.TextEdit"
 
 
@@ -264,5 +265,206 @@ def test_gui_input_reports_allowed_app_that_is_not_running(monkeypatch) -> None:
             bridge.gui_type_text("hi", bundle_id="com.apple.TextEdit")
         assert error.value.error_code == "APP_NOT_RUNNING"
         assert "system_open_application" in (error.value.suggestion or "")
+    finally:
+        load_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        AppRecord(name="Passwords", bundle_id="com.apple.Passwords", process_id=1),
+        AppRecord(name="Keychain Access", bundle_id="com.apple.keychainaccess", process_id=1),
+        AppRecord(name="1Password", bundle_id="com.1password.1password", process_id=1),
+        AppRecord(name="Bitwarden", bundle_id="com.bitwarden.desktop", process_id=1),
+        AppRecord(name="KeePassXC", bundle_id="org.keepassxc.keepassxc", process_id=1),
+        AppRecord(name="Spotlight", bundle_id="com.apple.Spotlight", process_id=1),
+        AppRecord(name="LaunchBar", bundle_id="at.obdev.LaunchBar", process_id=1),
+        AppRecord(name="SecurityAgent", bundle_id="com.apple.SecurityAgent", process_id=1),
+        AppRecord(name="CoreServicesUIAgent", bundle_id="com.apple.CoreServicesUIAgent", process_id=1),
+        AppRecord(name="UserNotificationCenter", bundle_id="com.apple.UserNotificationCenter", process_id=1),
+        AppRecord(name="LocalAuthenticationUIAgent", bundle_id="com.apple.LocalAuthenticationUIAgent", process_id=1),
+        AppRecord(name="System Settings", bundle_id="com.apple.systempreferences", process_id=1),
+    ],
+)
+def test_gui_input_refuses_password_managers_launchers_and_auth_dialogs(monkeypatch, record: AppRecord) -> None:
+    from apple_system_mcp.config import load_settings
+
+    bridge, captured = _gui_bridge(monkeypatch, record)
+    try:
+        _allow_gui_apps(monkeypatch, record.bundle_id or "")
+        with pytest.raises(SystemBridgeError) as error:
+            bridge.gui_type_text("sample text", application="Helper")
+        assert error.value.error_code == "TERMINAL_TARGET_REFUSED"
+    finally:
+        load_settings.cache_clear()
+    assert captured == []
+
+
+def test_gui_input_refuses_path_qualified_refused_app_before_lookup(monkeypatch) -> None:
+    from apple_system_mcp.config import load_settings
+
+    bridge = SystemBridge()
+    monkeypatch.setattr(bridge, "_target_application", lambda **kwargs: pytest.fail("lookup must not run"))
+    try:
+        _allow_gui_apps(monkeypatch, "com.apple.TextEdit")
+        with pytest.raises(SystemBridgeError) as error:
+            bridge.gui_type_text("sample", application="/System/Applications/Utilities/Terminal.app")
+        assert error.value.error_code == "TERMINAL_TARGET_REFUSED"
+    finally:
+        load_settings.cache_clear()
+
+
+def test_gui_input_with_empty_allowlist_refuses_application_name_before_lookup(monkeypatch) -> None:
+    from apple_system_mcp.config import load_settings
+
+    bridge = SystemBridge()
+    monkeypatch.setattr(bridge, "_target_application", lambda **kwargs: pytest.fail("lookup must not run"))
+    try:
+        _allow_gui_apps(monkeypatch, "")
+        with pytest.raises(SystemBridgeError) as error:
+            bridge.gui_type_text("sample", application="TextEdit")
+        assert error.value.error_code == "GUI_TARGET_NOT_ALLOWED"
+    finally:
+        load_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("key", "modifiers"),
+    [
+        ("space", ["command"]),
+        ("space", ["command", "option"]),
+        ("tab", ["command"]),
+        ("tab", ["command", "shift"]),
+        ("escape", ["command", "option"]),
+    ],
+)
+def test_gui_press_keys_refuses_global_switcher_and_launcher_shortcuts(monkeypatch, key: str, modifiers: list[str]) -> None:
+    from apple_system_mcp.config import load_settings
+
+    bridge, captured = _gui_bridge(monkeypatch, AppRecord(name="TextEdit", bundle_id="com.apple.TextEdit", process_id=1))
+    try:
+        _allow_gui_apps(monkeypatch, "com.apple.TextEdit")
+        with pytest.raises(SystemBridgeError) as error:
+            bridge.gui_press_keys(key, modifiers=modifiers, bundle_id="com.apple.TextEdit")
+        assert error.value.error_code == "GUI_SHORTCUT_REFUSED"
+    finally:
+        load_settings.cache_clear()
+    assert captured == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"application": "Terminal"},
+        {"application": "/System/Applications/Utilities/Terminal.app"},
+        {"bundle_id": "com.apple.Terminal"},
+        {"application": "Script Editor"},
+        {"application": "Raycast"},
+        {"application": "1Password"},
+        {"bundle_id": "com.apple.SecurityAgent"},
+        {"bundle_id": "com.apple.CoreAuthUI"},
+    ],
+)
+def test_open_application_refuses_high_risk_apps_even_when_allowlisted(monkeypatch, kwargs: dict[str, str]) -> None:
+    from apple_system_mcp.config import load_settings
+
+    bridge = SystemBridge()
+    monkeypatch.setattr(bridge, "_run", lambda *args, **kw: pytest.fail("open must not run"))
+    monkeypatch.setenv("APPLE_SYSTEM_MCP_SAFETY_MODE", "full_access")
+    _allow_gui_apps(
+        monkeypatch,
+        "com.apple.Terminal,com.apple.ScriptEditor2,com.raycast.macos,com.1password.1password,com.apple.SecurityAgent,com.apple.CoreAuthUI",
+    )
+    try:
+        with pytest.raises(SystemBridgeError) as error:
+            bridge.open_application(**kwargs)
+        assert error.value.error_code == "TERMINAL_TARGET_REFUSED"
+    finally:
+        load_settings.cache_clear()
+
+
+def test_open_application_requires_allowlist_and_pins_resolved_bundle_id(monkeypatch) -> None:
+    from apple_system_mcp.config import load_settings
+
+    bridge = SystemBridge()
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(bridge, "_run", lambda *command, **kw: calls.append(command) or "")
+    monkeypatch.setattr(
+        bridge,
+        "_resolve_application_bundle_id",
+        lambda app: {"Safari": "com.apple.Safari", "ShellAlias": "com.apple.Terminal", "Mail": "com.apple.mail"}[app],
+    )
+    monkeypatch.setattr(
+        bridge,
+        "_target_application",
+        lambda application=None, bundle_id=None: AppRecord(name="Safari", bundle_id=bundle_id, process_id=1),
+    )
+    try:
+        _allow_gui_apps(monkeypatch, "")
+        with pytest.raises(SystemBridgeError) as empty_err:
+            bridge.open_application(application="Safari")
+        assert empty_err.value.error_code == "GUI_TARGET_NOT_ALLOWED"
+
+        _allow_gui_apps(monkeypatch, "com.apple.Safari")
+        with pytest.raises(SystemBridgeError) as unlisted_err:
+            bridge.open_application(application="Mail")
+        assert unlisted_err.value.error_code == "GUI_TARGET_NOT_ALLOWED"
+
+        with pytest.raises(SystemBridgeError) as alias_err:
+            bridge.open_application(application="ShellAlias")
+        assert alias_err.value.error_code == "TERMINAL_TARGET_REFUSED"
+
+        opened_by_name = bridge.open_application(application="Safari")
+        assert opened_by_name.bundle_id == "com.apple.Safari"
+
+        opened_by_bundle = bridge.open_application(bundle_id="com.apple.Safari")
+        assert opened_by_bundle.bundle_id == "com.apple.Safari"
+    finally:
+        load_settings.cache_clear()
+    assert calls == [("open", "-b", "com.apple.Safari"), ("open", "-b", "com.apple.Safari")]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"application": "-n"},
+        {"bundle_id": "--args"},
+        {"application": "Safari\0"},
+        {"application": "/tmp/FakeApp.app"},
+        {"bundle_id": "com.apple/Safari"},
+    ],
+)
+def test_open_application_rejects_option_like_nul_or_path_inputs(monkeypatch, kwargs: dict[str, str]) -> None:
+    from apple_system_mcp.config import load_settings
+
+    bridge = SystemBridge()
+    monkeypatch.setattr(bridge, "_run", lambda *args, **kw: pytest.fail("open must not run"))
+    _allow_gui_apps(monkeypatch, "com.apple.Safari")
+    try:
+        with pytest.raises(SystemBridgeError) as error:
+            bridge.open_application(**kwargs)
+        assert error.value.error_code == "INVALID_INPUT"
+    finally:
+        load_settings.cache_clear()
+
+
+def test_gui_list_menu_bar_items_requires_allowlisted_non_refused_target(monkeypatch) -> None:
+    from apple_system_mcp.config import load_settings
+
+    bridge = SystemBridge()
+    monkeypatch.setattr(bridge, "_run", lambda *args, **kw: pytest.fail("osascript must not run"))
+    try:
+        _allow_gui_apps(monkeypatch, "com.apple.TextEdit")
+        with pytest.raises(SystemBridgeError) as missing:
+            bridge.gui_list_menu_bar_items()
+        assert missing.value.error_code == "INVALID_INPUT"
+
+        with pytest.raises(SystemBridgeError) as unlisted:
+            bridge.gui_list_menu_bar_items(bundle_id="com.apple.Safari")
+        assert unlisted.value.error_code == "GUI_TARGET_NOT_ALLOWED"
+
+        with pytest.raises(SystemBridgeError) as refused:
+            bridge.gui_list_menu_bar_items(bundle_id="com.apple.Terminal")
+        assert refused.value.error_code == "TERMINAL_TARGET_REFUSED"
     finally:
         load_settings.cache_clear()

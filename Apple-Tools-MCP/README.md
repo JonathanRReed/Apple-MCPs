@@ -158,7 +158,7 @@ When a reminder or note operation needs a missing destination, it discovers defa
 
 By default the state file is stored at `~/.apple-tools-mcp/preferences.json`. Override it with `APPLE_AGENT_MCP_STATE_FILE`.
 
-Apple-Tools-MCP also stores recent assistant actions in `~/.apple-tools-mcp/actions.json` so the unified server can expose audit history and undo for reversible operations. An archived message can't be undone, because Mail gives a moved message a new id. `apple_undo_action` names the mailbox it went to, so you can move it back with `mail_move_message`.
+Apple-Tools-MCP records action identifiers and limited metadata in `~/.apple-tools-mcp/actions.json` for history and undo. It checks current permissions before showing past actions.
 
 Archive, reminder, note, and Mail follow-up previews leave saved preferences and action history unchanged, including when defaults must be discovered or a destination cannot be resolved. An explicit reminder-list or notes-folder ID uses its saved label only when it matches the default; other IDs appear directly in the preview.
 
@@ -177,7 +177,7 @@ Archive discovery stays within the selected account. An explicit account overrid
 - Treat Focus support as truthful best-effort. Use it when available, and do not invent a current Focus mode if the MCP reports unsupported on the local setup.
 - Use `apple_update_system_setting` for macOS preference changes and `apple_control_frontmost_app` only when a native app-domain tool cannot complete the task.
 - Prefer explicit System settings tools over generic GUI automation when the request is really a macOS preference change.
-- Use GUI fallback tools only when the native domain MCP cannot complete the task and the client has granted Accessibility access. Name the target app with `application` or `bundle_id`; it must be listed in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS` (see [GUI input](#gui-input)).
+- App launch (`apple_open_application`, `system_open_application`) and GUI tools (`apple_control_frontmost_app`, `system_gui_*`) require `APPLE_SYSTEM_MCP_SAFETY_MODE=full_access`, an explicit target listed in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`, per-action MCP form confirmation, and Accessibility access for GUI tools (see [GUI input](#gui-input)).
 - Use native Maps MCP tools for maps search and directions. Do not substitute shell, web, or external map providers when validating supported Maps behavior.
 - Use Shortcuts as the explicit bridge when native domain support is missing, rather than ad hoc shell or GUI work.
 - Use the dedicated digest folder helpers before saving daily or weekly briefings into Notes.
@@ -190,12 +190,12 @@ Archive discovery stays within the selected account. An explicit account overrid
 - Mail needs Automation access to Mail
 - Calendar needs Calendar access
 - Reminders needs Reminders access
-- Messages needs Automation access to Messages, plus Full Disk Access for history and reliable file sending
+- Messages needs Automation access to Messages, plus Full Disk Access for history and private attachment staging
 - Contacts needs Contacts access
 - Contacts names on Messages responses need an explicit Contacts tool to run first (it builds the Contacts helper and asks for access); Messages reads never build the helper or ask for access, they report `contact_names_status` instead
 - Notes needs Automation access to Notes
 - Shortcuts usually works without a separate privacy prompt; it reads input files and writes run output only inside `APPLE_FILES_MCP_ALLOWED_ROOTS` unless `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS` is set
-- Messages sends attachments only from inside `APPLE_FILES_MCP_ALLOWED_ROOTS` unless `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` is set
+- Messages attachments are disabled by default until `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` is set
 - Files access is controlled by `APPLE_FILES_MCP_ALLOWED_ROOTS`, not by a macOS privacy prompt
 - System actions may trigger System Events, Accessibility, or automation prompts depending on the host app
 - Focus status is best-effort and truthful on unsigned local installs
@@ -333,7 +333,7 @@ bash scripts/inspector_smoke.sh
   - Multiple Notes folders exist across accounts. Pick one default.
   - Files access is limited to APPLE_FILES_MCP_ALLOWED_ROOTS.
   - Some System actions depend on host app automation approval.
-  - GUI input needs application or bundle_id, and the app must be in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS. Terminals and script editors are always refused.
+  - App launch and GUI tools require APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, an allow-listed target in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS, and per-action confirmation. Terminals, script editors, launchers, password managers, and authorization dialogs are always refused.
   - Maps search and directions depend on the local Swift helper and Xcode command line tools.
 </known_gotchas>
 </apple_tools>
@@ -354,12 +354,13 @@ bash scripts/inspector_smoke.sh
 
 ## GUI input
 
-`apple_control_frontmost_app` and the delegated `system_gui_*` input tools send input only to apps listed in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`. It is empty by default, so GUI input is off until you set it. Listing menu bar items (`list_menu_bar_items`) only reads and needs no allowlist.
+`apple_open_application`, `system_open_application`, `apple_control_frontmost_app`, and all delegated `system_gui_*` tools are blocked in `safe_readonly` and `safe_manage`. They require `APPLE_SYSTEM_MCP_SAFETY_MODE=full_access`, an operator allowlist in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`, and per-action user confirmation through MCP form elicitation. `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS` is empty by default, so app launch and GUI actions stay off until configured.
 
 - Format: comma-separated bundle ids, for example `com.apple.TextEdit,com.apple.Safari`. To find an app's bundle id, run `osascript -e 'id of app "TextEdit"'`.
-- Where to set it: the `env` block of this server in your MCP client config, for example `"APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS": "com.apple.TextEdit,com.apple.Safari"`. In Claude Desktop, open Settings > Extensions, configure Apple Tools and fill in "Apps that accept GUI input". Restart the client afterwards.
-- `application` or `bundle_id` is required for every input action (`click_menu_path`, `press_keys`, `type_text`, `click_button`, `choose_popup_value`). Input is never sent to whatever app happens to be frontmost.
-- Terminals, script editors and automation apps (Terminal, iTerm2, Ghostty, Warp, Script Editor, Automator, Shortcuts, Xcode, VS Code, Cursor, JetBrains IDEs, Raycast, Alfred and similar) are always refused, even if allow-listed.
+- Where to set it: add `"APPLE_SYSTEM_MCP_SAFETY_MODE": "full_access"` and `"APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS": "com.apple.TextEdit,com.apple.Safari"` to the `env` block of this server in your MCP client config. In Claude Desktop, open Settings > Extensions, configure Apple Tools, set "System safety mode" to `full_access`, and fill in "Apps that accept GUI input". Restart the client afterwards.
+- Every app launch and GUI call (`open_application`, `list_menu_bar_items`, `click_menu_path`, `press_keys`, `type_text`, `click_button`, `choose_popup_value`) requires `application` or `bundle_id`. Actions never target the frontmost app implicitly.
+- Clients without MCP form elicitation fail closed with `CONFIRMATION_UNAVAILABLE`, and declined or mutated confirmations fail closed before any action runs.
+- Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs (Terminal, iTerm2, Ghostty, Warp, Script Editor, Automator, Shortcuts, Xcode, VS Code, Cursor, JetBrains IDEs, Raycast, Alfred, Spotlight, Passwords, Keychain Access, 1Password, Bitwarden, SecurityAgent, System Settings, and similar) are always refused, even in `full_access` and even if allow-listed.
 
 ## Mail attachments
 

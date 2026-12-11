@@ -8,7 +8,8 @@ import pytest
 
 from apple_reminders_mcp import tools
 from apple_reminders_mcp.config import load_settings
-from apple_reminders_mcp.models import ReminderDetail, ReminderListInfo
+from apple_reminders_mcp.models import ReminderDetail, ReminderListInfo, ReminderListMutationResponse
+from apple_reminders_mcp.permissions import SafetyError, ensure_action_allowed
 
 
 class Bridge:
@@ -26,6 +27,10 @@ class Bridge:
         self.reads.append(list_id)
         return [self.get_reminder(name) for name in ['Private', 'Work'] if list_id is None or list_id == name]
 
+    def create_list(self, title):
+        self.writes.append(('create_list', title))
+        return ReminderListMutationResponse(list_id=title, title=title, created=True)
+
     def delete_list(self, list_id):
         self.writes.append(list_id)
         return tools.DeleteReminderListResponse(list_id=list_id, deleted=True)
@@ -37,6 +42,12 @@ class Bridge:
     def create_reminder(self, **kwargs):
         self.writes.append(kwargs)
         return self.get_reminder(kwargs['list_id'])
+
+    def set_completed(self, reminder_id, completed):
+        self.writes.append(('set_completed', reminder_id, completed))
+        detail = self.get_reminder(reminder_id)
+        detail.completed = completed
+        return detail
 
 
 @pytest.fixture
@@ -74,13 +85,94 @@ def test_create_rejects_unresolved_list(scoped):
     assert scoped.writes == []
 
 
-def test_unscoped_read_filters_before_limit(scoped):
+def test_unscoped_read_filters_before_limit(scoped, monkeypatch):
+    authorized_actions = []
+    real_ensure = tools.ensure_action_allowed
+
+    def spy_ensure(action, *args, **kwargs):
+        authorized_actions.append(action)
+        return real_ensure(action, *args, **kwargs)
+
+    monkeypatch.setattr(tools, 'ensure_action_allowed', spy_ensure)
+
     result = tools.reminders_list_reminders(limit=1)
     assert [r.list_name for r in result.reminders] == ['Work']
     assert scoped.reads == ['Work']
     assert [r['list_name'] for r in json.loads(tools.reminders_today_resource())['reminders']] == ['Work']
     assert [r['title'] for r in json.loads(tools.reminders_lists_resource())['lists']] == ['Work']
     assert [r.title for r in tools.reminders_list_lists().lists] == ['Work']
+    assert {'reminders_list_reminders', 'reminders_list_lists'} <= set(authorized_actions)
+
+
+@pytest.mark.parametrize(
+    'action',
+    [
+        'reminders_list_lists',
+        'reminders_list_reminders',
+        'reminders_get_reminder',
+        'reminders_create_reminder',
+        'reminders_update_reminder',
+        'reminders_complete_reminder',
+        'reminders_uncomplete_reminder',
+        'reminders_create_list',
+        'reminders_delete_reminder',
+        'reminders_delete_list',
+    ],
+)
+def test_list_allowlist_refuses_missing_list_context(scoped, action):
+    with pytest.raises(SafetyError) as failure:
+        ensure_action_allowed(action, None)
+    assert failure.value.error_code == 'LIST_BLOCKED'
+
+
+def test_list_allowlist_allows_explicit_post_filtered_reads_only(scoped):
+    ensure_action_allowed('reminders_list_lists', None, filter_lists=True)
+    ensure_action_allowed('reminders_list_reminders', None, filter_lists=True)
+    for write_action in ('reminders_update_reminder', 'reminders_delete_list'):
+        with pytest.raises(SafetyError) as failure:
+            ensure_action_allowed(write_action, None, filter_lists=True)
+        assert failure.value.error_code == 'LIST_BLOCKED'
+
+
+def test_unmatched_allowlist_makes_no_reminder_queries(scoped, monkeypatch):
+    monkeypatch.setenv('APPLE_REMINDERS_MCP_ALLOWED_LISTS', 'Nonexistent')
+    load_settings.cache_clear()
+    listed = tools.reminders_list_reminders(limit=10)
+    assert listed.ok is True and listed.reminders == []
+    assert json.loads(tools.reminders_today_resource())['reminders'] == []
+    assert scoped.reads == []
+
+
+def test_create_list_enforces_allowlist_and_permits_listed_name(scoped):
+    blocked = tools.reminders_create_list('Private')
+    assert blocked.ok is False and blocked.error.error_code == 'LIST_BLOCKED'
+    assert scoped.writes == []
+
+    allowed = tools.reminders_create_list('Work')
+    assert allowed.ok is True and allowed.title == 'Work'
+    assert scoped.writes == [('create_list', 'Work')]
+
+
+def test_allowed_reminder_mutations_succeed_and_verify_returned_owner(scoped, monkeypatch):
+    assert tools.reminders_create_reminder('Task', 'Work').ok is True
+    assert tools.reminders_update_reminder('Work', list_id='Work', title='Renamed').ok is True
+    assert tools.reminders_complete_reminder('Work').ok is True
+
+    monkeypatch.setattr(
+        scoped,
+        'update_reminder',
+        lambda reminder_id, **kwargs: ReminderDetail(reminder_id=reminder_id, title='Task', list_id='Private', list_name='Private'),
+    )
+    leaked = tools.reminders_update_reminder('Work', title='Renamed')
+    assert leaked.ok is False and leaked.error.error_code == 'LIST_BLOCKED'
+
+    monkeypatch.setattr(
+        scoped,
+        'create_list',
+        lambda title: ReminderListMutationResponse(list_id='Private', title='Private', created=True),
+    )
+    leaked_list = tools.reminders_create_list('Work')
+    assert leaked_list.ok is False and leaked_list.error.error_code == 'LIST_BLOCKED'
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="EventKit requires macOS")

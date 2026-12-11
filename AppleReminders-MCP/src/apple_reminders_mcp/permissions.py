@@ -30,8 +30,13 @@ class SafetyError(Exception):
         self.suggestion = suggestion
 
 
-def _ensure_list_allowed(allowed_lists: tuple[str, ...], list_name: str | None) -> None:
-    if list_name is not None and allowed_lists and list_name not in allowed_lists:
+def _ensure_list_allowed(
+    allowed_lists: tuple[str, ...],
+    list_name: str | None,
+    *,
+    filter_lists: bool = False,
+) -> None:
+    if allowed_lists and list_name not in allowed_lists and not (list_name is None and filter_lists):
         raise SafetyError(
             "LIST_BLOCKED",
             f"Reminder list '{list_name}' is not in the allowed list set.",
@@ -39,11 +44,10 @@ def _ensure_list_allowed(allowed_lists: tuple[str, ...], list_name: str | None) 
         )
 
 
-def ensure_action_allowed(action: str, list_name: str | None = None) -> None:
+def ensure_mode_allowed(action: str) -> None:
     settings = load_settings()
 
     if action in READ_ACTIONS:
-        _ensure_list_allowed(settings.allowed_lists, list_name)
         return
 
     if action in MANAGE_ACTIONS:
@@ -53,7 +57,6 @@ def ensure_action_allowed(action: str, list_name: str | None = None) -> None:
                 f"Action '{action}' is blocked because {SAFETY_ENV_VAR} is '{settings.safety_mode}'.",
                 safety_block_suggestion(SAFETY_ENV_VAR, "safe_manage", settings.safety_mode),
             )
-        _ensure_list_allowed(settings.allowed_lists, list_name)
         return
 
     if action in FULL_ACCESS_ACTIONS:
@@ -63,7 +66,6 @@ def ensure_action_allowed(action: str, list_name: str | None = None) -> None:
                 f"Action '{action}' requires {SAFETY_ENV_VAR}=full_access (current: '{settings.safety_mode}').",
                 safety_block_suggestion(SAFETY_ENV_VAR, "full_access", settings.safety_mode),
             )
-        _ensure_list_allowed(settings.allowed_lists, list_name)
         return
 
     raise SafetyError(
@@ -71,3 +73,16 @@ def ensure_action_allowed(action: str, list_name: str | None = None) -> None:
         f"Action '{action}' is not recognized by the safety policy.",
         "Update the permissions layer before exposing new tools.",
     )
+
+
+def ensure_action_allowed(action: str, list_name: str | None = None, *, filter_lists: bool = False) -> None:
+    settings = load_settings()
+    ensure_mode_allowed(action)
+
+    if action in READ_ACTIONS:
+        _ensure_list_allowed(settings.allowed_lists, list_name, filter_lists=filter_lists)
+        return
+
+    if action in MANAGE_ACTIONS or action in FULL_ACCESS_ACTIONS:
+        _ensure_list_allowed(settings.allowed_lists, list_name)
+        return

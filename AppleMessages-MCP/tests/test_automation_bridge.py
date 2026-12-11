@@ -368,12 +368,14 @@ def test_a_text_failure_message_does_not_also_say_nothing_was_sent(monkeypatch, 
     assert 'Nothing was sent' not in raised.value.message
 
 
-def test_a_failed_copy_leaves_nothing_behind(monkeypatch, messages_home):
+def test_a_failed_copy_fails_closed_and_leaves_nothing_behind(monkeypatch, messages_home):
     home, file = messages_home
-    monkeypatch.setattr(messages_automation_bridge.shutil, 'copyfile', lambda source, target: (_ for _ in ()).throw(OSError('disk full')))
+    monkeypatch.setattr(messages_automation_bridge.shutil, 'copyfileobj', lambda source, target: (_ for _ in ()).throw(OSError('disk full')))
     fake = FakeMessages('finished')
-    _send(monkeypatch, fake, file)
-    assert fake.sent_path() == str(file)
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        _send(monkeypatch, fake, file)
+    assert raised.value.error_code == 'STAGING_FAILED'
+    assert fake.calls == []
     assert not any((home / 'Library' / 'Messages' / 'Attachments' / 'apple-mcp').iterdir())
 
 
@@ -442,14 +444,14 @@ def test_a_failed_status_read_before_sending_stages_nothing(monkeypatch, message
     assert not (home / 'Library' / 'Messages' / 'Attachments' / 'apple-mcp').exists()
 
 
-def test_without_the_messages_folder_the_file_is_sent_directly_and_still_checked(monkeypatch, messages_home, tmp_path):
+def test_without_the_messages_folder_staging_fails_closed(monkeypatch, messages_home, tmp_path):
     _, file = messages_home
     monkeypatch.setenv('HOME', str(tmp_path / 'no-such-home'))
-    fake = FakeMessages('failed')
+    fake = FakeMessages('finished')
     with pytest.raises(MessagesAutomationBridgeError) as raised:
         _send(monkeypatch, fake, file)
-    assert fake.sent_path() == str(file)
-    assert raised.value.error_code == 'ATTACHMENT_NOT_DELIVERED'
+    assert fake.calls == []
+    assert raised.value.error_code == 'STAGING_FAILED'
     assert 'Full Disk Access' in raised.value.suggestion and 'disk space' in raised.value.suggestion
     assert file.exists()
 
@@ -540,6 +542,39 @@ def test_attachment_is_refused_when_no_folders_are_allowed(attachment_folders):
     with pytest.raises(MessagesAutomationBridgeError) as raised:
         MessagesAutomationBridge().send_attachment('+61400000000', str(outside / 'secret.txt'))
     assert raised.value.error_code == 'PATH_NOT_ALLOWED'
+    assert 'APPLE_MESSAGES_MCP_ALLOWED_ROOTS' in raised.value.message
+    assert 'Folders Messages may send files from' in raised.value.suggestion
+
+
+@pytest.mark.parametrize('bad_root', [Path('/'), Path('relative/folder'), Path('/nonexistent/apple-messages-root')])
+def test_invalid_allowed_roots_fail_closed(attachment_folders, bad_root):
+    root, _ = attachment_folders
+    ok = root / 'ok.txt'
+    ok.write_text('ok')
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        MessagesAutomationBridge((bad_root,)).send_attachment('+61400000000', str(ok))
+    assert raised.value.error_code == 'PATH_NOT_ALLOWED'
+    assert 'APPLE_MESSAGES_MCP_ALLOWED_ROOTS' in raised.value.message
+
+
+def test_file_configured_as_allowed_root_fails_closed(attachment_folders):
+    root, _ = attachment_folders
+    ok = root / 'ok.txt'
+    ok.write_text('ok')
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        MessagesAutomationBridge((ok,)).send_attachment('+61400000000', str(ok))
+    assert raised.value.error_code == 'PATH_NOT_ALLOWED'
+
+
+def test_dangling_symlink_outside_root_is_path_not_allowed_without_leaking_target(attachment_folders):
+    root, outside = attachment_folders
+    dangling = root / 'dangling.txt'
+    dangling.symlink_to(outside / 'missing-secret.txt')
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        MessagesAutomationBridge((root,)).send_attachment('+61400000000', str(dangling))
+    assert raised.value.error_code == 'PATH_NOT_ALLOWED'
+    assert str(dangling) in raised.value.message
+    assert str(outside) not in raised.value.message
 
 
 @pytest.mark.parametrize('name', ('missing.txt', 'folder'))
@@ -558,10 +593,21 @@ def test_an_unknown_home_folder_is_a_coded_error(attachment_folders):
 
 
 def test_a_file_that_cannot_be_checked_is_a_coded_error(monkeypatch, attachment_folders):
+    import os
+
     root, _ = attachment_folders
-    monkeypatch.setattr(Path, 'is_file', lambda self: (_ for _ in ()).throw(PermissionError(13, 'Permission denied')))
+    locked = root / 'locked.txt'
+    locked.write_text('secret')
+    real_lstat = os.lstat
+
+    def locked_lstat(path, *args, **kwargs):
+        if Path(path) == locked:
+            raise PermissionError(13, 'Permission denied')
+        return real_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, 'lstat', locked_lstat)
     with pytest.raises(MessagesAutomationBridgeError) as raised:
-        MessagesAutomationBridge((root,)).send_attachment('+61400000000', str(root / 'locked.txt'))
+        MessagesAutomationBridge((root,)).send_attachment('+61400000000', str(locked))
     assert raised.value.error_code == 'FILE_NOT_FOUND'
 
 
@@ -663,3 +709,103 @@ def test_undefined_rcs_enumerator_maps_to_service_unavailable(monkeypatch):
     assert raised.value.error_code == 'SERVICE_UNAVAILABLE'
     assert 'no RCS service' in raised.value.message
     assert "service_name='SMS'" in raised.value.suggestion
+
+
+def test_attachment_rejects_fifo_special_file(attachment_folders):
+    import os
+
+    root, _ = attachment_folders
+    fifo = root / 'pipe.txt'
+    os.mkfifo(fifo)
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        MessagesAutomationBridge((root,)).send_attachment('+61400000000', str(fifo))
+    assert raised.value.error_code == 'FILE_NOT_FOUND'
+
+
+def test_attachment_rejects_relative_path_even_when_cwd_is_allowed(monkeypatch, attachment_folders):
+    root, _ = attachment_folders
+    (root / 'local.txt').write_text('ok')
+    monkeypatch.chdir(root)
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        MessagesAutomationBridge((root,)).send_attachment('+61400000000', 'local.txt')
+    assert raised.value.error_code == 'INVALID_INPUT'
+
+
+def test_stage_attachment_enforces_private_permissions(monkeypatch, messages_home):
+    import stat
+
+    home, file = messages_home
+    fake = FakeMessages('finished')
+    _send(monkeypatch, fake, file)
+    staged = Path(fake.sent_path())
+    staging_root = home / 'Library' / 'Messages' / 'Attachments' / 'apple-mcp'
+    assert stat.S_IMODE(staging_root.stat().st_mode) == 0o700
+    assert stat.S_IMODE(staged.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(staged.stat().st_mode) == 0o600
+
+
+def test_stage_attachment_refuses_symlinked_staging_directory(monkeypatch, messages_home, tmp_path):
+    home, file = messages_home
+    outside = tmp_path / 'elsewhere'
+    outside.mkdir()
+    staging_root = home / 'Library' / 'Messages' / 'Attachments' / 'apple-mcp'
+    staging_root.symlink_to(outside, target_is_directory=True)
+    fake = FakeMessages('finished')
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        _send(monkeypatch, fake, file)
+    assert raised.value.error_code == 'STAGING_FAILED'
+    assert fake.calls == []
+    assert list(outside.iterdir()) == []
+
+
+def test_stage_attachment_refuses_non_regular_file_before_copy(monkeypatch, messages_home):
+    import os
+
+    _, file = messages_home
+    fifo = file.parent / 'swapped'
+    os.mkfifo(fifo)
+    bridge = MessagesAutomationBridge((file.parent,))
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        bridge._stage_attachment(fifo)
+    assert raised.value.error_code == 'FILE_NOT_FOUND'
+
+
+def test_stage_attachment_refuses_symlinked_attachments_parent(monkeypatch, messages_home, tmp_path):
+    home, file = messages_home
+    outside = tmp_path / 'elsewhere'
+    outside.mkdir()
+    attachments_dir = home / 'Library' / 'Messages' / 'Attachments'
+    attachments_dir.rmdir()
+    attachments_dir.symlink_to(outside, target_is_directory=True)
+    fake = FakeMessages('finished')
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        _send(monkeypatch, fake, file)
+    assert raised.value.error_code == 'STAGING_FAILED'
+    assert fake.calls == []
+    assert list(outside.iterdir()) == []
+
+
+def test_stage_attachment_refuses_non_directory_staging_path(monkeypatch, messages_home):
+    home, file = messages_home
+    staging_root = home / 'Library' / 'Messages' / 'Attachments' / 'apple-mcp'
+    staging_root.write_text('not a directory')
+    fake = FakeMessages('finished')
+    with pytest.raises(MessagesAutomationBridgeError) as raised:
+        _send(monkeypatch, fake, file)
+    assert raised.value.error_code == 'STAGING_FAILED'
+    assert fake.calls == []
+
+
+def test_stage_attachment_copies_exact_bytes_and_text_send_stays_unaffected_without_roots(monkeypatch, messages_home):
+    _, file = messages_home
+    payload = b'\x00\x01\x02binary-payload\xff'
+    file.write_bytes(payload)
+    fake = FakeMessages('finished')
+    _send(monkeypatch, fake, file)
+    staged = Path(fake.sent_path())
+    assert staged != file
+    assert staged.read_bytes() == payload
+
+    # Plain text sends still succeed with no attachment roots configured.
+    monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: subprocess.CompletedProcess(command, 0, 'iMessage', ''))
+    assert MessagesAutomationBridge().send_message('+61400000000', 'plain text')['sent'] is True

@@ -20,13 +20,14 @@ from apple_reminders_mcp.models import (
     DeleteReminderResponse,
     ErrorResponse,
     HealthResponse,
+    ReminderListInfo,
     ReminderListItemsResponse,
     ReminderListMutationResponse,
     ReminderListResponse,
     ReminderResponse,
     ToolError,
 )
-from apple_reminders_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed
+from apple_reminders_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed, ensure_mode_allowed
 from apple_reminders_mcp.reminders_bridge import REMINDERS_HELPER_BUNDLE, RemindersBridge, RemindersBridgeError, build_bridge
 
 SERVER_INSTRUCTIONS = (
@@ -126,9 +127,16 @@ def _reminder_due_sort_key(item):
     return due, item.title.casefold()
 
 
+def _authorized_lists() -> list[ReminderListInfo]:
+    ensure_action_allowed("reminders_list_lists", filter_lists=True)
+    return [item for item in _bridge().list_lists() if _list_visible(item.title)]
+
+
 def _scoped_reminders(*, list_id: str | None = None, limit: int = 100, **filters):
     if list_id is not None:
         ensure_action_allowed("reminders_list_reminders", _list_title(list_id))
+    else:
+        ensure_action_allowed("reminders_list_reminders", filter_lists=True)
     if list_id is None and load_settings().allowed_lists:
         reminders = []
         for item in _bridge().list_lists():
@@ -149,7 +157,7 @@ def _scoped_reminders(*, list_id: str | None = None, limit: int = 100, **filters
     annotations=Annotations(audience=["assistant"], priority=0.9),
 )
 def reminders_lists_resource() -> str:
-    lists = [item for item in _bridge().list_lists() if _list_visible(item.title)]
+    lists = _authorized_lists()
     return _resource_json({"lists": [item.model_dump() for item in lists], "count": len(lists)})
 
 
@@ -248,8 +256,7 @@ async def reminders_recheck_permissions(ctx: Context) -> HealthResponse:
 )
 def reminders_list_lists() -> ReminderListResponse | ErrorResponse:
     try:
-        ensure_action_allowed("reminders_list_lists")
-        lists = [item for item in _bridge().list_lists() if _list_visible(item.title)]
+        lists = _authorized_lists()
         return ReminderListResponse(lists=lists, count=len(lists))
     except (SafetyError, RemindersBridgeError) as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
@@ -265,8 +272,11 @@ def reminders_create_list(title: Annotated[str, Field(description="Name of the n
     if not title.strip():
         return _error_response("INVALID_INPUT", "title must not be empty", "Provide a non-empty title.")
     try:
-        ensure_action_allowed("reminders_create_list", title.strip())
-        return _bridge().create_list(title=title.strip())
+        normalized_title = title.strip()
+        ensure_action_allowed("reminders_create_list", normalized_title)
+        created = _bridge().create_list(title=normalized_title)
+        ensure_action_allowed("reminders_create_list", created.title)
+        return created
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except RemindersBridgeError as exc:
@@ -281,7 +291,7 @@ def reminders_create_list(title: Annotated[str, Field(description="Name of the n
 )
 def reminders_delete_list(list_id: Annotated[str, Field(description=f"{_LIST_ID_DESCRIPTION} Deletes the list and all its reminders.")]) -> DeleteReminderListResponse | ErrorResponse:
     try:
-        ensure_action_allowed("reminders_delete_list")
+        ensure_mode_allowed("reminders_delete_list")
         try:
             title = _list_title(list_id)
         except RemindersBridgeError as exc:
@@ -316,7 +326,6 @@ def reminders_list_reminders(
 ) -> ReminderListItemsResponse | ErrorResponse:
     try:
         limit_value = _coerce_int_arg("limit", limit, minimum=1)
-        ensure_action_allowed("reminders_list_reminders")
         reminders = _scoped_reminders(
             list_id=list_id,
             include_completed=include_completed,
@@ -377,6 +386,7 @@ def reminders_create_reminder(
                 "Apple Reminders subtasks are not available through the public APIs used by this MCP.",
                 "Create a top-level reminder instead, or omit parent_reminder_id.",
             )
+        ensure_mode_allowed("reminders_create_reminder")
         priority_value = _coerce_int_arg("priority", priority, minimum=0)
         list_title = _list_title(list_id)
         ensure_action_allowed("reminders_create_reminder", list_title)
@@ -391,6 +401,7 @@ def reminders_create_reminder(
             parent_reminder_id=parent_reminder_id,
             tags=tags,
         )
+        ensure_action_allowed("reminders_create_reminder", detail.list_name)
         return ReminderResponse(reminder=detail)
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
@@ -428,6 +439,7 @@ def reminders_update_reminder(
                 "Apple Reminders subtasks are not available through the public APIs used by this MCP.",
                 "Update the reminder without parent_reminder_id.",
             )
+        ensure_mode_allowed("reminders_update_reminder")
         ensure_action_allowed("reminders_update_reminder", _reminder_owner_list(reminder_id))
         if list_id is not None:
             ensure_action_allowed("reminders_update_reminder", _list_title(list_id))
@@ -444,6 +456,7 @@ def reminders_update_reminder(
             parent_reminder_id=parent_reminder_id,
             tags=tags,
         )
+        ensure_action_allowed("reminders_update_reminder", detail.list_name)
         return ReminderResponse(reminder=detail)
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
@@ -459,8 +472,10 @@ def reminders_update_reminder(
 )
 def reminders_complete_reminder(reminder_id: Annotated[str, Field(description=_REMINDER_ID_DESCRIPTION)]) -> ReminderResponse | ErrorResponse:
     try:
+        ensure_mode_allowed("reminders_complete_reminder")
         ensure_action_allowed("reminders_complete_reminder", _reminder_owner_list(reminder_id))
         detail = _bridge().set_completed(reminder_id, True)
+        ensure_action_allowed("reminders_complete_reminder", detail.list_name)
         return ReminderResponse(reminder=detail)
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
@@ -476,8 +491,10 @@ def reminders_complete_reminder(reminder_id: Annotated[str, Field(description=_R
 )
 def reminders_uncomplete_reminder(reminder_id: Annotated[str, Field(description=_REMINDER_ID_DESCRIPTION)]) -> ReminderResponse | ErrorResponse:
     try:
+        ensure_mode_allowed("reminders_uncomplete_reminder")
         ensure_action_allowed("reminders_uncomplete_reminder", _reminder_owner_list(reminder_id))
         detail = _bridge().set_completed(reminder_id, False)
+        ensure_action_allowed("reminders_uncomplete_reminder", detail.list_name)
         return ReminderResponse(reminder=detail)
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
@@ -493,6 +510,7 @@ def reminders_uncomplete_reminder(reminder_id: Annotated[str, Field(description=
 )
 def reminders_delete_reminder(reminder_id: Annotated[str, Field(description=_REMINDER_ID_DESCRIPTION)]) -> DeleteReminderResponse | ErrorResponse:
     try:
+        ensure_mode_allowed("reminders_delete_reminder")
         ensure_action_allowed("reminders_delete_reminder", _reminder_owner_list(reminder_id))
         deleted = _bridge().delete_reminder(reminder_id)
         return DeleteReminderResponse(deleted=deleted, reminder_id=reminder_id)

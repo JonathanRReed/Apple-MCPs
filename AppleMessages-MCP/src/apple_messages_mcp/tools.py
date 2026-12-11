@@ -44,7 +44,7 @@ SERVER_INSTRUCTIONS = (
     + untrusted_content_note("Message text and attachment names")
     + " Search here when the user wants to inspect message history, summarize conversations, search what someone said, or send and reply through Messages. "
     "History features require Full Disk Access, while send features require Messages automation permission. "
-    "Sending a file works most reliably with Full Disk Access too."
+    "Sending a file requires APPLE_MESSAGES_MCP_ALLOWED_ROOTS and private staging under ~/Library/Messages/Attachments, which needs Full Disk Access."
 )
 
 _CHAT_ID = "Conversation id: the chat_id returned by messages_list_conversations or messages_search_messages. Pass it unchanged."
@@ -219,11 +219,11 @@ def messages_permission_guide() -> dict[str, object]:
         "steps": [
             "Call a Messages send tool to trigger the Automation prompt for Messages.app.",
             "Approve Automation access when macOS prompts.",
-            "Grant Full Disk Access manually in System Settings > Privacy & Security > Full Disk Access for Messages history access and reliable file sending.",
+            "Grant Full Disk Access manually in System Settings > Privacy & Security > Full Disk Access for Messages history access and private attachment staging.",
         ],
         "notes": [
             "Messages send access and history access are separate permissions.",
-            "Without Full Disk Access a file can't be copied where Messages can read it, so messages_send_attachment sends it directly, which can fail with ATTACHMENT_NOT_DELIVERED.",
+            "Attachments are disabled until APPLE_MESSAGES_MCP_ALLOWED_ROOTS is configured, and without Full Disk Access messages_send_attachment fails with STAGING_FAILED instead of sending directly.",
             "Full Disk Access cannot be requested programmatically.",
         ],
     }
@@ -471,13 +471,13 @@ def messages_reply_in_conversation(
 
 @mcp.tool(
     title="Send Attachment",
-    description="Send a file attachment via Apple Messages to a recipient. Optionally include a text message, which is sent after the file. Waits up to 20 seconds for Messages to confirm the transfer: ATTACHMENT_NOT_DELIVERED means the file failed, and SEND_STATUS_UNKNOWN means check the conversation before sending again.",
+    description="Send a file attachment via Apple Messages to a recipient. Attachments are disabled until APPLE_MESSAGES_MCP_ALLOWED_ROOTS is configured, and verified regular files are staged privately before Messages sends them. Optionally include a text message, which is sent after the file. Waits up to 20 seconds for Messages to confirm the transfer: STAGING_FAILED means private staging failed before sending, ATTACHMENT_NOT_DELIVERED means the file failed, and SEND_STATUS_UNKNOWN means check the conversation before sending again.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def messages_send_attachment(
     recipient: Annotated[str, Field(description=_RECIPIENT)],
-    file_path: Annotated[str, Field(description="Absolute path of the local file to send. It must be inside the allowed folders.")],
+    file_path: Annotated[str, Field(description="Absolute path of the regular local file to send. Must be inside a folder configured in APPLE_MESSAGES_MCP_ALLOWED_ROOTS; attachments are disabled when unset.")],
     text: Annotated[str | None, Field(description="Optional message text sent after the file.")] = None,
     service_name: Annotated[str | None, Field(description=_SERVICE_NAME)] = None,
 ) -> SendResponse | ErrorResponse:

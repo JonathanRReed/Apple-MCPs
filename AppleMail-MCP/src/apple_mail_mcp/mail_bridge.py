@@ -184,6 +184,37 @@ def _draft_visible(row: list[str], index: int) -> bool:
     return _parse_bool(row[index]) if len(row) > index and row[index] else True
 
 
+def _has_control_characters(value: str) -> bool:
+    return any(ord(char) < 32 or ord(char) == 127 or char in {"\u2028", "\u2029"} for char in value)
+
+
+def validate_recipients(values: list[str] | None, *, field_name: str = "recipients") -> list[str]:
+    """Validate and normalize recipient addresses before delimiter serialization."""
+    if values is None:
+        return []
+    normalized: list[str] = []
+    for raw in values:
+        if not isinstance(raw, str):
+            raise ValueError(f"{field_name} entries must be strings")
+        if _has_control_characters(raw):
+            raise ValueError(f"{field_name} entries must not contain control characters")
+        cleaned = raw.strip()
+        if not cleaned:
+            raise ValueError(f"{field_name} entries must not be empty")
+        if len(getaddresses([cleaned])) > 1:
+            raise ValueError(f"{field_name} entries must each contain a single recipient address")
+        normalized.append(cleaned)
+    return normalized
+
+
+def validate_sender_account(from_account: str | None) -> str | None:
+    if from_account is None:
+        return None
+    if _has_control_characters(from_account):
+        raise ValueError("from_account must not contain control characters")
+    return from_account.strip() or None
+
+
 def _split_list(raw: str) -> list[str]:
     if not raw:
         return []
@@ -228,6 +259,11 @@ class AppleMailBridge:
             message = result.stderr.strip() or result.stdout.strip() or f"AppleScript '{script_name}' failed."
             if message.endswith("NO_RECIPIENTS (-2700)"):
                 raise MailBridgeError("The message has no recipients. Nothing was sent.", code="NO_RECIPIENTS")
+            if message.endswith("RECIPIENT_MISMATCH (-2700)"):
+                raise MailBridgeError(
+                    "Mail's outgoing recipients did not match the validated recipient list. Nothing was sent.",
+                    code="RECIPIENT_MISMATCH",
+                )
             if message.endswith("SEND_NOT_CONFIRMED (-2700)"):
                 raise MailBridgeError(
                     "Mail did not confirm the send. The message may still have gone out. "
@@ -265,6 +301,8 @@ class AppleMailBridge:
         limit: int | None = 10,
         account: str | None = None,
     ) -> list[MessageSummary]:
+        if limit is None and query.strip() in {"", "*", "%"}:
+            raise MailBridgeError("Wildcard Mail search requires a positive limit.")
         try:
             raw = self._run_script(
                 "search_messages.applescript",
@@ -352,17 +390,21 @@ class AppleMailBridge:
         visible: bool,
         from_account: str | None = None,
     ) -> DraftRecord:
+        normalized_to = validate_recipients(to, field_name="to")
+        normalized_cc = validate_recipients(cc, field_name="cc")
+        normalized_bcc = validate_recipients(bcc, field_name="bcc")
+        normalized_from = validate_sender_account(from_account)
         raw = self._run_script(
             "compose_draft.applescript",
             [
-                LIST_SEPARATOR.join(to),
-                LIST_SEPARATOR.join(cc or []),
-                LIST_SEPARATOR.join(bcc or []),
+                LIST_SEPARATOR.join(normalized_to),
+                LIST_SEPARATOR.join(normalized_cc),
+                LIST_SEPARATOR.join(normalized_bcc),
                 subject,
                 body,
                 LIST_SEPARATOR.join(attachments or []),
                 "true" if visible else "false",
-                from_account or "",
+                normalized_from or "",
             ],
         )
         rows = _split_records(raw)
@@ -370,13 +412,13 @@ class AppleMailBridge:
             raise MailBridgeError("Draft payload was incomplete.")
 
         draft_id, visible_flag = rows[0][:2]
-        resolved_from_account = _restore_text(rows[0][2]) if len(rows[0]) >= 3 and rows[0][2] else from_account
+        resolved_from_account = _restore_text(rows[0][2]) if len(rows[0]) >= 3 and rows[0][2] else normalized_from
         return DraftRecord(
             draft_id=_restore_text(draft_id),
             subject=subject,
-            to=to,
-            cc=cc or [],
-            bcc=bcc or [],
+            to=normalized_to,
+            cc=normalized_cc,
+            bcc=normalized_bcc,
             visible=_parse_bool(visible_flag),
             from_account=resolved_from_account,
         )
@@ -391,31 +433,35 @@ class AppleMailBridge:
         attachments: list[str] | None,
         from_account: str | None = None,
     ) -> SendRecord:
+        normalized_to = validate_recipients(to, field_name="to")
+        normalized_cc = validate_recipients(cc, field_name="cc")
+        normalized_bcc = validate_recipients(bcc, field_name="bcc")
+        normalized_from = validate_sender_account(from_account)
         try:
             raw = self._run_script(
                 "send_message.applescript",
                 [
-                    LIST_SEPARATOR.join(to),
-                    LIST_SEPARATOR.join(cc or []),
-                    LIST_SEPARATOR.join(bcc or []),
+                    LIST_SEPARATOR.join(normalized_to),
+                    LIST_SEPARATOR.join(normalized_cc),
+                    LIST_SEPARATOR.join(normalized_bcc),
                     subject,
                     body,
                     LIST_SEPARATOR.join(attachments or []),
-                    from_account or "",
+                    normalized_from or "",
                 ],
             )
         except MailScriptTimeoutError as exc:
-            raise _send_status_unknown(exc, "sent the message", from_account) from exc
+            raise _send_status_unknown(exc, "sent the message", normalized_from) from exc
         rows = _split_records(raw)
         if not rows or len(rows[0]) < 1:
             raise MailBridgeError("Send payload was incomplete.")
         sent_flag = rows[0][0]
-        resolved_from_account = _restore_text(rows[0][2]) if len(rows[0]) >= 3 and rows[0][2] else from_account
+        resolved_from_account = _restore_text(rows[0][2]) if len(rows[0]) >= 3 and rows[0][2] else normalized_from
         return SendRecord(
             subject=subject,
-            to=to,
-            cc=cc or [],
-            bcc=bcc or [],
+            to=normalized_to,
+            cc=normalized_cc,
+            bcc=normalized_bcc,
             sent=_parse_bool(sent_flag),
             from_account=resolved_from_account,
         )
@@ -431,6 +477,12 @@ class AppleMailBridge:
         approved_recipients: list[str] | None = None,
     ) -> ReplyRecord:
         account, mailbox, apple_id = decode_message_id(message_id)
+        normalized_from = validate_sender_account(from_account)
+        normalized_approved = (
+            validate_recipients(approved_recipients, field_name="approved_recipients")
+            if approved_recipients is not None
+            else None
+        )
         refuse_hidden_draft_from_drafts(message_id, "reply", send, visible)
         try:
             raw = self._run_script(
@@ -441,18 +493,18 @@ class AppleMailBridge:
                     apple_id,
                     body,
                     "true" if reply_all else "false",
-                    from_account or "",
+                    normalized_from or "",
                     "true" if send else "false",
                     "true" if visible else "false",
                     # Present only after a confirmation, so every other reply runs as before.
-                    *([LIST_SEPARATOR.join(approved_recipients)] if approved_recipients else []),
+                    *([LIST_SEPARATOR.join(normalized_approved)] if normalized_approved else []),
                 ],
             )
         except MailScriptTimeoutError as exc:
             if not send:
                 exc.suggestion = DRAFT_TIMEOUT_SUGGESTION
                 raise
-            raise _send_status_unknown(exc, "sent the reply", from_account or account) from exc
+            raise _send_status_unknown(exc, "sent the reply", normalized_from or account) from exc
         except MailBridgeError as exc:
             if "REPLY_RECIPIENTS_NOT_APPROVED" not in str(exc):
                 raise
@@ -464,7 +516,7 @@ class AppleMailBridge:
         if not rows or len(rows[0]) < 3:
             raise MailBridgeError("Reply payload was incomplete.")
         sent_flag, subject, reply_all_flag = rows[0][:3]
-        resolved_from_account = _restore_text(rows[0][3]) if len(rows[0]) >= 4 and rows[0][3] else from_account
+        resolved_from_account = _restore_text(rows[0][3]) if len(rows[0]) >= 4 and rows[0][3] else normalized_from
         sent = _parse_bool(sent_flag)
         return ReplyRecord(
             sent=sent,
@@ -485,6 +537,8 @@ class AppleMailBridge:
         visible: bool = True,
     ) -> ForwardRecord:
         account, mailbox, apple_id = decode_message_id(message_id)
+        normalized_to = validate_recipients(to, field_name="to")
+        normalized_from = validate_sender_account(from_account)
         refuse_hidden_draft_from_drafts(message_id, "forward", send, visible)
         try:
             with TemporaryDirectory(prefix="apple-mail-mcp-") as attachment_dir:
@@ -494,9 +548,9 @@ class AppleMailBridge:
                         account,
                         mailbox,
                         apple_id,
-                        LIST_SEPARATOR.join(to),
+                        LIST_SEPARATOR.join(normalized_to),
                         body,
-                        from_account or "",
+                        normalized_from or "",
                         "true" if send else "false",
                         attachment_dir,
                         "true" if visible else "false",
@@ -506,18 +560,18 @@ class AppleMailBridge:
             if not send:
                 exc.suggestion = DRAFT_TIMEOUT_SUGGESTION
                 raise
-            raise _send_status_unknown(exc, "sent the forward", from_account or account) from exc
+            raise _send_status_unknown(exc, "sent the forward", normalized_from or account) from exc
         rows = _split_records(raw)
         if not rows or len(rows[0]) < 2:
             raise MailBridgeError("Forward payload was incomplete.")
         sent_flag, subject = rows[0][:2]
-        resolved_from_account = _restore_text(rows[0][2]) if len(rows[0]) >= 3 and rows[0][2] else from_account
+        resolved_from_account = _restore_text(rows[0][2]) if len(rows[0]) >= 3 and rows[0][2] else normalized_from
         sent = _parse_bool(sent_flag)
         return ForwardRecord(
             sent=sent,
             draft=not sent,
             subject=_restore_text(subject),
-            to=to,
+            to=normalized_to,
             from_account=resolved_from_account,
             visible=None if sent else _draft_visible(rows[0], 3),
         )

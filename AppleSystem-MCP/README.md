@@ -94,9 +94,9 @@ See [how to require a token over HTTP](https://github.com/JonathanRReed/Apple-MC
 - Use this server when the user’s current desktop context matters.
 - Read battery state and the frontmost app before interruptive actions.
 - Use the settings tools before falling back to raw `defaults read` in prompts or E2E checks.
-- Use `APPLE_SYSTEM_MCP_SAFETY_MODE=safe_manage` for assistant-grade operation.
-- Keep `safe_readonly` only for audit-only or context-only deployments.
-- Keep GUI fallback narrow. Prefer native app-domain MCPs first, then explicit System tools, then GUI tools only when native support is missing. GUI input needs the target app in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS` (see [GUI Input Allowlist](#gui-input-allowlist)).
+- Use `APPLE_SYSTEM_MCP_SAFETY_MODE=safe_manage` (the default) for read-only context, clipboard writes, notifications, and explicit macOS settings writes.
+- Keep `safe_readonly` for audit-only or context-only deployments.
+- App launch (`system_open_application`) and all GUI tools (`system_gui_*`) are disabled in `safe_manage`. They require `APPLE_SYSTEM_MCP_SAFETY_MODE=full_access`, an explicit target in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`, and per-action user confirmation (see [GUI Input Allowlist](#gui-input-allowlist)).
 - Focus reporting is best-effort and truthful. This server does not claim Notification Center history support when macOS does not expose it cleanly on an unsigned local install.
 
 ## Health And Recovery
@@ -123,8 +123,9 @@ The launch System write surface is explicit, not generic:
 - `system_set_increase_contrast`
 - `system_set_reduce_transparency`
 
-The bounded GUI fallback surface is:
+The high-risk opt-in tools (disabled in `safe_manage`, requiring `APPLE_SYSTEM_MCP_SAFETY_MODE=full_access`, `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`, and per-action confirmation) are:
 
+- `system_open_application`
 - `system_gui_list_menu_bar_items`
 - `system_gui_click_menu_path`
 - `system_gui_press_keys`
@@ -134,13 +135,14 @@ The bounded GUI fallback surface is:
 
 ## GUI Input Allowlist
 
-The GUI input tools (`system_gui_click_menu_path`, `system_gui_press_keys`, `system_gui_type_text`, `system_gui_click_button` and `system_gui_choose_popup_value`) send input only to apps you list in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`. It is empty by default, so GUI input is off until you set it. `system_gui_list_menu_bar_items` only reads and needs no allowlist.
+App launch (`system_open_application`) and all GUI tools (`system_gui_list_menu_bar_items`, `system_gui_click_menu_path`, `system_gui_press_keys`, `system_gui_type_text`, `system_gui_click_button`, and `system_gui_choose_popup_value`) are blocked in `safe_readonly` and `safe_manage`. To run them, the operator must set `APPLE_SYSTEM_MCP_SAFETY_MODE=full_access`, list target bundle ids in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`, and approve each action through MCP form confirmation. `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS` is empty by default, so app launch and GUI tools stay off until configured.
 
 - Format: comma-separated bundle ids, for example `com.apple.TextEdit,com.apple.Safari`. Case and spaces around commas are ignored. To find an app's bundle id, run `osascript -e 'id of app "TextEdit"'`.
-- Where to set it: the `env` block of this server in your MCP client config, for example `"APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS": "com.apple.TextEdit,com.apple.Safari"`. In Claude Desktop, open Settings > Extensions, configure Apple System and fill in "Apps that accept GUI input". Restart the client afterwards.
-- Every GUI input call must name its target with `application` or `bundle_id`. Input is never sent to whatever app happens to be frontmost; the target is brought to the front first and the call fails with `GUI_TARGET_NOT_FRONTMOST` if it does not get there.
-- Terminals, script editors and automation apps are always refused with `TERMINAL_TARGET_REFUSED`, even if allow-listed, because text typed there can run code. This covers Terminal, iTerm2, Ghostty, Warp, kitty, WezTerm and similar terminals, Script Editor, Automator, Shortcuts, Xcode, VS Code, Cursor, Windsurf, Zed, JetBrains IDEs, BBEdit, Raycast and Alfred.
-- A call to an app outside the list returns `GUI_TARGET_NOT_ALLOWED`, and its `suggestion` gives the exact value to add.
+- Where to set it: add `"APPLE_SYSTEM_MCP_SAFETY_MODE": "full_access"` and `"APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS": "com.apple.TextEdit,com.apple.Safari"` to the `env` block of this server in your MCP client config. In Claude Desktop, open Settings > Extensions, configure Apple System, set "System safety mode" to `full_access`, and fill in "Apps that accept GUI input". Restart the client afterwards.
+- Every call must name its target with `application` or `bundle_id`. GUI tools never target the frontmost app implicitly. Each GUI call activates the target by bundle id and fails with `GUI_TARGET_NOT_FRONTMOST` if that bundle id does not become frontmost. App launch resolves the target bundle id and rejects file paths.
+- Every app launch and GUI call requires per-action user confirmation via MCP form elicitation. Clients that cannot display MCP forms fail closed with `CONFIRMATION_UNAVAILABLE`, and declined or changed approvals fail closed before any action runs.
+- Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused with `TERMINAL_TARGET_REFUSED`, even in `full_access` and even if allow-listed. This covers Terminal, iTerm2, Ghostty, Warp, kitty, Alacritty, WezTerm, Script Editor, Script Debugger, Automator, Shortcuts, Xcode, VS Code, Cursor, Windsurf, Zed, JetBrains IDEs, BBEdit, Raycast, Alfred, Spotlight, LaunchBar, Quicksilver, Passwords, Keychain Access, 1Password, Bitwarden, KeePassXC, SecurityAgent, CoreServicesUIAgent, LocalAuthenticationUIAgent, System Settings, and similar apps. Global switcher and launcher chords such as Command-Space and Command-Tab are also refused with `GUI_SHORTCUT_REFUSED`.
+- A call to an app outside the list returns `GUI_TARGET_NOT_ALLOWED`, and its `suggestion` gives the value to add.
 
 ## Launch Checklist
 

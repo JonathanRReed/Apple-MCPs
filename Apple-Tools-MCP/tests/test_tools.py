@@ -1434,3 +1434,164 @@ def test_delegated_tool_reports_a_bad_limit_as_invalid_input(monkeypatch, call) 
 
     assert result.ok is False
     assert getattr(result, "error", result).error_code == "INVALID_INPUT"
+
+
+def test_concurrent_action_history_updates_preserve_every_record_and_fsync(monkeypatch, tmp_path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    prefs = tmp_path / "prefs.json"
+    history = tmp_path / "actions.json"
+    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(prefs))
+    load_settings.cache_clear()
+
+    fsync_calls: list[int] = []
+    real_fsync = os.fsync
+
+    def record_fsync(fd: int) -> None:
+        fsync_calls.append(fd)
+        real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", record_fsync)
+
+    def write_one(index: int) -> str:
+        record = tools._record_action(
+            "create_reminder",
+            f"Created reminder {index}",
+            undo_supported=True,
+            undo_tool="reminders_delete_reminder",
+            undo_arguments={"reminder_id": f"rem-{index}"},
+            result={"reminder_id": f"rem-{index}", "list_name": "Work", "created": True},
+        )
+        return record.action_id
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        recorded_ids = list(pool.map(write_one, range(24)))
+
+    stored = state.load_action_history(history)
+    assert len(stored) == 24
+    assert {item.action_id for item in stored} == set(recorded_ids)
+    assert history.stat().st_mode & 0o777 == 0o600
+    assert len(fsync_calls) >= 24
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["actions.json"]
+
+
+def test_action_history_minimizes_sensitive_payloads_and_redacts_legacy_records(monkeypatch, stub_sends, tmp_path) -> None:
+    from apple_notes_mcp.models import NoteDetail, NoteResponse
+    from apple_reminders_mcp.models import ReminderDetail, ReminderResponse
+
+    history, _ = stub_sends
+    monkeypatch.setattr(
+        tools,
+        "reminders_create_reminder",
+        lambda **kwargs: ReminderResponse(
+            reminder=ReminderDetail(
+                reminder_id="rem-secret",
+                title=kwargs["title"],
+                list_id="list-work",
+                list_name="Work",
+                notes="PRIVATE_REMINDER_NOTE",
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        tools,
+        "notes_create_note",
+        lambda **kwargs: NoteResponse(
+            note=NoteDetail(
+                note_id="note-secret",
+                title=kwargs["title"],
+                account_id="acct-1",
+                account_name="iCloud",
+                folder_id="folder-work",
+                folder_name="Work",
+                body_html="<div>PRIVATE_NOTE_BODY</div>",
+            )
+        ),
+    )
+
+    tools.apple_send_communication("alice@example.com", "PRIVATE_MESSAGE_TEXT", preferred_channel="messages")
+    tools.apple_create_reminder_with_defaults("Task", list_id="list-work", notes="PRIVATE_REMINDER_NOTE")
+    tools.apple_create_note_with_defaults("Doc", folder_id="folder-work", body_text="PRIVATE_NOTE_BODY")
+
+    raw_on_disk = history.read_text(encoding="utf-8")
+    for secret in ("PRIVATE_MESSAGE_TEXT", "PRIVATE_REMINDER_NOTE", "PRIVATE_NOTE_BODY"):
+        assert secret not in raw_on_disk
+
+    legacy = [
+        {
+            "action_id": "legacy-msg",
+            "action_type": "send_communication",
+            "created_at": "2026-01-01T00:00:00Z",
+            "summary": "Sent a Messages communication to +15550000000.",
+            "undo_supported": False,
+            "undo_status": "not_supported",
+            "result": {
+                "channel": "messages",
+                "target": "+15550000000",
+                "payload": {"sent": True, "text": "LEGACY_SECRET_TEXT", "attachment_path": "/Users/test/private.pdf"},
+            },
+        }
+    ]
+    history.write_text(json.dumps(legacy), encoding="utf-8")
+
+    listed = tools.apple_list_recent_actions(limit=10)
+    assert listed.count == 1
+    serialized = json.dumps(listed.model_dump())
+    assert "LEGACY_SECRET_TEXT" not in serialized
+    assert "/Users/test/private.pdf" not in serialized
+    assert listed.actions[0].result["channel"] == "messages"
+    assert listed.actions[0].result["has_attachment"] is True
+
+
+def test_list_recent_actions_enforces_current_domain_allowlists(monkeypatch, tmp_path) -> None:
+    from apple_notes_mcp import config as notes_config
+    from apple_reminders_mcp import config as reminders_config
+
+    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
+    load_settings.cache_clear()
+
+    tools._record_action(
+        "create_reminder",
+        "Created reminder 'Work item'.",
+        undo_supported=True,
+        undo_tool="reminders_delete_reminder",
+        undo_arguments={"reminder_id": "r1"},
+        result={"reminder_id": "r1", "list_name": "Work", "created": True},
+    )
+    tools._record_action(
+        "create_reminder",
+        "Created reminder 'Private item'.",
+        undo_supported=True,
+        undo_tool="reminders_delete_reminder",
+        undo_arguments={"reminder_id": "r2"},
+        result={"reminder_id": "r2", "list_name": "Private", "created": True},
+    )
+    tools._record_action(
+        "create_note",
+        "Created note 'Private note'.",
+        undo_supported=True,
+        undo_tool="notes_delete_note",
+        undo_arguments={"note_id": "n1"},
+        result={"note_id": "n1", "account_name": "iCloud", "folder_name": "Secret", "created": True},
+    )
+
+    monkeypatch.setenv("APPLE_REMINDERS_MCP_ALLOWED_LISTS", "Work")
+    monkeypatch.setenv("APPLE_NOTES_MCP_ALLOWED_FOLDERS", "Public")
+    reminders_config.load_settings.cache_clear()
+    notes_config.load_settings.cache_clear()
+    try:
+        listed = tools.apple_list_recent_actions(limit=10)
+        assert [item.result.get("reminder_id") for item in listed.actions] == ["r1"]
+    finally:
+        monkeypatch.delenv("APPLE_REMINDERS_MCP_ALLOWED_LISTS", raising=False)
+        monkeypatch.delenv("APPLE_NOTES_MCP_ALLOWED_FOLDERS", raising=False)
+        reminders_config.load_settings.cache_clear()
+        notes_config.load_settings.cache_clear()
+
+
+def test_send_communication_rejects_control_characters_in_target(monkeypatch, stub_sends) -> None:
+    _, sends = stub_sends
+    result = tools.apple_send_communication("alice@example.com\x1dbob@example.com", "hello", preferred_channel="mail")
+    assert result.ok is False
+    assert result.error.error_code == "INVALID_INPUT"
+    assert sends == []

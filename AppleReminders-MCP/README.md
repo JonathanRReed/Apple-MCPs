@@ -90,6 +90,8 @@ claude mcp add --transport stdio --scope user apple-reminders -- uvx apple-mcp-r
 - `safe_manage`
 - `full_access`
 
+Set `APPLE_REMINDERS_MCP_ALLOWED_LISTS` to a comma-separated list of reminder list titles to limit reads, reminder edits, list deletion, and list creation to those lists. When this allowlist is set, `reminders_create_list` also requires the new list title to appear in `APPLE_REMINDERS_MCP_ALLOWED_LISTS`, and any other name fails with `LIST_BLOCKED`.
+
 ## Transport
 
 `stdio` is the default and recommended transport. Set `APPLE_REMINDERS_MCP_TRANSPORT=streamable-http` (with optional `APPLE_REMINDERS_MCP_HOST` and `APPLE_REMINDERS_MCP_PORT`) to serve Streamable HTTP instead.

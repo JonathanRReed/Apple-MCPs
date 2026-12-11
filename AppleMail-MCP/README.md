@@ -113,6 +113,10 @@ To ask before sending or deleting email, add `"APPLE_MAIL_MCP_CONFIRM_ACTIONS": 
 
 Attachments are off until you set `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT` (bundle setting: "Mail attachment folder") to a dedicated folder.
 
+## Recipients and threads
+
+Use one address per recipient entry. When Mail cannot identify one account, mailbox or latest message, choose the message directly. Use its current `message_id` for the next action.
+
 ## Draft Windows
 
 By default a new draft stays open in a Mail window so you can review it. So does a reply or forward that was saved as a draft.

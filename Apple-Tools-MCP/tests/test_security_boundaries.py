@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from mcp import Client
+from mcp import Client, types
 
 import apple_agent_mcp.config as agent_config
 import apple_calendar_mcp.config as calendar_config
@@ -54,6 +54,8 @@ from apple_notes_mcp.models import AccountInfo, FolderInfo, NoteDetail
 from apple_reminders_mcp.models import ReminderDetail, ReminderListInfo
 from apple_shortcuts_mcp.models import ShortcutInfo
 from apple_shortcuts_mcp.shortcuts_bridge import ShortcutsBridge
+from apple_system_mcp.models import AppRecord
+from apple_system_mcp.system_bridge import SystemBridge
 
 SAFETY_VARS = tuple(SAFETY_SETTING_TITLES)
 CACHED_SETTINGS = (
@@ -146,12 +148,17 @@ EXTRA_ARGUMENTS: dict[str, dict[str, Any]] = {
     "apple_create_note_with_defaults": {"folder_id": "work", "body_text": "x"},
     "apple_ensure_digest_folder": {"account_name": "iCloud"},
     "apple_archive_message": {"archive_mailbox": "Archive"},
-    "apple_open_application": {"application": "Safari"},
-    "system_open_application": {"application": "Safari"},
+    "apple_open_application": {"application": "Safari", "bundle_id": "com.apple.Safari"},
+    "system_open_application": {"application": "Safari", "bundle_id": "com.apple.Safari"},
     "apple_send_message_interactive": {"recipient": "+15550000000"},
     "apple_create_event_interactive": {"title": "T", "start_iso": START, "end_iso": END, "calendar_id": "c-work"},
     "apple_undo_action": {"action_id": "undo-note"},
     "system_gui_list_menu_bar_items": {"bundle_id": "com.apple.TextEdit"},
+    "system_gui_click_menu_path": {"bundle_id": "com.apple.TextEdit"},
+    "system_gui_press_keys": {"bundle_id": "com.apple.TextEdit"},
+    "system_gui_type_text": {"bundle_id": "com.apple.TextEdit"},
+    "system_gui_click_button": {"label": "OK", "bundle_id": "com.apple.TextEdit"},
+    "system_gui_choose_popup_value": {"label": "Choice", "bundle_id": "com.apple.TextEdit"},
 }
 
 
@@ -231,7 +238,10 @@ READS: dict[str, dict[str, Any]] = {
         "list_reminders": [],
     },
     "shortcuts": {"list_shortcuts": lambda *a, **k: [ShortcutInfo(name="Share File", identifier="9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D")]},
-    "system": {},
+    "system": {
+        "prepare_open_target": lambda application=None, bundle_id=None: AppRecord(name=application or "Safari", bundle_id=bundle_id or "com.apple.Safari", process_id=1),
+        "prepare_gui_target": lambda application=None, bundle_id=None: AppRecord(name=application or "TextEdit", bundle_id=bundle_id or "com.apple.TextEdit", process_id=1),
+    },
     "maps": {},
 }
 
@@ -343,12 +353,16 @@ def _arguments(tool) -> dict[str, Any]:
     return arguments
 
 
-def _sweep(sandbox) -> dict[str, tuple[str, list[tuple[str, str]]]]:
+def _sweep(sandbox, *, approve: bool = False) -> dict[str, tuple[str, list[tuple[str, str]]]]:
     """Call every non-read-only registered tool; return each one's result text and the writes it reached."""
     outcomes: dict[str, tuple[str, list[tuple[str, str]]]] = {}
 
+    async def confirm_yes(context: Any, params: types.ElicitRequestParams) -> types.ElicitResult:
+        return types.ElicitResult(action="accept", content={"confirm": True})
+
     async def run() -> None:
-        async with Client(tools.mcp) as client:
+        callback = confirm_yes if approve else None
+        async with Client(tools.mcp, elicitation_callback=callback) as client:
             for tool in (await client.list_tools()).tools:
                 if not _mutating(tool) or tool.name in NO_SAFETY_MODE:
                     continue
@@ -395,10 +409,12 @@ def test_read_only_tools_reach_no_write_and_leave_saved_state_alone(sandbox) -> 
     assert not (sandbox["tmp"] / "state" / "preferences.json").exists()
 
 
-def test_full_access_control_reaches_a_write_through_every_gated_tool(sandbox) -> None:
+def test_full_access_control_reaches_a_write_through_every_gated_tool(sandbox, monkeypatch) -> None:
     sandbox["set_mode"]("full_access")
+    monkeypatch.setenv("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", "com.apple.TextEdit,com.apple.Safari")
+    system_config.load_settings.cache_clear()
 
-    outcomes = _sweep(sandbox)
+    outcomes = _sweep(sandbox, approve=True)
 
     unreached = sorted(name for name, (_, writes) in outcomes.items() if not writes and name not in UNGATED_STATE_WRITERS)
     assert unreached == []
@@ -471,18 +487,83 @@ def test_mail_attachments_through_send_communication_stay_in_the_attachment_root
     assert [method for domain, method, _ in sandbox["log"] if domain == "mail"] == []
 
 
-def test_messages_attachments_through_send_communication_stay_in_the_files_roots(sandbox, monkeypatch) -> None:
+def test_messages_attachments_through_unified_routes_deny_by_default(sandbox, monkeypatch) -> None:
     sandbox["set_mode"]("full_access")
     reached: list[str] = []
     monkeypatch.setattr(messages_tools, "_automation_bridge", lambda: MessagesAutomationBridge(messages_config.load_settings().allowed_roots))
     monkeypatch.setattr(MessagesAutomationBridge, "_outgoing_transfers", lambda self: reached.append("messages") or {})
+    files_root = sandbox["tmp"] / "files-root"
+    files_root.mkdir(exist_ok=True)
+    in_files_root = files_root / "shared.txt"
+    in_files_root.write_text("shared")
     secret = sandbox["tmp"] / "secret.txt"
     secret.write_text("private")
 
-    result = tools.apple_send_communication(recipient="+15550000000", message="hi", attachments=[str(secret)])
-
-    assert result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
+    for result in (
+        tools.messages_send_attachment("+15550000000", str(in_files_root)),
+        tools.apple_send_communication(recipient="+15550000000", message="hi", attachments=[str(in_files_root)]),
+        tools.apple_send_communication(recipient="+15550000000", message="hi", attachments=[str(secret)]),
+    ):
+        assert result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
+        assert "APPLE_MESSAGES_MCP_ALLOWED_ROOTS" in result.error.message
     assert reached == [] and sandbox["processes"] == []
+
+
+def test_messages_attachments_through_unified_routes_require_private_staging_and_opt_in(sandbox, monkeypatch) -> None:
+    import stat
+
+    home = sandbox["tmp"] / "home"
+    messages_root = (sandbox["tmp"] / "messages-root").resolve()
+    messages_root.mkdir()
+    sample = messages_root / "photo.txt"
+    sample.write_text("ok-bytes")
+    outside = (sandbox["tmp"] / "outside.txt").resolve()
+    outside.write_text("nope")
+
+    monkeypatch.setenv("APPLE_MESSAGES_MCP_ALLOWED_ROOTS", str(messages_root))
+    sandbox["set_mode"]("full_access")
+    monkeypatch.setattr(messages_tools, "_automation_bridge", lambda: MessagesAutomationBridge(messages_config.load_settings().allowed_roots))
+
+    sent_scripts: list[str] = []
+
+    def fake_run(command, **kwargs):
+        script = command[-1]
+        if "every file transfer" in script:
+            output = f"t-1\t{sample.name}\tfinished\n" if sent_scripts else ""
+            return subprocess.CompletedProcess(command, 0, output, "")
+        sent_scripts.append(script)
+        return subprocess.CompletedProcess(command, 0, "iMessage", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    # Outside configured Messages root is refused.
+    refused = tools.apple_send_communication(recipient="+15550000000", message="hi", attachments=[str(outside)])
+    assert refused.ok is False and refused.error.error_code == "PATH_NOT_ALLOWED"
+    assert sent_scripts == []
+
+    # Missing staging directory fails closed without invoking Messages.
+    failed = tools.apple_send_communication(recipient="+15550000000", message="hi", attachments=[str(sample)])
+    assert failed.ok is False and failed.error.error_code == "STAGING_FAILED"
+    assert sent_scripts == []
+
+    # With staging available, unified communication workflow stages privately and sends text after.
+    (home / "Library" / "Messages" / "Attachments").mkdir(parents=True)
+    ok = tools.apple_send_communication(recipient="+15550000000", message="hi", attachments=[str(sample)])
+    assert ok.ok is True and ok.channel == "messages"
+    assert len(sent_scripts) == 2
+    staged_path = Path(next(line.split('"')[1] for line in sent_scripts[0].splitlines() if "send POSIX file" in line))
+    assert staged_path != sample
+    assert staged_path.read_text() == "ok-bytes"
+    assert stat.S_IMODE(staged_path.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(staged_path.stat().st_mode) == 0o600
+
+    # Plain text communication works even when attachment roots are unset.
+    sent_scripts.clear()
+    monkeypatch.delenv("APPLE_MESSAGES_MCP_ALLOWED_ROOTS", raising=False)
+    sandbox["set_mode"]("full_access")
+    plain = tools.apple_send_communication(recipient="+15550000000", message="text only")
+    assert plain.ok is True and plain.channel == "messages"
+    assert len(sent_scripts) == 1
 
 
 def test_file_wrappers_stay_in_the_files_roots(sandbox, monkeypatch) -> None:
@@ -549,3 +630,75 @@ def test_route_or_run_shortcut_input_paths_stay_in_the_allowed_folders(sandbox, 
 
     assert runs == []
     assert result is not None and result.ok is False and result.error.error_code == "PATH_NOT_ALLOWED"
+
+
+def test_safe_manage_blocks_system_app_launch_and_gui_while_preserving_settings(sandbox, monkeypatch) -> None:
+    sandbox["set_mode"]("safe_manage")
+    monkeypatch.setenv("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", "com.apple.TextEdit,com.apple.Safari")
+    system_config.load_settings.cache_clear()
+
+    outcomes = _sweep(sandbox, approve=True)
+
+    blocked_tools = (
+        "apple_open_application",
+        "system_open_application",
+        "apple_control_frontmost_app",
+        "system_gui_list_menu_bar_items",
+        "system_gui_click_menu_path",
+        "system_gui_press_keys",
+        "system_gui_type_text",
+        "system_gui_click_button",
+        "system_gui_choose_popup_value",
+    )
+    for name in blocked_tools:
+        text, writes = outcomes[name]
+        assert writes == [], f"{name} reached a write in safe_manage: {writes}"
+        assert "SAFETY_RESTRICTION" in text and "full_access" in text, f"{name}: {text[:300]}"
+    assert outcomes["apple_update_system_setting"][1] == [("system", "set_dock_autohide")]
+    assert outcomes["system_set_clipboard"][1] == [("system", "set_clipboard")]
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "arguments"),
+    [
+        ("apple_open_application", {}),
+        ("apple_control_frontmost_app", {"action": "list_menu_bar_items"}),
+        ("apple_control_frontmost_app", {"action": "type_text", "text": "sample"}),
+        ("apple_control_frontmost_app", {"action": "press_keys", "key": "return"}),
+    ],
+)
+@pytest.mark.parametrize(
+    ("allowed", "bundle_id", "code"),
+    [
+        ("", "com.apple.TextEdit", "GUI_TARGET_NOT_ALLOWED"),
+        ("com.apple.TextEdit", "com.apple.mail", "GUI_TARGET_NOT_ALLOWED"),
+        ("com.apple.Terminal", "com.apple.Terminal", "TERMINAL_TARGET_REFUSED"),
+        ("com.1password.1password", "com.1password.1password", "TERMINAL_TARGET_REFUSED"),
+        ("com.apple.SecurityAgent", "com.apple.SecurityAgent", "TERMINAL_TARGET_REFUSED"),
+        ("com.apple.TextEdit", None, "INVALID_INPUT"),
+    ],
+)
+def test_unified_system_high_risk_wrappers_enforce_allowlist_and_refused_apps(
+    sandbox, monkeypatch, tool_name, arguments, allowed, bundle_id, code
+) -> None:
+    sandbox["set_mode"]("full_access")
+    monkeypatch.setenv("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", allowed)
+    system_config.load_settings.cache_clear()
+    monkeypatch.setattr(system_tools, "_bridge", lambda: SystemBridge())
+
+    call_args = dict(arguments)
+    if bundle_id is not None:
+        call_args["bundle_id"] = bundle_id
+
+    async def confirm_yes(context: Any, params: types.ElicitRequestParams) -> types.ElicitResult:
+        raise AssertionError("denied targets must not prompt for confirmation")
+
+    async def run() -> Any:
+        async with Client(tools.mcp, elicitation_callback=confirm_yes) as client:
+            return await client.call_tool(tool_name, call_args)
+
+    result = asyncio.run(run())
+    payload = result.structured_content["result"]
+    assert result.is_error and payload["ok"] is False
+    assert payload["error"]["error_code"] == code
+    assert sandbox["processes"] == []

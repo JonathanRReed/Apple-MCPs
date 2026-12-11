@@ -323,3 +323,11 @@ def test_update_note_sets_title_after_body_update() -> None:
     source = (repo_root / "src" / "apple_notes_mcp" / "applescripts" / "update_note.applescript").read_text()
 
     assert source.index("set body of noteRef to my compose_note_body(noteBody, tagsCsv)") < source.index('if titleText is not "" then set name of noteRef to titleText')
+
+
+def test_create_folder_script_scopes_parent_lookup_to_target_account() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    source = (repo_root / "src" / "apple_notes_mcp" / "applescripts" / "create_folder.applescript").read_text()
+
+    assert "repeat with fld in folders of targetAccount" in source
+    assert "folder id parentFolderId" not in source

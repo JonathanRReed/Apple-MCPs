@@ -488,3 +488,69 @@ def test_reply_is_held_to_the_approved_recipients(compiled_script, actual, unapp
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == unapproved
+
+
+@pytest.mark.parametrize("compiled_sender_script", SENDER_SCRIPTS, indirect=True)
+@pytest.mark.parametrize(
+    ("candidate", "sender_raw", "sender_email", "expected"),
+    [
+        ("me@example.com", "Work", "me@example.com", "true"),
+        ("Jonathan Reed <ME@EXAMPLE.COM>", "Work", "me@example.com", "true"),
+        ("notme@example.com", "Work", "me@example.com", "false"),
+        ("me@example.com.evil.test", "Work", "me@example.com", "false"),
+        ("Work Account", "Work", "me@example.com", "false"),
+        ("Work", "Work", "", "false"),
+        ("evil@example.com <me@example.com> extra", "Work", "me@example.com", "false"),
+        ("Name <a@example.com> <me@example.com>", "Work", "me@example.com", "false"),
+    ],
+)
+def test_sender_matching_requires_exact_canonical_email(compiled_sender_script, candidate, sender_raw, sender_email, expected):
+    result = run_pure_handler(
+        compiled_sender_script,
+        "return (subjectScript's senderMatches(item 2 of argv, item 3 of argv, item 4 of argv)) as text",
+        candidate,
+        sender_raw,
+        sender_email,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == expected
+
+
+@pytest.mark.parametrize("name", SENDER_SCRIPTS)
+def test_sender_popup_fallback_verifies_outgoing_message_sender_and_rejects_ambiguous_accounts(name):
+    code = "\n".join(line.split("--", 1)[0] for line in (SCRIPTS / name).read_text().splitlines())
+    assert "on verifyMessageSender(theMessage, senderEmail)" in code
+    assert "my verifyMessageSender(theMessage, senderEmail)" in code
+    assert 'error "ACCOUNT_AMBIGUOUS"' in code
+    assert 'error "SENDER_EMAIL_NOT_FOUND"' in code
+    assert "normalizeText" not in code
+    assert "currentSenderMatches" not in code
+
+
+@pytest.mark.parametrize("name", ["send_message.applescript", "forward_message.applescript"])
+def test_send_and_forward_verify_recipients_before_sending(name, tmp_path):
+    compiled = compile_script(name, tmp_path)
+    ok = run_pure_handler(
+        compiled,
+        'subjectScript\'s verifyRecipients({"Alice <ALICE@example.com>", "bob@example.com"}, {"alice@example.com", "Bob <bob@example.com>"})\nreturn "ok"',
+    )
+    assert ok.returncode == 0, ok.stderr
+    assert ok.stdout.strip() == "ok"
+
+    mismatch = run_pure_handler(
+        compiled,
+        'subjectScript\'s verifyRecipients({"alice@example.com", "hidden@example.com"}, {"alice@example.com"})',
+    )
+    assert mismatch.returncode != 0
+    assert "RECIPIENT_MISMATCH" in mismatch.stderr
+
+
+def test_search_messages_bounds_wildcard_and_guards_thread_collisions(tmp_path):
+    code = "\n".join(line.split("--", 1)[0] for line in (SCRIPTS / "search_messages.applescript").read_text().splitlines())
+    assert "(every message of theMailbox)" not in code
+    assert "messages 1 thru fetchCount of theMailbox" in code
+    assert "date received ≥ lowerBound" in code
+    assert 'error "ACCOUNT_AMBIGUOUS"' in code
+    assert 'error "MAILBOX_AMBIGUOUS"' in code
+    assert 'error "WILDCARD_LIMIT_REQUIRED"' in code
+    compile_script("search_messages.applescript", tmp_path)

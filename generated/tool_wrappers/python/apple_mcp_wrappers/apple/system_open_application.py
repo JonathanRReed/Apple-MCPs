@@ -12,7 +12,7 @@ async def system_open_application(
 ) -> Any:
     """Open Application
 
-    Open an application by name using macOS.
+    Open an allow-listed application by name or bundle identifier on macOS. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.
 
     Example:
         await system_open_application(client, application='example_application', bundle_id='example_bundle_id')

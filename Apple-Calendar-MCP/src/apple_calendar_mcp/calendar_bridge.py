@@ -2,13 +2,14 @@ import json
 import re
 import subprocess
 from collections.abc import Sequence
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import unquote
 
 from apple_calendar_mcp.alarm_validation import validate_alarms
 from apple_calendar_mcp.models import CalendarInfo, EventDetail, EventSummary
+from apple_calendar_mcp.utils import parse_iso_datetime
 from apple_mcp_common.apple_events import AppleEventFailure, classify_apple_event_error
 from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable, run_helper
 
@@ -122,6 +123,11 @@ CALENDAR_HELPER_BUNDLE = HelperBundle(
 )
 
 
+MAX_LIST_WINDOW_DAYS = 366
+MAX_LIST_EVENTS_LIMIT = 500
+LIST_PAGE_WINDOW_DAYS = 31
+
+
 class CalendarBridge:
     _HELPER_TIMEOUT_SECONDS = 90
     _JXA_TIMEOUT_SECONDS = 30
@@ -167,25 +173,66 @@ class CalendarBridge:
         return self._run_helper("calendar-access-status")
 
     def list_events(self, start_iso: str, end_iso: str, calendar_id: str | None = None, limit: int = 100) -> list[EventSummary]:
-        request = {
-            "start": start_iso,
-            "end": end_iso,
-            "calendar_id": calendar_id,
-            "limit": limit,
-        }
-        if self._helper_read_blocked():
-            payload = self._fallback_events_payload(start_iso, end_iso, calendar_id=calendar_id, limit=limit)
+        try:
+            start = parse_iso_datetime(start_iso)
+            end = parse_iso_datetime(end_iso)
+        except ValueError as exc:
+            raise CalendarBridgeError("INVALID_INPUT", str(exc), "Provide valid ISO datetimes.") from exc
+        if end <= start:
+            raise CalendarBridgeError("INVALID_INPUT", "end_iso must be later than start_iso", "Provide a valid time window.")
+        if (end - start) > timedelta(days=MAX_LIST_WINDOW_DAYS):
+            raise CalendarBridgeError(
+                "INVALID_INPUT",
+                f"Time window must not exceed {MAX_LIST_WINDOW_DAYS} days.",
+                "Query a narrower time range.",
+            )
+        if limit < 1 or limit > MAX_LIST_EVENTS_LIMIT:
+            raise CalendarBridgeError(
+                "INVALID_INPUT",
+                f"limit must be between 1 and {MAX_LIST_EVENTS_LIMIT}.",
+                f"Provide a limit between 1 and {MAX_LIST_EVENTS_LIMIT}.",
+            )
+
+        page_span = timedelta(days=LIST_PAGE_WINDOW_DAYS)
+        windows: list[tuple[str, str]] = []
+        if (end - start) <= page_span:
+            windows.append((start_iso, end_iso))
         else:
-            try:
-                payload = self._run_helper("list-calendar-events", json.dumps(request))
-            except CalendarBridgeError as exc:
-                if not self._should_use_read_fallback(exc):
-                    raise
-                payload = self._fallback_events_payload(start_iso, end_iso, calendar_id=calendar_id, limit=limit)
-        return [
-            self._normalize_summary(item)
-            for item in self._dedupe_event_items(payload.get("items", []), limit=limit)
-        ]
+            cursor = start
+            while cursor < end:
+                page_end = min(cursor + page_span, end)
+                windows.append((cursor.isoformat(timespec="seconds"), page_end.isoformat(timespec="seconds")))
+                cursor = page_end
+
+        use_fallback = self._helper_read_blocked()
+        collected: list[dict[str, object]] = []
+        for page_start, page_end in windows:
+            remaining = limit - len(collected)
+            if remaining <= 0:
+                break
+            request_limit = limit if len(windows) > 1 else remaining
+            if use_fallback:
+                payload = self._fallback_events_payload(page_start, page_end, calendar_id=calendar_id, limit=request_limit)
+            else:
+                request = {
+                    "start": page_start,
+                    "end": page_end,
+                    "calendar_id": calendar_id,
+                    "limit": request_limit,
+                }
+                try:
+                    payload = self._run_helper("list-calendar-events", json.dumps(request))
+                except CalendarBridgeError as exc:
+                    if not self._should_use_read_fallback(exc):
+                        raise
+                    use_fallback = True
+                    payload = self._fallback_events_payload(page_start, page_end, calendar_id=calendar_id, limit=request_limit)
+            raw_items = payload.get("items", [])
+            if isinstance(raw_items, list):
+                collected = self._dedupe_event_items([*collected, *raw_items], limit=limit)
+            if len(collected) >= limit:
+                break
+        return [self._normalize_summary(item) for item in collected]
 
     @staticmethod
     def _is_jxa_token(event_id: str) -> bool:

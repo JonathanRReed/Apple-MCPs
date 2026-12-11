@@ -42,7 +42,7 @@
     "messages_allowed_roots": {
       "type": "string",
       "title": "Folders Messages may send files from",
-      "description": "Optional comma-separated folder paths for attachments; ~ means your home folder. Leave empty to use Desktop, Documents, Downloads and iCloud Drive. Sets APPLE_MESSAGES_MCP_ALLOWED_ROOTS.",
+      "description": "Optional comma-separated folder paths for attachments; ~ means your home folder. Leave empty to keep attachments disabled. Sets APPLE_MESSAGES_MCP_ALLOWED_ROOTS.",
       "required": false,
       "default": ""
     }

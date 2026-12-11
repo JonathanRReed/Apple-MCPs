@@ -98,6 +98,8 @@ See [how to require a token over HTTP](https://github.com/JonathanRReed/Apple-MC
 
 ## Reading and Searching Notes
 
+Set `APPLE_NOTES_MCP_ALLOWED_ACCOUNTS` and `APPLE_NOTES_MCP_ALLOWED_FOLDERS` to restrict access. Lists, searches and recent notes use the same limits. If you specify both an account and a folder, the folder must belong to that account.
+
 List and search results include available note plaintext, so search can match body text as well as titles and tags. Note properties are read in Notes.app's AppleScript context. Folder metadata is resolved at most once per listing request when it is missing from a note payload.
 
 Literal control characters and complex emoji returned by Notes are decoded on the Python side without changing their text. Locked or unavailable note fields can still be empty; Automation access remains required.

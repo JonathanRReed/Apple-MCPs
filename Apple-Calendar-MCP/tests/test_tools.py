@@ -475,3 +475,22 @@ def test_calendar_health_names_the_app_macos_checks(monkeypatch) -> None:
     assert result.access_status == "denied"
     assert result.permission_client == "Apple Calendar MCP Helper"
     assert "Privacy & Security > Calendars" in result.permission_suggestion
+
+
+def test_calendar_list_events_rejects_oversized_window_and_limit(monkeypatch) -> None:
+    monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
+    load_settings.cache_clear()
+
+    class GuardBridge(FakeBridge):
+        def list_events(self, *args, **kwargs):
+            raise AssertionError("Bridge must not be reached for oversized list queries")
+
+    monkeypatch.setattr(tools, "_bridge", lambda: GuardBridge())
+
+    too_wide = tools.calendar_list_events("2025-01-01T00:00:00+00:00", "2027-01-01T00:00:00+00:00")
+    assert too_wide.ok is False
+    assert too_wide.error.error_code == "INVALID_INPUT"
+
+    too_many = tools.calendar_list_events("2026-03-01T00:00:00+00:00", "2026-03-02T00:00:00+00:00", limit=501)
+    assert too_many.ok is False
+    assert too_many.error.error_code == "INVALID_INPUT"

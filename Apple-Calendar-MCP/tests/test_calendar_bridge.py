@@ -2203,3 +2203,52 @@ def test_update_recurrence_end_date_is_inclusive_but_timestamps_are_kept(monkeyp
     request = captured["request"]
     assert isinstance(request, dict)
     assert request["recurrence"]["end_date"] == "2026-12-01T08:00:00Z"
+
+
+def test_list_events_rejects_oversized_window_and_limit(tmp_path) -> None:
+    bridge = CalendarBridge(tmp_path / "source.swift", tmp_path)
+    with pytest.raises(CalendarBridgeError) as wide_exc:
+        bridge.list_events("2025-01-01T00:00:00Z", "2027-01-01T00:00:00Z")
+    assert wide_exc.value.error_code == "INVALID_INPUT"
+
+    with pytest.raises(CalendarBridgeError) as limit_exc:
+        bridge.list_events("2026-03-01T00:00:00Z", "2026-03-02T00:00:00Z", limit=501)
+    assert limit_exc.value.error_code == "INVALID_INPUT"
+
+
+def test_list_events_pages_wide_window_and_stops_at_limit(monkeypatch, tmp_path) -> None:
+    bridge = CalendarBridge(tmp_path / "source.swift", tmp_path)
+    seen_windows: list[tuple[str, str]] = []
+
+    def fake_run_helper(command: str, *args: str) -> dict[str, object]:
+        if command == "calendar-access-status":
+            return {"status": "full_access", "can_read_events": True, "can_write_events": True}
+        assert command == "list-calendar-events"
+        request = json.loads(args[0])
+        seen_windows.append((request["start"], request["end"]))
+        page_index = len(seen_windows)
+        return {
+            "items": [
+                {
+                    **_EVENT_PAYLOAD,
+                    "event_id": "spanning-event",
+                    "start": "2026-01-31T23:00:00+00:00",
+                    "end": "2026-02-02T01:00:00+00:00",
+                },
+                {
+                    **_EVENT_PAYLOAD,
+                    "event_id": f"evt-{page_index}",
+                    "start": request["start"],
+                    "end": request["end"],
+                },
+            ]
+        }
+
+    monkeypatch.setattr(bridge, "_run_helper", fake_run_helper)
+
+    events = bridge.list_events("2026-01-01T00:00:00+00:00", "2026-04-01T00:00:00+00:00", limit=3)
+    assert len(events) == 3
+    assert [e.event_id for e in events] == ["spanning-event", "evt-1", "evt-2"]
+    assert len(seen_windows) == 2
+    for page_start, page_end in seen_windows:
+        assert (datetime.fromisoformat(page_end) - datetime.fromisoformat(page_start)).days <= 31

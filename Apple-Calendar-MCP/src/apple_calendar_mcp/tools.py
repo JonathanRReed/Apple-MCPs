@@ -1,7 +1,7 @@
 import contextlib
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
@@ -11,7 +11,14 @@ from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnot
 from pydantic import BaseModel, Field, WithJsonSchema
 
 from apple_calendar_mcp.alarm_validation import validate_alarms
-from apple_calendar_mcp.calendar_bridge import CALENDAR_HELPER_BUNDLE, CalendarBridge, CalendarBridgeError, match_calendar
+from apple_calendar_mcp.calendar_bridge import (
+    CALENDAR_HELPER_BUNDLE,
+    MAX_LIST_EVENTS_LIMIT,
+    MAX_LIST_WINDOW_DAYS,
+    CalendarBridge,
+    CalendarBridgeError,
+    match_calendar,
+)
 from apple_calendar_mcp.config import load_settings
 from apple_calendar_mcp.models import CalendarInfo, CalendarListResponse, DeleteEventResponse, ErrorResponse, EventListResponse, EventResponse, EventSummary, HealthResponse, ToolError
 from apple_calendar_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed
@@ -102,7 +109,7 @@ def _resource_json(value: object) -> str:
     return json.dumps(value, indent=2, sort_keys=True, default=str)
 
 
-def _coerce_int_arg(name: str, value: int | str, *, minimum: int | None = None) -> int:
+def _coerce_int_arg(name: str, value: int | str, *, minimum: int | None = None, maximum: int | None = None) -> int:
     try:
         normalized = int(str(value).strip()) if isinstance(value, str) else int(value)
     except (TypeError, ValueError) as exc:
@@ -110,6 +117,8 @@ def _coerce_int_arg(name: str, value: int | str, *, minimum: int | None = None) 
     if minimum is not None and normalized < minimum:
         comparator = "greater than zero" if minimum == 1 else f"at least {minimum}"
         raise ValueError(f"{name} must be {comparator}")
+    if maximum is not None and normalized > maximum:
+        raise ValueError(f"{name} must be at most {maximum}")
     return normalized
 
 
@@ -132,11 +141,13 @@ def _capabilities() -> tuple[list[str], bool, bool]:
     )
 
 
-def _validate_time_window(start_iso: str, end_iso: str) -> tuple[str, str]:
+def _validate_time_window(start_iso: str, end_iso: str, *, max_span: timedelta | None = None) -> tuple[str, str]:
     start = parse_iso_datetime(start_iso)
     end = parse_iso_datetime(end_iso)
     if end <= start:
         raise ValueError("end_iso must be later than start_iso")
+    if max_span is not None and (end - start) > max_span:
+        raise ValueError(f"Time window must not exceed {max_span.days} days")
     return start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds")
 
 
@@ -265,8 +276,6 @@ def calendar_calendars_resource() -> str:
     annotations=Annotations(audience=["assistant"], priority=0.8),
 )
 def calendar_events_today_resource() -> str:
-    from datetime import datetime, timedelta
-
     now = datetime.now().astimezone()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     end = start + timedelta(days=1)
@@ -394,9 +403,9 @@ def calendar_list_events(
     limit: Annotated[int | str, Field(description=_LIMIT_DESCRIPTION)] = 100,
 ) -> EventListResponse | ErrorResponse:
     try:
-        limit_value = _coerce_int_arg("limit", limit, minimum=1)
+        limit_value = _coerce_int_arg("limit", limit, minimum=1, maximum=MAX_LIST_EVENTS_LIMIT)
         ensure_action_allowed("calendar_list_events", _calendar_name_from_id(calendar_id))
-        start_value, end_value = _validate_time_window(start_iso, end_iso)
+        start_value, end_value = _validate_time_window(start_iso, end_iso, max_span=timedelta(days=MAX_LIST_WINDOW_DAYS))
         events = _list_visible_events(start_value, end_value, calendar_id=calendar_id, limit=limit_value)
         return EventListResponse(events=events, count=len(events))
     except SafetyError as exc:
@@ -404,7 +413,11 @@ def calendar_list_events(
     except CalendarBridgeError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except ValueError as exc:
-        return _error_response("INVALID_INPUT", str(exc), "Provide valid ISO datetimes and a positive limit.")
+        return _error_response(
+            "INVALID_INPUT",
+            str(exc),
+            f"Provide valid ISO datetimes within {MAX_LIST_WINDOW_DAYS} days and a limit between 1 and {MAX_LIST_EVENTS_LIMIT}.",
+        )
 
 
 @mcp.tool(

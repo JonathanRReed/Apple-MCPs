@@ -1223,7 +1223,7 @@
         "application: string (optional)",
         "bundle_id: string (optional)"
       ],
-      "description": "List the top-level menu bar items for an application. This is a GUI fallback tool.",
+      "description": "List the top-level menu bar items for a named allow-listed application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
       "domain": "system",
       "example_calls": [
         {
@@ -1253,14 +1253,15 @@
         "item",
         "top",
         "level",
+        "named",
+        "allow",
+        "listed",
         "application",
         "this",
-        "thi",
-        "fallback",
-        "tool"
+        "thi"
       ],
       "title": "List Menu Bar Items",
-      "usage_intent": "List the top-level menu bar items for an application. This is a GUI fallback tool."
+      "usage_intent": "List the top-level menu bar items for a named allow-listed application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
@@ -1279,7 +1280,7 @@
         "application: string (optional)",
         "bundle_id: string (optional)"
       ],
-      "description": "Click a menu path in a named application, for example ['File', 'New Window']. This is a GUI fallback tool. Requires application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; GUI input is off while it is empty). Input is never sent to the frontmost app implicitly. Terminals, script editors and automation apps are always refused, even if allow-listed.",
+      "description": "Click a menu path in a named application, for example ['File', 'New Window']. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
       "domain": "system",
       "example_calls": [
         {
@@ -1317,7 +1318,7 @@
         "fallback"
       ],
       "title": "Click Menu Path",
-      "usage_intent": "Click a menu path in a named application, for example ['File', 'New Window']. This is a GUI fallback tool. Requires application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; GUI input is off while it is empty). Input is never sent to the frontmost app implicitly. Terminals, script editors and automation apps are always refused, even if allow-listed."
+      "usage_intent": "Click a menu path in a named application, for example ['File', 'New Window']. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
@@ -1337,7 +1338,7 @@
         "application: string (optional)",
         "bundle_id: string (optional)"
       ],
-      "description": "Press a key or key chord in a named application. This is a GUI fallback tool. Requires application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; GUI input is off while it is empty). Input is never sent to the frontmost app implicitly. Terminals, script editors and automation apps are always refused, even if allow-listed.",
+      "description": "Press a key or key chord in a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
       "domain": "system",
       "example_calls": [
         {
@@ -1375,7 +1376,7 @@
         "requires"
       ],
       "title": "Press Keys",
-      "usage_intent": "Press a key or key chord in a named application. This is a GUI fallback tool. Requires application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; GUI input is off while it is empty). Input is never sent to the frontmost app implicitly. Terminals, script editors and automation apps are always refused, even if allow-listed."
+      "usage_intent": "Press a key or key chord in a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
@@ -1394,7 +1395,7 @@
         "application: string (optional)",
         "bundle_id: string (optional)"
       ],
-      "description": "Type text into the focused control of a named application. This is a GUI fallback tool. Requires application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; GUI input is off while it is empty). Input is never sent to the frontmost app implicitly. Terminals, script editors and automation apps are always refused, even if allow-listed.",
+      "description": "Type text into the focused control of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
       "domain": "system",
       "example_calls": [
         {
@@ -1432,7 +1433,7 @@
         "requir"
       ],
       "title": "Type Text",
-      "usage_intent": "Type text into the focused control of a named application. This is a GUI fallback tool. Requires application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; GUI input is off while it is empty). Input is never sent to the frontmost app implicitly. Terminals, script editors and automation apps are always refused, even if allow-listed."
+      "usage_intent": "Type text into the focused control of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
@@ -1453,7 +1454,7 @@
         "application: string (optional)",
         "bundle_id: string (optional)"
       ],
-      "description": "Click a named button in the front window of a named application. This is a GUI fallback tool. Requires application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; GUI input is off while it is empty). Input is never sent to the frontmost app implicitly. Terminals, script editors and automation apps are always refused, even if allow-listed.",
+      "description": "Click a named button in the front window of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
       "domain": "system",
       "example_calls": [
         {
@@ -1491,7 +1492,7 @@
         "requir"
       ],
       "title": "Click Button",
-      "usage_intent": "Click a named button in the front window of a named application. This is a GUI fallback tool. Requires application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; GUI input is off while it is empty). Input is never sent to the frontmost app implicitly. Terminals, script editors and automation apps are always refused, even if allow-listed."
+      "usage_intent": "Click a named button in the front window of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
@@ -1512,7 +1513,7 @@
         "application: string (optional)",
         "bundle_id: string (optional)"
       ],
-      "description": "Choose a value from a named pop-up button in the front window of a named application. This is a GUI fallback tool. Requires application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; GUI input is off while it is empty). Input is never sent to the frontmost app implicitly. Terminals, script editors and automation apps are always refused, even if allow-listed.",
+      "description": "Choose a value from a named pop-up button in the front window of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
       "domain": "system",
       "example_calls": [
         {
@@ -1550,7 +1551,7 @@
         "fallback"
       ],
       "title": "Choose Pop-Up Value",
-      "usage_intent": "Choose a value from a named pop-up button in the front window of a named application. This is a GUI fallback tool. Requires application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; GUI input is off while it is empty). Input is never sent to the frontmost app implicitly. Terminals, script editors and automation apps are always refused, even if allow-listed."
+      "usage_intent": "Choose a value from a named pop-up button in the front window of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
@@ -1661,7 +1662,7 @@
         "application: string (optional)",
         "bundle_id: string (optional)"
       ],
-      "description": "Open an application by name using macOS.",
+      "description": "Open an allow-listed application by name or bundle identifier on macOS. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
       "domain": "system",
       "example_calls": [
         {
@@ -1686,12 +1687,20 @@
         "settings",
         "open",
         "application",
+        "allow",
+        "listed",
         "name",
-        "using",
-        "maco"
+        "bundle",
+        "identifier",
+        "maco",
+        "requires",
+        "requir",
+        "mcp",
+        "safety",
+        "mode"
       ],
       "title": "Open Application",
-      "usage_intent": "Open an application by name using macOS."
+      "usage_intent": "Open an allow-listed application by name or bundle identifier on macOS. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [

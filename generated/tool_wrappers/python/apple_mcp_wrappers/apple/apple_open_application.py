@@ -12,7 +12,7 @@ async def apple_open_application(
 ) -> Any:
     """Apple Open Application
 
-    Open an application through the unified Apple control plane using its name or bundle identifier.
+    Open an allow-listed application through the unified Apple control plane using its name or bundle identifier. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and a target listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.
 
     Example:
         await apple_open_application(client, application='example_application', bundle_id='example_bundle_id')

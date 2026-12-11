@@ -55,7 +55,16 @@ from apple_agent_mcp.models import (
     ShortcutRouteResponse,
     SuggestionListResponse,
 )
-from apple_agent_mcp.state import StateStoreError, load_action_history, load_preferences, save_action_history, save_preferences
+from apple_agent_mcp.state import (
+    StateStoreError,
+    load_action_history,
+    load_preferences,
+    locked_state_file,
+    sanitize_action_record,
+    sanitize_action_result,
+    save_action_history,
+    save_preferences,
+)
 from apple_calendar_mcp.models import ErrorResponse as CalendarErrorResponse
 from apple_calendar_mcp.models import EventResponse
 from apple_calendar_mcp.models import ToolError as CalendarToolError
@@ -132,6 +141,8 @@ from apple_files_mcp.tools import (
     files_set_tags,
 )
 from apple_files_mcp.tools import mcp as files_server
+from apple_mail_mcp import config as mail_config
+from apple_mail_mcp import permissions as mail_permissions
 from apple_mail_mcp.mail_bridge import AppleMailBridge
 from apple_mail_mcp.models import (
     DeleteRecord as MailDeleteRecord,
@@ -242,6 +253,7 @@ from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.runtime import client_answers_forms, notify_resource_updated, notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
+from apple_messages_mcp import permissions as messages_permissions
 from apple_messages_mcp.models import (
     ConversationListResponse,
     ConversationResponse,
@@ -279,6 +291,8 @@ from apple_messages_mcp.tools import (
 from apple_messages_mcp.tools import (
     messages_send_attachment as _messages_send_attachment,
 )
+from apple_notes_mcp import config as notes_config
+from apple_notes_mcp import permissions as notes_permissions
 from apple_notes_mcp.models import ErrorResponse as NotesErrorResponse
 from apple_notes_mcp.models import NoteResponse as NotesNoteResponse
 from apple_notes_mcp.tools import mcp as notes_server
@@ -308,6 +322,8 @@ from apple_notes_mcp.tools import (
     notes_search_notes,
     notes_update_note,
 )
+from apple_reminders_mcp import config as reminders_config
+from apple_reminders_mcp import permissions as reminders_permissions
 from apple_reminders_mcp.models import DeleteReminderListResponse, ReminderListMutationResponse
 from apple_reminders_mcp.models import ErrorResponse as RemindersErrorResponse
 from apple_reminders_mcp.models import ReminderResponse as RemindersReminderResponse
@@ -402,7 +418,7 @@ _RECIPIENT_DESCRIPTION = "Who to contact: a contact name (resolved through Conta
 _PREFERRED_CHANNEL_DESCRIPTION = "Optional channel override: messages, mail, or auto. Omit to use the contact's saved routing, then the assistant default."
 _COMMUNICATION_TEXT_DESCRIPTION = "Message text, or the email body when the communication routes through Mail."
 _SUBJECT_DESCRIPTION = "Email subject; used only when the communication routes through Mail."
-_ATTACHMENTS_DESCRIPTION = "Absolute local file paths to attach. Messages accepts exactly one attachment per send, from inside its allowed folders; Mail accepts several."
+_ATTACHMENTS_DESCRIPTION = "Absolute local file paths to attach. Messages accepts one regular file per send from APPLE_MESSAGES_MCP_ALLOWED_ROOTS and disables attachments when unset; Mail accepts several from APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT."
 _FROM_ACCOUNT_DESCRIPTION = "Mail account to send from when routed through Mail. Omit to use the saved default Mail account."
 _MAIL_MESSAGE_ID_DESCRIPTION = "Mail message_id returned by mail_search_messages, mail_get_message, or mail_get_thread."
 _ARCHIVE_MAILBOX_DESCRIPTION = "Mailbox to archive into. Omit to use the saved default archive mailbox, or auto-detect one (detected defaults are saved)."
@@ -424,15 +440,21 @@ _CREATE_REMINDER_DESCRIPTION = "Create a follow-up reminder in the default remin
 _CREATE_NOTE_DESCRIPTION = "Create an archival note with the email content in the default notes folder."
 _SUGGEST_QUERY_DESCRIPTION = "Optional text to filter suggestions by. Omit to list the first available values."
 _SUGGEST_LIMIT_DESCRIPTION = "Maximum number of suggestions to return (1 or more)."
-_APPLICATION_DESCRIPTION = "Application name as shown in Finder, for example Safari. Provide application or bundle_id."
-_BUNDLE_ID_DESCRIPTION = "Application bundle identifier, for example com.apple.Safari. Takes the place of application."
+_APPLICATION_DESCRIPTION = (
+    "Application name as shown in Finder, for example Safari. Provide application or bundle_id; "
+    "the app's bundle id must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
+)
+_BUNDLE_ID_DESCRIPTION = (
+    "Application bundle identifier, for example com.apple.Safari. Takes the place of application. "
+    "Provide application or bundle_id; it must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
+)
 _GUI_APPLICATION_DESCRIPTION = (
-    "Running application to target by name, for example TextEdit. Every action except list_menu_bar_items requires application or bundle_id, "
-    "and the app's bundle id must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS. list_menu_bar_items uses the frontmost app when both are omitted."
+    "Running application to target by name, for example TextEdit. Every action requires application or bundle_id, "
+    "APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action confirmation, and the app's bundle id in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
 )
 _GUI_BUNDLE_ID_DESCRIPTION = (
     "Running application to target by bundle identifier, for example com.apple.TextEdit. Takes precedence over application. "
-    "Every action except list_menu_bar_items requires application or bundle_id, listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
+    "Every action requires application or bundle_id, APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action confirmation, and listing in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
 )
 _FILE_PATH_DESCRIPTION = "Absolute path, or a path starting with ~, inside the Apple Files allowed roots (see files_list_allowed_roots)."
 _PREFERENCE_VALUE_DESCRIPTION = "Omit to keep the current value."
@@ -561,6 +583,58 @@ def _save_action_history(actions: list[AssistantActionRecord]) -> list[Assistant
     return save_action_history(_history_path(), actions[:100])
 
 
+def _has_control_characters(value: str) -> bool:
+    return any(ord(char) < 32 or ord(char) == 127 or char in {"\u2028", "\u2029"} for char in value)
+
+
+def _action_visible_under_current_permissions(action: AssistantActionRecord) -> bool:
+    result = action.result if isinstance(action.result, dict) else {}
+    if action.action_type == "create_reminder":
+        raw_reminder = result.get("reminder")
+        reminder_meta: dict[str, Any] = raw_reminder if isinstance(raw_reminder, dict) else {}
+        list_name = result.get("list_name") or reminder_meta.get("list_name")
+        settings = reminders_config.load_settings()
+        if settings.allowed_lists and (not isinstance(list_name, str) or list_name not in settings.allowed_lists):
+            return False
+        try:
+            reminders_permissions.ensure_action_allowed("reminders_list_reminders", list_name if isinstance(list_name, str) else None)
+        except reminders_permissions.SafetyError:
+            return False
+        return True
+    if action.action_type == "create_note":
+        raw_note = result.get("note")
+        note_meta: dict[str, Any] = raw_note if isinstance(raw_note, dict) else {}
+        account_name = result.get("account_name") or note_meta.get("account_name")
+        folder_name = result.get("folder_name") or note_meta.get("folder_name")
+        settings = notes_config.load_settings()
+        if settings.allowed_accounts and (not isinstance(account_name, str) or account_name not in settings.allowed_accounts):
+            return False
+        if settings.allowed_folders and (not isinstance(folder_name, str) or folder_name not in settings.allowed_folders):
+            return False
+        try:
+            notes_permissions.ensure_action_allowed(
+                "notes_list_notes",
+                account_name=account_name if isinstance(account_name, str) else None,
+                folder_name=folder_name if isinstance(folder_name, str) else None,
+            )
+        except notes_permissions.SafetyError:
+            return False
+        return True
+    if action.action_type == "archive_message" or (action.action_type == "send_communication" and result.get("channel") == "mail"):
+        try:
+            mail_permissions.ensure_tool_allowed(mail_config.load_settings().safety_profile, "mail_get_message")
+        except mail_permissions.SafetyPolicyError:
+            return False
+        return True
+    if action.action_type == "send_communication" and result.get("channel") == "messages":
+        try:
+            messages_permissions.ensure_action_allowed("messages_list_conversations")
+        except messages_permissions.SafetyError:
+            return False
+        return True
+    return True
+
+
 def _record_action(
     action_type: str,
     summary: str,
@@ -579,11 +653,12 @@ def _record_action(
         undo_status="available" if undo_supported else "not_supported",
         undo_tool=undo_tool,
         undo_arguments=undo_arguments,
-        result=result or {},
+        result=sanitize_action_result(result),
     )
-    actions = _get_action_history()
-    actions.insert(0, action)
-    _save_action_history(actions)
+    with locked_state_file(_history_path()):
+        actions = _get_action_history()
+        actions.insert(0, action)
+        _save_action_history(actions)
     return action
 
 
@@ -607,15 +682,17 @@ def _record_finished_action(outcome: str, action_type: str, summary: str, **deta
 
 
 def _update_action_record(updated_action: AssistantActionRecord) -> AssistantActionRecord:
-    actions = _get_action_history()
-    for index, action in enumerate(actions):
-        if action.action_id == updated_action.action_id:
-            actions[index] = updated_action
-            _save_action_history(actions)
-            return updated_action
+    sanitized_action = sanitize_action_record(updated_action)
+    with locked_state_file(_history_path()):
+        actions = _get_action_history()
+        for index, action in enumerate(actions):
+            if action.action_id == sanitized_action.action_id:
+                actions[index] = sanitized_action
+                _save_action_history(actions)
+                return sanitized_action
     raise StateStoreError(
         "ACTION_NOT_FOUND",
-        f"Assistant action '{updated_action.action_id}' was not found in history.",
+        f"Assistant action '{sanitized_action.action_id}' was not found in history.",
         "Call apple_list_recent_actions to inspect the available action ids.",
     )
 
@@ -1983,6 +2060,12 @@ def apple_send_communication(
         plan = _communication_plan_for(recipient, preferred_channel=preferred_channel)
         if isinstance(plan, AppleErrorResponse):
             return plan
+        if _has_control_characters(plan.recommended_target):
+            return _apple_error_response(
+                "INVALID_INPUT",
+                "Recipient address contains disallowed control characters.",
+                "Provide a single valid email address or phone number.",
+            )
         preferences = _get_preferences()
         if plan.recommended_channel == "messages":
             if attachments:
@@ -1997,14 +2080,23 @@ def apple_send_communication(
                 result = messages_send_message(recipient=plan.recommended_target, text=message)
             if isinstance(result, MessagesErrorResponse):
                 return _apple_error_response(result.error.error_code, result.error.message, result.error.suggestion)
+            result_payload = _to_jsonable(result)
+            history_result = {
+                "channel": "messages",
+                "target": plan.recommended_target,
+                "sent": bool(result_payload.get("sent", True)) if isinstance(result_payload, dict) else True,
+                "has_attachment": bool(attachments),
+            }
+            if isinstance(result_payload, dict) and isinstance(result_payload.get("service"), str):
+                history_result["service"] = result_payload["service"]
             action_id, warnings = _record_finished_action(
                 "The message was sent; do not send it again.",
                 "send_communication",
                 f"Sent a Messages communication to {plan.recommended_target}.",
                 undo_supported=False,
-                result={"channel": "messages", "target": plan.recommended_target, "payload": _to_jsonable(result)},
+                result=history_result,
             )
-            return CommunicationActionResponse(channel="messages", target=plan.recommended_target, action_id=action_id, result=_to_jsonable(result), warnings=warnings)
+            return CommunicationActionResponse(channel="messages", target=plan.recommended_target, action_id=action_id, result=result_payload, warnings=warnings)
 
         effective_from_account = from_account or preferences.default_mail_account
         result = mail_send_message(
@@ -2016,14 +2108,23 @@ def apple_send_communication(
         )
         if isinstance(result, MailErrorResponse):
             return _apple_error_response(result.error_code, result.message, result.suggestion)
+        result_payload = _to_jsonable(result)
+        history_result = {
+            "channel": "mail",
+            "target": plan.recommended_target,
+            "sent": bool(result_payload.get("sent", True)) if isinstance(result_payload, dict) else True,
+            "has_attachments": bool(attachments),
+        }
+        if isinstance(result_payload, dict) and isinstance(result_payload.get("from_account"), str):
+            history_result["from_account"] = result_payload["from_account"]
         action_id, warnings = _record_finished_action(
             "The email was sent; do not send it again.",
             "send_communication",
             f"Sent an email to {plan.recommended_target}.",
             undo_supported=False,
-            result={"channel": "mail", "target": plan.recommended_target, "payload": _to_jsonable(result)},
+            result=history_result,
         )
-        return CommunicationActionResponse(channel="mail", target=plan.recommended_target, action_id=action_id, result=_to_jsonable(result), warnings=warnings)
+        return CommunicationActionResponse(channel="mail", target=plan.recommended_target, action_id=action_id, result=result_payload, warnings=warnings)
     except StateStoreError as exc:
         return _apple_error_response(exc.error_code, exc.message, exc.suggestion)
 
@@ -2074,7 +2175,11 @@ def apple_archive_message(
 def apple_list_recent_actions(limit: Annotated[int | str, Field(description="Maximum number of recent actions to return, newest first (1 or more).")] = 10) -> ActionHistoryResponse | AppleErrorResponse:
     try:
         bounded_limit = _coerce_int_arg("limit", limit, minimum=1)
-        actions = _get_action_history()[:bounded_limit]
+        actions = [
+            sanitize_action_record(action)
+            for action in _get_action_history()
+            if _action_visible_under_current_permissions(action)
+        ][:bounded_limit]
         return ActionHistoryResponse(actions=actions, count=len(actions))
     except StateStoreError as exc:
         return _apple_error_response(exc.error_code, exc.message, exc.suggestion)
@@ -2181,6 +2286,11 @@ def apple_create_reminder_with_defaults(
             result_payload = _to_jsonable(result)
             reminder_payload = result_payload.get("reminder", {}) if isinstance(result_payload, dict) else {}
             reminder_id = reminder_payload.get("reminder_id")
+            history_result: dict[str, Any] = {"created": True}
+            for key in ("reminder_id", "list_id", "list_name"):
+                value = reminder_payload.get(key)
+                if value is not None:
+                    history_result[key] = value
             _, warnings = _record_finished_action(
                 "The reminder was created; do not create it again.",
                 "create_reminder",
@@ -2188,7 +2298,7 @@ def apple_create_reminder_with_defaults(
                 undo_supported=bool(reminder_id),
                 undo_tool="reminders_delete_reminder" if reminder_id else None,
                 undo_arguments={"reminder_id": reminder_id} if reminder_id else None,
-                result=result_payload,
+                result=history_result,
             )
             if warnings:
                 return ReminderWithWarningsResponse(reminder=result.reminder, warnings=warnings)
@@ -2225,6 +2335,11 @@ def apple_create_note_with_defaults(
             result_payload = _to_jsonable(result)
             note_payload = result_payload.get("note", {}) if isinstance(result_payload, dict) else {}
             note_id = note_payload.get("note_id")
+            history_result: dict[str, Any] = {"created": True}
+            for key in ("note_id", "folder_id", "folder_name", "account_id", "account_name"):
+                value = note_payload.get(key)
+                if value is not None:
+                    history_result[key] = value
             _, warnings = _record_finished_action(
                 "The note was created; do not create it again.",
                 "create_note",
@@ -2232,7 +2347,7 @@ def apple_create_note_with_defaults(
                 undo_supported=bool(note_id),
                 undo_tool="notes_delete_note" if note_id else None,
                 undo_arguments={"note_id": note_id} if note_id else None,
-                result=result_payload,
+                result=history_result,
             )
             if warnings:
                 return NoteWithWarningsResponse(note=result.note, warnings=warnings)
@@ -2483,7 +2598,12 @@ def apple_route_or_run_shortcut(
 
 @mcp.tool(
     title="Apple Open Application",
-    description="Open an application through the unified Apple control plane using its name or bundle identifier.",
+    description=(
+        "Open an allow-listed application through the unified Apple control plane using its name or bundle identifier. "
+        "Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and a target listed in "
+        "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS. Terminals, script editors, automation apps, launchers, password managers, "
+        "and authorization dialogs are always refused, even if allow-listed."
+    ),
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -2622,10 +2742,11 @@ def apple_update_system_setting(
     title="Apple Control Frontmost App",
     description=(
         "Use the unified Apple control plane for bounded GUI fallback actions when a native app-domain tool cannot complete the task. "
-        "Input actions (click_menu_path, press_keys, type_text, click_button, choose_popup_value) require application or bundle_id "
-        "naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; GUI input is off "
-        "while it is empty), and that app must come to the front before any input is sent. "
-        "Terminals, script editors and automation apps are always refused, even if allow-listed."
+        "Every action (list_menu_bar_items, click_menu_path, press_keys, type_text, click_button, choose_popup_value) requires "
+        "APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app "
+        "whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty), and that app "
+        "must come to the front before any action runs. "
+        "Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     ),
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,

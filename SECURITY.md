@@ -18,7 +18,7 @@ So the server doesn't try to judge intent. It limits what any tool call can do, 
 
 - **Safety modes**, one per app: `safe_readonly`, `safe_manage` or `full_access`.
 - **Allowlists**: the folders, calendars, reminder lists and Notes accounts a server may touch.
-- **Confirmation** for Mail sends and deletes and for Messages sends, when you turn it on.
+- **Confirmation** is required for System app launches and GUI controls. You can also require it for Mail sends and deletes and for Messages sends.
 
 These limit tool calls. They are not a sandbox: the server process runs as you, with whatever macOS has granted the app that started it.
 
@@ -38,7 +38,7 @@ A mistyped or blank mode runs as `safe_readonly`, and the health tool reports it
 | Notes | `APPLE_NOTES_MCP_SAFETY_MODE` | Read and search | Create, change, move and delete notes and folders | Nothing more | `full_access` |
 | Shortcuts | `APPLE_SHORTCUTS_MCP_SAFETY_MODE` | List and view | **Run any shortcut** | Nothing more | `full_access` |
 | Files | `APPLE_FILES_MCP_SAFETY_MODE` | List, search, read text, read tags | Create folders, move, rename, tag, open ordinary files and folders, reveal in Finder | Delete files. Open apps and other files that run when opened | `safe_manage` |
-| System | `APPLE_SYSTEM_MCP_SAFETY_MODE` | Battery, running apps, system settings, any app's preference values, **clipboard contents** | Set the clipboard, show notifications, open apps, change appearance, Finder, Dock and accessibility settings, GUI input to allowed apps | Nothing more | `safe_manage` |
+| System | `APPLE_SYSTEM_MCP_SAFETY_MODE` | Battery, running apps, system settings, app preferences and clipboard contents | Set the clipboard, show notifications and change supported settings | Launch an allowed app or use GUI controls after confirmation | `safe_manage` |
 | Maps | none | Search, directions, open Maps | | | |
 
 Apple-Tools-MCP, the unified server, applies each app's own mode to that app's tools, including its workflow tools and undo.
@@ -75,21 +75,21 @@ Use a client that shows you the form. A client that auto-approves can grant perm
 | --- | --- | --- |
 | `APPLE_FILES_MCP_ALLOWED_ROOTS` | Files tools read and write only inside these folders. An allowed folder itself can't be moved or deleted | Desktop, Documents, Downloads, iCloud Drive |
 | `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT` | Mail attaches local files only from this folder. A forward still carries the original message's own attachments | Unset, so local attachments are off |
-| `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` | Messages sends files only from these folders | The Files folders |
+| `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` | Messages sends regular files only from these folders, staged privately before handoff | Unset, so attachments are off |
 | `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS` | The files an agent passes to a shortcut, and the path it asks for output at, must be inside these folders | The Files folders |
 | `APPLE_CALENDAR_MCP_ALLOWED_CALENDARS` | Reads and writes only in these calendars | Unset, so all calendars |
 | `APPLE_CALENDAR_MCP_WRITE_ALLOWED_CALENDARS` | Writes only in these calendars. A write with no resolvable calendar is refused | Unset |
-| `APPLE_REMINDERS_MCP_ALLOWED_LISTS` | Reads and writes only in these lists | Unset, so all lists |
+| `APPLE_REMINDERS_MCP_ALLOWED_LISTS` | Reads and writes only in these lists. This also limits new list names and move destinations. | Unset, so all lists |
 | `APPLE_NOTES_MCP_ALLOWED_ACCOUNTS`, `APPLE_NOTES_MCP_ALLOWED_FOLDERS` | Reads and writes only in these accounts and folders | Unset, so all |
-| `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS` | Keys, typing, clicks and menu choices go only to these apps, and never to a terminal app | Unset, so GUI input is off |
+| `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS` | Only listed apps can receive launch or GUI requests. Each request requires full access and confirmation. Restricted targets stay blocked. | Unset, so app launch and GUI controls are off |
 
 Paths are resolved before they are checked, so `..` and symbolic links can't leave an allowed folder. The check happens just before the path is handed to the app, so something that swaps a link in that instant is not covered. Calendars, lists, accounts and folders are matched by name, so two with the same name are treated alike, and a Notes folder allowlist matches a nested folder by its own name.
 
 ## Streamable HTTP authentication
 
-`stdio` is the default and has no network exposure. Streamable HTTP is off unless you select it, binds only to a loopback address, and rejects a foreign `Host` and a foreign or `null` `Origin` whether authentication is on or off.
+`stdio` is the default and has no network exposure. Streamable HTTP is off unless you select it, binds only to a loopback address, requires a bearer token before creating or serving a session, and rejects a foreign `Host` and a foreign or `null` `Origin`.
 
-Set `APPLE_<DOMAIN>_MCP_HTTP_AUTH=1` on each HTTP server you run to require a bearer token on every request. Each server keeps its own token in a `0600` file in the `0700` folder `~/.apple-mcps/http`. Software running as you can still read that file, so keep the folder outside anything you expose through a Files tool. See [how to set up HTTP authentication](README.md#require-a-token-over-http).
+Each HTTP server creates its own token in a `0600` file in the `0700` folder `~/.apple-mcps/http`, unless you supply a token through `APPLE_<DOMAIN>_MCP_HTTP_TOKEN`. Setting `APPLE_<DOMAIN>_MCP_HTTP_AUTH=0` is refused. Software running as you can still read the token file, so keep `~/.apple-mcps/http` outside anything you expose through a Files tool. See [how to set up HTTP authentication](README.md#require-a-token-over-http).
 
 ## What this does not prevent
 
@@ -99,7 +99,7 @@ Set `APPLE_<DOMAIN>_MCP_HTTP_AUTH=1` on each HTTP server you run to require a be
 - **A Finder alias can still open an app.** The Files launch check follows symlinks. It does not resolve Finder aliases.
 - **Mail's Outbox is only partly covered.** Below `full_access` no tool sends, and a move into a mailbox named `Outbox` is refused, because Mail may send what is placed there. That check uses the English name, and whether Mail sends a message moved there has not been tested against the app.
 - **Local does not mean private.** The servers run on your Mac. Your client may send what the tools return to its model provider, and Apple apps may sync through iCloud or another account.
-- **Streamable HTTP has no authentication unless you turn it on.** Without a token, a page served from a loopback address such as `localhost` or `127.0.0.1` is accepted, and any program or user account on the same Mac can call the tools while the server runs. The Host and Origin checks stop ordinary websites and DNS rebinding, not local callers.
+- **Software running as your user account can read the HTTP token file.** Streamable HTTP requires a bearer token by default, so unauthenticated local callers and other local accounts are rejected, and the Host and Origin checks stop ordinary websites and DNS rebinding. Another process running as you can still read `~/.apple-mcps/http` or your client's environment unless you supply a separate token through `APPLE_<DOMAIN>_MCP_HTTP_TOKEN`.
 - **Other software running as you is outside the model.** The settings live in your client's config. The unified server keeps saved defaults and the last 100 recorded actions in `~/.apple-tools-mcp`. From 1.1.8 it writes those files so only your account can read them; a file from an older version stays as it was until it is next written. The action history holds each action's result, which can include recipients, titles and text. Anything running as you can read or edit those files, and the unified server's own tools can change saved defaults, such as the archive mailbox or default calendar, in any mode. Those defaults only steer actions the app's mode already allows.
 - **macOS permissions are granted to the host app.** Automation, Full Disk Access and the rest go to the app that starts the server, such as Claude Desktop or a terminal, and cover everything that app runs. The Calendar, Reminders and Contacts helpers are built into `~/.apple-mcps/build` and can hold their own grant.
 

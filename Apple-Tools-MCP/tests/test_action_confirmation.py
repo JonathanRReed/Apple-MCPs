@@ -13,6 +13,9 @@ from apple_agent_mcp.models import AssistantPreferences
 from apple_mail_mcp import tools as mail
 from apple_mail_mcp.models import DeleteRecord, ForwardRecord, MessageRecord, MoveRecord, ReplyRecord, SendRecord
 from apple_messages_mcp import tools as messages
+from apple_system_mcp import tools as system
+from apple_system_mcp.models import AppRecord
+from apple_system_mcp.system_bridge import SystemBridge
 
 MAIL_SETTING = "APPLE_MAIL_MCP_CONFIRM_ACTIONS"
 MESSAGES_SETTING = "APPLE_MESSAGES_MCP_CONFIRM_SENDS"
@@ -402,4 +405,163 @@ def test_invalid_confirmation_values_fail_closed(bridges, monkeypatch, value, se
 
     assert _error(asyncio.run(run()))["error_code"] == "CONFIRMATION_UNAVAILABLE"
     assert not writes
+
+
+SYSTEM_CONFIRMATION_CALLS = [
+    ("system_open_application", {"bundle_id": "com.apple.TextEdit"}, "open_application"),
+    ("system_gui_list_menu_bar_items", {"bundle_id": "com.apple.TextEdit"}, "gui_list_menu_bar_items"),
+    ("system_gui_click_menu_path", {"menu_path": ["File", "New"], "bundle_id": "com.apple.TextEdit"}, "gui_click_menu_path"),
+    ("system_gui_press_keys", {"key": "n", "modifiers": ["command"], "bundle_id": "com.apple.TextEdit"}, "gui_press_keys"),
+    ("system_gui_type_text", {"text": "Hello", "bundle_id": "com.apple.TextEdit"}, "gui_type_text"),
+    ("system_gui_click_button", {"label": "OK", "bundle_id": "com.apple.TextEdit"}, "gui_click_button"),
+    ("system_gui_choose_popup_value", {"label": "Font", "value": "Body", "bundle_id": "com.apple.TextEdit"}, "gui_choose_popup_value"),
+]
+SYSTEM_UNIFIED_WRAPPER_CALLS = [
+    ("apple_open_application", {"bundle_id": "com.apple.TextEdit"}, "open_application"),
+    ("apple_control_frontmost_app", {"action": "list_menu_bar_items", "bundle_id": "com.apple.TextEdit"}, "gui_list_menu_bar_items"),
+    ("apple_control_frontmost_app", {"action": "click_menu_path", "menu_path": ["File", "New"], "bundle_id": "com.apple.TextEdit"}, "gui_click_menu_path"),
+    ("apple_control_frontmost_app", {"action": "press_keys", "key": "n", "modifiers": ["command"], "bundle_id": "com.apple.TextEdit"}, "gui_press_keys"),
+    ("apple_control_frontmost_app", {"action": "type_text", "text": "Hello", "bundle_id": "com.apple.TextEdit"}, "gui_type_text"),
+    ("apple_control_frontmost_app", {"action": "click_button", "label": "OK", "bundle_id": "com.apple.TextEdit"}, "gui_click_button"),
+    ("apple_control_frontmost_app", {"action": "choose_popup_value", "label": "Font", "value": "Body", "bundle_id": "com.apple.TextEdit"}, "gui_choose_popup_value"),
+]
+SYSTEM_CONFIRMATION_CASES = [
+    (server, name, arguments, method)
+    for server in ("system", "unified")
+    for name, arguments, method in SYSTEM_CONFIRMATION_CALLS
+] + [
+    ("unified", name, arguments, method)
+    for name, arguments, method in SYSTEM_UNIFIED_WRAPPER_CALLS
+]
+
+
+@pytest.fixture
+def system_bridge(monkeypatch):
+    writes: list[tuple[str, dict[str, Any]]] = []
+    app = AppRecord(name="TextEdit", bundle_id="com.apple.TextEdit", process_id=42)
+
+    class FakeSystemBridge(SystemBridge):
+        def prepare_open_target(self, application=None, bundle_id=None):
+            return app
+
+        def prepare_gui_target(self, application=None, bundle_id=None):
+            return app
+
+        def open_application(self, application=None, bundle_id=None):
+            writes.append(("open_application", {"application": application, "bundle_id": bundle_id}))
+            return app
+
+        def gui_list_menu_bar_items(self, application=None, bundle_id=None):
+            writes.append(("gui_list_menu_bar_items", {"application": application, "bundle_id": bundle_id}))
+            return app, ["Apple", "TextEdit", "File"]
+
+        def gui_click_menu_path(self, menu_path, application=None, bundle_id=None):
+            writes.append(("gui_click_menu_path", {"menu_path": menu_path, "bundle_id": bundle_id}))
+            return app
+
+        def gui_press_keys(self, key, modifiers=None, application=None, bundle_id=None):
+            writes.append(("gui_press_keys", {"key": key, "modifiers": modifiers, "bundle_id": bundle_id}))
+            return app
+
+        def gui_type_text(self, text, application=None, bundle_id=None):
+            writes.append(("gui_type_text", {"text": text, "bundle_id": bundle_id}))
+            return app
+
+        def gui_click_button(self, label=None, description=None, index=1, application=None, bundle_id=None):
+            writes.append(("gui_click_button", {"label": label, "description": description, "index": index, "bundle_id": bundle_id}))
+            return app
+
+        def gui_choose_popup_value(self, label, value, description=None, application=None, bundle_id=None):
+            writes.append(("gui_choose_popup_value", {"label": label, "value": value, "bundle_id": bundle_id}))
+            return app
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("A System confirmation test reached a real subprocess")
+
+    monkeypatch.setattr(subprocess, "run", refuse)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    fake = FakeSystemBridge()
+    monkeypatch.setattr(system, "_bridge", lambda: fake)
+    monkeypatch.setenv("APPLE_SYSTEM_MCP_SAFETY_MODE", "full_access")
+    monkeypatch.setenv("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", "com.apple.TextEdit")
+    system.load_settings.cache_clear()
+    yield writes
+    system.load_settings.cache_clear()
+
+
+@pytest.mark.parametrize(("server", "name", "arguments", "method"), SYSTEM_CONFIRMATION_CASES)
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+@pytest.mark.parametrize("decision", ["yes", "no", "decline", "cancel", "unavailable", "url-only"])
+def test_confirm_each_system_high_risk_action(system_bridge, monkeypatch, server, name, arguments, method, mode, decision):
+    writes = system_bridge
+    asked: list[Any] = []
+
+    if decision == "url-only":
+        build_capabilities = ClientSession._build_capabilities
+
+        def capabilities(session, version):
+            result = build_capabilities(session, version)
+            result.elicitation = types.ElicitationCapability(url=types.UrlElicitationCapability())
+            return result
+
+        monkeypatch.setattr(ClientSession, "_build_capabilities", capabilities)
+
+    async def answer(context: Any, params: types.ElicitRequestParams) -> types.ElicitResult:
+        assert not writes
+        asked.append(params)
+        if decision in {"decline", "cancel"}:
+            return types.ElicitResult(action=decision)
+        return types.ElicitResult(action="accept", content={"confirm": decision == "yes"})
+
+    target_server = system.mcp if server == "system" else unified.mcp
+
+    async def run():
+        callback = None if decision == "unavailable" else answer
+        async with Client(target_server, mode=mode, elicitation_callback=callback) as client:
+            return await client.call_tool(name, arguments)
+
+    result = asyncio.run(run())
+    assert len(asked) == int(decision in {"yes", "no", "decline", "cancel"})
+    if decision == "yes":
+        assert not result.is_error, result
+        assert [call for call, _ in writes] == [method]
+    else:
+        assert not writes
+        assert result.is_error
+        error = _error(result)
+        expected_code = "CONFIRMATION_UNAVAILABLE" if decision in {"unavailable", "url-only"} else "CONFIRMATION_DECLINED"
+        assert error["error_code"] == expected_code
+
+
+@pytest.mark.parametrize(("server", "name", "arguments", "method"), [
+    ("system", "system_open_application", {"bundle_id": "com.apple.TextEdit"}, "open_application"),
+    ("unified", "apple_open_application", {"bundle_id": "com.apple.TextEdit"}, "open_application"),
+    ("unified", "apple_control_frontmost_app", {"action": "type_text", "text": "Hello", "bundle_id": "com.apple.TextEdit"}, "gui_type_text"),
+])
+def test_system_modern_confirmation_cannot_approve_changed_arguments_or_run_twice(
+    system_bridge, server, name, arguments, method
+):
+    writes = system_bridge
+    target_server = system.mcp if server == "system" else unified.mcp
+
+    async def unused(context, params):
+        raise AssertionError("rounds are driven through the session")
+
+    async def run():
+        async with Client(target_server, elicitation_callback=unused) as client:
+            session = client.session
+            pending = await session.call_tool(name, arguments, allow_input_required=True)
+            assert isinstance(pending, types.InputRequiredResult)
+            answers = {next(iter(pending.input_requests)): types.ElicitResult(action="accept", content={"confirm": True})}
+            changed = {**arguments, "application": "Other"}
+            with pytest.raises(MCPError, match="Invalid or expired requestState"):
+                await session.call_tool(name, changed, input_responses=answers, request_state=pending.request_state)
+            assert not writes
+            approved = await session.call_tool(name, arguments, input_responses=answers, request_state=pending.request_state)
+            assert not approved.is_error, approved
+            replay = await session.call_tool(name, arguments, input_responses=answers, request_state=pending.request_state)
+            assert replay.is_error
+            assert [call for call, _ in writes] == [method]
+
+    asyncio.run(run())
 

@@ -6,6 +6,14 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- Streamable HTTP requires a bearer token. The default stdio transport needs no changes.
+- System app launches and GUI controls require full access, an allowed app and confirmation for each action.
+- To send attachments, set `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` to the folders you want to share. Text messages work as before.
+- Notes and Reminders apply account, folder and list restrictions to resources and changes. Mail checks the sender, recipients and thread before acting. Calendar limits each listing request to 366 days and 500 events.
+- Apple-Tools keeps less data in action history and checks current permissions before showing it.
+
 ## [1.1.11] - 2026-12-09
 
 ### Upgrade notes

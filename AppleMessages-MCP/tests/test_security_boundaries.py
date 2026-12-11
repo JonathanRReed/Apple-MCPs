@@ -158,18 +158,19 @@ def folders(tmp_path: Path, monkeypatch) -> dict[str, Any]:
     return {"files": files_root, "messages": messages_root, "private": private, "reached": reached}
 
 
-def test_attachment_roots_fall_back_to_the_files_roots(monkeypatch, folders) -> None:
+def test_attachments_are_disabled_by_default_even_when_files_roots_are_set(monkeypatch, folders) -> None:
     _configure(monkeypatch, "full_access", APPLE_FILES_MCP_ALLOWED_ROOTS=str(folders["files"]))
 
-    with pytest.raises(BridgeReached):
-        tools.messages_send_attachment("+15550000000", str(folders["files"] / "shared.txt"))
-    refused = tools.messages_send_attachment("+15550000000", str(folders["private"] / "secret.txt"))
+    shared = tools.messages_send_attachment("+15550000000", str(folders["files"] / "shared.txt"))
+    private = tools.messages_send_attachment("+15550000000", str(folders["private"] / "secret.txt"))
 
-    assert refused.ok is False and refused.error.error_code == "PATH_NOT_ALLOWED"
-    assert folders["reached"] == ["outgoing_transfers"]
+    assert shared.ok is False and shared.error.error_code == "PATH_NOT_ALLOWED"
+    assert "APPLE_MESSAGES_MCP_ALLOWED_ROOTS" in shared.error.message
+    assert private.ok is False and private.error.error_code == "PATH_NOT_ALLOWED"
+    assert folders["reached"] == []
 
 
-def test_messages_roots_replace_the_files_roots(monkeypatch, folders) -> None:
+def test_messages_roots_opt_in_allows_only_configured_messages_folders(monkeypatch, folders) -> None:
     _configure(
         monkeypatch,
         "full_access",
@@ -185,12 +186,13 @@ def test_messages_roots_replace_the_files_roots(monkeypatch, folders) -> None:
     assert folders["reached"] == ["outgoing_transfers"]
 
 
-def test_blank_messages_roots_fall_back_like_unset(monkeypatch, folders) -> None:
+def test_blank_messages_roots_keep_attachments_disabled(monkeypatch, folders) -> None:
     # Claude Desktop bundles pass "" when the setting is left empty.
     _configure(monkeypatch, "full_access", APPLE_FILES_MCP_ALLOWED_ROOTS=str(folders["files"]), APPLE_MESSAGES_MCP_ALLOWED_ROOTS="")
-    refused = tools.messages_send_attachment("+15550000000", str(folders["private"] / "secret.txt"))
+    refused = tools.messages_send_attachment("+15550000000", str(folders["files"] / "shared.txt"))
     assert refused.ok is False and refused.error.error_code == "PATH_NOT_ALLOWED"
-    assert load_settings().allowed_roots == (folders["files"],)
+    assert load_settings().allowed_roots == ()
+    assert folders["reached"] == []
 
 
 ESCAPES = {
@@ -204,7 +206,7 @@ ESCAPES = {
 
 @pytest.mark.parametrize("escape", sorted(ESCAPES))
 def test_attachment_escapes_through_the_tool_are_refused(monkeypatch, folders, escape) -> None:
-    _configure(monkeypatch, "full_access", APPLE_FILES_MCP_ALLOWED_ROOTS=str(folders["files"]))
+    _configure(monkeypatch, "full_access", APPLE_MESSAGES_MCP_ALLOWED_ROOTS=str(folders["files"]))
 
     result = tools.messages_send_attachment("+15550000000", ESCAPES[escape](folders["files"], folders["private"]))
 
@@ -221,3 +223,65 @@ def test_required_confirmation_without_forms_blocks_messages_sends(monkeypatch):
         error = json.loads(outcomes[action])["result"]["error"]
         assert error["error_code"] == "CONFIRMATION_UNAVAILABLE"
         assert "APPLE_MESSAGES_MCP_CONFIRM_SENDS" in error["message"]
+
+
+def test_attachment_tool_refuses_fifo_and_relative_paths(monkeypatch, folders) -> None:
+    import os
+
+    _configure(monkeypatch, "full_access", APPLE_MESSAGES_MCP_ALLOWED_ROOTS=str(folders["files"]))
+    fifo = folders["files"] / "named-pipe"
+    os.mkfifo(fifo)
+    monkeypatch.chdir(folders["files"])
+
+    fifo_result = tools.messages_send_attachment("+15550000000", str(fifo))
+    rel_result = tools.messages_send_attachment("+15550000000", "shared.txt")
+
+    assert fifo_result.ok is False and fifo_result.error.error_code == "FILE_NOT_FOUND"
+    assert rel_result.ok is False and rel_result.error.error_code == "INVALID_INPUT"
+    assert folders["reached"] == []
+
+
+def test_attachment_tool_stages_privately_and_fails_closed_while_text_send_works(monkeypatch, tmp_path) -> None:
+    import stat
+
+    home = tmp_path / "home"
+    allowed = (tmp_path / "allowed").resolve()
+    allowed.mkdir()
+    sample = allowed / "note.txt"
+    sample.write_text("verified-content")
+
+    sent_scripts: list[str] = []
+
+    def fake_run(command, **kwargs):
+        script = command[-1]
+        if "every file transfer" in script:
+            output = f"t-1\t{sample.name}\tfinished\n" if sent_scripts else ""
+            return subprocess.CompletedProcess(command, 0, output, "")
+        sent_scripts.append(script)
+        return subprocess.CompletedProcess(command, 0, "iMessage", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    # Normal text message works with no attachment roots configured.
+    _configure(monkeypatch, "full_access")
+    text_result = tools.messages_send_message("+15550000000", "hello")
+    assert text_result.ok is True and text_result.sent is True
+    assert len(sent_scripts) == 1
+
+    # Missing staging directory fails closed when opted in.
+    sent_scripts.clear()
+    _configure(monkeypatch, "full_access", APPLE_MESSAGES_MCP_ALLOWED_ROOTS=str(allowed))
+    stage_fail = tools.messages_send_attachment("+15550000000", str(sample))
+    assert stage_fail.ok is False and stage_fail.error.error_code == "STAGING_FAILED"
+    assert sent_scripts == []
+
+    # With private staging available, verified bytes are staged privately and sent.
+    (home / "Library" / "Messages" / "Attachments").mkdir(parents=True)
+    ok_result = tools.messages_send_attachment("+15550000000", str(sample))
+    assert ok_result.ok is True and ok_result.sent is True
+    assert len(sent_scripts) == 1
+    staged_path = Path(next(line.split('"')[1] for line in sent_scripts[0].splitlines() if "send POSIX file" in line))
+    assert staged_path != sample
+    assert staged_path.read_text() == "verified-content"
+    assert stat.S_IMODE(staged_path.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(staged_path.stat().st_mode) == 0o600

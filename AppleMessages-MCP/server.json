@@ -36,7 +36,7 @@
         },
         {
           "name": "APPLE_MESSAGES_MCP_ALLOWED_ROOTS",
-          "description": "Comma-separated folders messages_send_attachment may send files from. Unset uses APPLE_FILES_MCP_ALLOWED_ROOTS, then the default folders.",
+          "description": "Comma-separated folders messages_send_attachment may send files from. Unset disables attachments.",
           "isRequired": false,
           "format": "string"
         }

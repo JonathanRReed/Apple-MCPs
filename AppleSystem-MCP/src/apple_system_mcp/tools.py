@@ -1,18 +1,23 @@
 from __future__ import annotations
 
+import contextlib
 import json
+import unicodedata
 from typing import Annotated, Literal
 
+from anyio.to_thread import run_sync
 from mcp.server.mcpserver import Context
 from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
 from pydantic import Field
 
+from apple_mcp_common.confirmation import ConfirmationError, confirmation_required, require_approval
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.runtime import notify_resources_changed, require_loopback_host
 from apple_mcp_common.safety import safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
 from apple_system_mcp.config import load_settings
 from apple_system_mcp.models import (
+    AppRecord,
     ClipboardResponse,
     ErrorResponse,
     FocusStatusResponse,
@@ -32,28 +37,41 @@ from apple_system_mcp.models import (
     ToolError,
 )
 from apple_system_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed
-from apple_system_mcp.system_bridge import SettingMutation, SystemBridgeError, build_bridge
+from apple_system_mcp.system_bridge import SettingMutation, SystemBridge, SystemBridgeError, build_bridge
 
-_GUI_APPLICATION_DESCRIPTION = "Name of a running application to target, for example Safari. Omit both application and bundle_id to target the frontmost app."
-_GUI_BUNDLE_ID_DESCRIPTION = "Bundle identifier of a running application, for example com.apple.Safari. Takes precedence over application."
-_GUI_INPUT_REQUIREMENT = (
-    " Requires application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS "
-    "(comma-separated bundle ids; GUI input is off while it is empty). Input is never sent to the frontmost app implicitly. "
-    "Terminals, script editors and automation apps are always refused, even if allow-listed."
+_GUI_REQUIREMENT = (
+    " Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id "
+    "naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS "
+    "(comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. "
+    "Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
+)
+_OPEN_REQUIREMENT = (
+    " Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id "
+    "whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS "
+    "(comma-separated bundle ids; off while empty). "
+    "Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
 )
 _GUI_INPUT_APPLICATION_DESCRIPTION = (
-    "Name of a running application to send input to, for example TextEdit. Provide application or bundle_id; "
+    "Name of a running application to target, for example TextEdit. Provide application or bundle_id; "
     "the app's bundle id must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
 )
 _GUI_INPUT_BUNDLE_ID_DESCRIPTION = (
-    "Bundle identifier of a running application to send input to, for example com.apple.TextEdit. Takes precedence over application. "
+    "Bundle identifier of a running application to target, for example com.apple.TextEdit. Takes precedence over application. "
+    "Provide application or bundle_id; it must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
+)
+_OPEN_APPLICATION_DESCRIPTION = (
+    "Application name to open, for example Safari. Provide application or bundle_id; "
+    "the app's bundle id must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
+)
+_OPEN_BUNDLE_ID_DESCRIPTION = (
+    "Application bundle identifier to open, for example com.apple.Safari. Takes precedence over application. "
     "Provide application or bundle_id; it must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
 )
 
 SERVER_INSTRUCTIONS = (
     "Use this server for macOS system context and control. "
     + untrusted_content_note("Clipboard contents and text read from other apps")
-    + " Search here when the user wants battery state, the frontmost app, running applications, clipboard access, local notifications, truthful Focus support metadata, application launch, assistant-relevant macOS settings reads or writes, or bounded GUI fallback automation for the frontmost app."
+    + " Search here when the user wants battery state, the frontmost app, running applications, clipboard access, local notifications, truthful Focus support metadata, assistant-relevant macOS settings reads or writes, or opt-in full_access app launch and GUI automation for allow-listed apps."
 )
 
 mcp = AppleMCPServer("Apple System MCP", env_prefix="APPLE_SYSTEM_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
@@ -65,6 +83,51 @@ def _bridge():
 
 def _error_response(error_code: str, message: str, suggestion: str | None = None) -> ErrorResponse:
     return ErrorResponse(error=ToolError(error_code=error_code, message=message, suggestion=suggestion))
+
+
+def _exception_response(exc: ConfirmationError | SafetyError | SystemBridgeError) -> ErrorResponse:
+    if isinstance(exc, ConfirmationError):
+        return _error_response(exc.code, str(exc), exc.suggestion)
+    return _error_response(exc.error_code, exc.message, exc.suggestion)
+
+
+def _quote_detail(value: str) -> str:
+    # Show the whole value the user is approving, with control characters escaped.
+    return "".join(
+        char if unicodedata.category(char)[0] != "C" and char not in "\u2028\u2029"
+        else f"\\u{ord(char):04x}"
+        for char in json.dumps(value, ensure_ascii=False)
+    )
+
+
+def _system_action_question(
+    prompt: str,
+    *,
+    target: AppRecord,
+    details: list[tuple[str, str]] | None = None,
+) -> str:
+    lines = [
+        prompt,
+        f"Application: {_quote_detail(target.name)}",
+        f"Bundle ID: {_quote_detail(target.bundle_id or '(unknown)')}",
+    ]
+    for label, value in details or []:
+        lines.append(f"{label}: {_quote_detail(value)}")
+    return "\n".join(lines)
+
+
+def _ensure_confirmation_available() -> None:
+    try:
+        confirmation_required(SAFETY_ENV_VAR, True)
+    except ConfirmationError as exc:
+        if exc.code == "CONFIRMATION_UNAVAILABLE":
+            raise ConfirmationError(
+                "CONFIRMATION_UNAVAILABLE",
+                "App launch and GUI actions require per-action user confirmation, "
+                "but this client cannot show a confirmation form.",
+                "Use an MCP client with form elicitation support to confirm each app-launch or GUI action.",
+            ) from None
+        raise
 
 
 def _resource_json(value: object) -> str:
@@ -187,13 +250,13 @@ def system_health() -> HealthResponse:
                 "set_reduce_transparency",
                 "set_clipboard",
                 "show_notification",
-                "open_application",
-                "gui_list_menu_bar_items",
             ]
         )
-    if settings.safety_mode in {"safe_manage", "full_access"} and settings.gui_allowed_apps:
+    if settings.safety_mode == "full_access" and SystemBridge.effective_allowed_apps(settings.gui_allowed_apps):
         capabilities.extend(
             [
+                "open_application",
+                "gui_list_menu_bar_items",
                 "gui_click_menu_path",
                 "gui_press_keys",
                 "gui_type_text",
@@ -228,7 +291,7 @@ def system_permission_guide() -> dict[str, object]:
         "steps": [
             "Read-only system tools usually work without a prompt.",
             "If System Events prompts for permission, approve the macOS automation request.",
-            "GUI fallback tools require Accessibility access for the host app in System Settings -> Privacy & Security -> Accessibility.",
+            "App launch and GUI tools require APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, an operator allowlist in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS, per-action confirmation, and Accessibility access for GUI tools in System Settings -> Privacy & Security -> Accessibility.",
             "Settings inspection tools read macOS preference domains through the defaults system.",
             "Focus support is best-effort and truthful on unsigned local installs, and this MCP does not claim Notification Center history support where macOS does not expose it cleanly.",
             "If clipboard or notification behavior is blocked, re-open the host app after granting access.",
@@ -602,17 +665,31 @@ def system_set_reduce_transparency(enabled: Annotated[bool, Field(description="T
 
 @mcp.tool(
     title="List Menu Bar Items",
-    description="List the top-level menu bar items for an application. This is a GUI fallback tool.",
+    description="List the top-level menu bar items for a named allow-listed application. This is a GUI fallback tool." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True, open_world_hint=True),
     structured_output=True,
 )
 def system_gui_list_menu_bar_items(
-    application: Annotated[str | None, Field(description=_GUI_APPLICATION_DESCRIPTION)] = None,
-    bundle_id: Annotated[str | None, Field(description=_GUI_BUNDLE_ID_DESCRIPTION)] = None,
+    application: Annotated[str | None, Field(description=_GUI_INPUT_APPLICATION_DESCRIPTION)] = None,
+    bundle_id: Annotated[str | None, Field(description=_GUI_INPUT_BUNDLE_ID_DESCRIPTION)] = None,
 ) -> GuiMenuItemsResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_list_menu_bar_items")
-        target_app, items = _bridge().gui_list_menu_bar_items(application=application, bundle_id=bundle_id)
+        SystemBridge.validate_allowed_target_inputs(application=application, bundle_id=bundle_id)
+        _ensure_confirmation_available()
+        bridge = _bridge()
+        target = bridge.prepare_gui_target(application=application, bundle_id=bundle_id)
+        question = _system_action_question(
+            "Activate this application and list its menu bar items?",
+            target=target,
+        )
+        require_approval(
+            question,
+            "system_gui_list_menu_bar_items",
+            application=target.name,
+            bundle_id=target.bundle_id,
+        )
+        target_app, items = bridge.gui_list_menu_bar_items(application=None, bundle_id=target.bundle_id)
         return GuiMenuItemsResponse(
             application=target_app.name,
             bundle_id=target_app.bundle_id,
@@ -620,13 +697,13 @@ def system_gui_list_menu_bar_items(
             menu_bar_items=items,
             count=len(items),
         )
-    except (SafetyError, SystemBridgeError) as exc:
-        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except (ConfirmationError, SafetyError, SystemBridgeError) as exc:
+        return _exception_response(exc)
 
 
 @mcp.tool(
     title="Click Menu Path",
-    description="Click a menu path in a named application, for example ['File', 'New Window']. This is a GUI fallback tool." + _GUI_INPUT_REQUIREMENT,
+    description="Click a menu path in a named application, for example ['File', 'New Window']. This is a GUI fallback tool." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -637,7 +714,24 @@ def system_gui_click_menu_path(
 ) -> GuiActionResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_click_menu_path")
-        target_app = _bridge().gui_click_menu_path(menu_path=menu_path, application=application, bundle_id=bundle_id)
+        SystemBridge.validate_gui_menu_path(menu_path)
+        SystemBridge.validate_allowed_target_inputs(application=application, bundle_id=bundle_id)
+        _ensure_confirmation_available()
+        bridge = _bridge()
+        target = bridge.prepare_gui_target(application=application, bundle_id=bundle_id)
+        question = _system_action_question(
+            "Click this menu path?",
+            target=target,
+            details=[("Menu path", " > ".join(menu_path))],
+        )
+        require_approval(
+            question,
+            "system_gui_click_menu_path",
+            application=target.name,
+            bundle_id=target.bundle_id,
+            menu_path=menu_path,
+        )
+        target_app = bridge.gui_click_menu_path(menu_path=menu_path, application=None, bundle_id=target.bundle_id)
         return GuiActionResponse(
             action="click_menu_path",
             application=target_app.name,
@@ -647,13 +741,13 @@ def system_gui_click_menu_path(
             selector_type="menu_path",
             value=menu_path,
         )
-    except (SafetyError, SystemBridgeError) as exc:
-        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except (ConfirmationError, SafetyError, SystemBridgeError) as exc:
+        return _exception_response(exc)
 
 
 @mcp.tool(
     title="Press Keys",
-    description="Press a key or key chord in a named application. This is a GUI fallback tool." + _GUI_INPUT_REQUIREMENT,
+    description="Press a key or key chord in a named application. This is a GUI fallback tool." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -665,7 +759,28 @@ def system_gui_press_keys(
 ) -> GuiActionResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_press_keys")
-        target_app = _bridge().gui_press_keys(key=key, modifiers=modifiers, application=application, bundle_id=bundle_id)
+        key_value, normalized_modifiers, _ = SystemBridge.validate_gui_press_keys(key, modifiers)
+        SystemBridge.validate_allowed_target_inputs(application=application, bundle_id=bundle_id)
+        _ensure_confirmation_available()
+        bridge = _bridge()
+        target = bridge.prepare_gui_target(application=application, bundle_id=bundle_id)
+        details = [("Key", key_value)]
+        if normalized_modifiers:
+            details.append(("Modifiers", ", ".join(normalized_modifiers)))
+        question = _system_action_question(
+            "Press keys in this application?",
+            target=target,
+            details=details,
+        )
+        require_approval(
+            question,
+            "system_gui_press_keys",
+            application=target.name,
+            bundle_id=target.bundle_id,
+            key=key_value,
+            modifiers=normalized_modifiers,
+        )
+        target_app = bridge.gui_press_keys(key=key, modifiers=modifiers, application=None, bundle_id=target.bundle_id)
         value: bool | str | list[str] | None = key
         if modifiers:
             value = [key, *modifiers]
@@ -678,13 +793,13 @@ def system_gui_press_keys(
             selector_type="keystroke",
             value=value,
         )
-    except (SafetyError, SystemBridgeError) as exc:
-        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except (ConfirmationError, SafetyError, SystemBridgeError) as exc:
+        return _exception_response(exc)
 
 
 @mcp.tool(
     title="Type Text",
-    description="Type text into the focused control of a named application. This is a GUI fallback tool." + _GUI_INPUT_REQUIREMENT,
+    description="Type text into the focused control of a named application. This is a GUI fallback tool." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -695,7 +810,23 @@ def system_gui_type_text(
 ) -> GuiActionResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_type_text")
-        target_app = _bridge().gui_type_text(text=text, application=application, bundle_id=bundle_id)
+        SystemBridge.validate_allowed_target_inputs(application=application, bundle_id=bundle_id)
+        _ensure_confirmation_available()
+        bridge = _bridge()
+        target = bridge.prepare_gui_target(application=application, bundle_id=bundle_id)
+        question = _system_action_question(
+            "Type text into this application?",
+            target=target,
+            details=[("Text", text)],
+        )
+        require_approval(
+            question,
+            "system_gui_type_text",
+            application=target.name,
+            bundle_id=target.bundle_id,
+            text=text,
+        )
+        target_app = bridge.gui_type_text(text=text, application=None, bundle_id=target.bundle_id)
         return GuiActionResponse(
             action="type_text",
             application=target_app.name,
@@ -704,13 +835,13 @@ def system_gui_type_text(
             selector_type="text",
             value=text,
         )
-    except (SafetyError, SystemBridgeError) as exc:
-        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except (ConfirmationError, SafetyError, SystemBridgeError) as exc:
+        return _exception_response(exc)
 
 
 @mcp.tool(
     title="Click Button",
-    description="Click a named button in the front window of a named application. This is a GUI fallback tool." + _GUI_INPUT_REQUIREMENT,
+    description="Click a named button in the front window of a named application. This is a GUI fallback tool." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -723,7 +854,32 @@ def system_gui_click_button(
 ) -> GuiActionResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_click_button")
-        target_app = _bridge().gui_click_button(label=label, description=description, index=index, application=application, bundle_id=bundle_id)
+        SystemBridge.validate_gui_click_button(label=label, description=description, index=index)
+        SystemBridge.validate_allowed_target_inputs(application=application, bundle_id=bundle_id)
+        _ensure_confirmation_available()
+        bridge = _bridge()
+        target = bridge.prepare_gui_target(application=application, bundle_id=bundle_id)
+        details: list[tuple[str, str]] = []
+        if label:
+            details.append(("Button label", label))
+        elif description:
+            details.append(("Button description", description))
+        details.append(("Index", str(index)))
+        question = _system_action_question(
+            "Click this button?",
+            target=target,
+            details=details,
+        )
+        require_approval(
+            question,
+            "system_gui_click_button",
+            application=target.name,
+            bundle_id=target.bundle_id,
+            label=label,
+            description=description,
+            index=index,
+        )
+        target_app = bridge.gui_click_button(label=label, description=description, index=index, application=None, bundle_id=target.bundle_id)
         selector_type = "button_name" if label else "button_description"
         target_value = label or description
         return GuiActionResponse(
@@ -735,13 +891,13 @@ def system_gui_click_button(
             selector_type=selector_type,
             value=target_value,
         )
-    except (SafetyError, SystemBridgeError) as exc:
-        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except (ConfirmationError, SafetyError, SystemBridgeError) as exc:
+        return _exception_response(exc)
 
 
 @mcp.tool(
     title="Choose Pop-Up Value",
-    description="Choose a value from a named pop-up button in the front window of a named application. This is a GUI fallback tool." + _GUI_INPUT_REQUIREMENT,
+    description="Choose a value from a named pop-up button in the front window of a named application. This is a GUI fallback tool." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -754,7 +910,32 @@ def system_gui_choose_popup_value(
 ) -> GuiActionResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_choose_popup_value")
-        target_app = _bridge().gui_choose_popup_value(label=label, value=value, description=description, application=application, bundle_id=bundle_id)
+        SystemBridge.validate_gui_choose_popup(label=label, description=description)
+        SystemBridge.validate_allowed_target_inputs(application=application, bundle_id=bundle_id)
+        _ensure_confirmation_available()
+        bridge = _bridge()
+        target = bridge.prepare_gui_target(application=application, bundle_id=bundle_id)
+        details: list[tuple[str, str]] = []
+        if label:
+            details.append(("Pop-up label", label))
+        elif description:
+            details.append(("Pop-up description", description))
+        details.append(("Value", value))
+        question = _system_action_question(
+            "Choose this pop-up menu value?",
+            target=target,
+            details=details,
+        )
+        require_approval(
+            question,
+            "system_gui_choose_popup_value",
+            application=target.name,
+            bundle_id=target.bundle_id,
+            label=label,
+            description=description,
+            value=value,
+        )
+        target_app = bridge.gui_choose_popup_value(label=label, value=value, description=description, application=None, bundle_id=target.bundle_id)
         selector_type = "popup_name" if label else "popup_description"
         return GuiActionResponse(
             action="choose_popup_value",
@@ -765,8 +946,8 @@ def system_gui_choose_popup_value(
             selector_type=selector_type,
             value=value,
         )
-    except (SafetyError, SystemBridgeError) as exc:
-        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except (ConfirmationError, SafetyError, SystemBridgeError) as exc:
+        return _exception_response(exc)
 
 
 @mcp.tool(
@@ -803,25 +984,42 @@ def system_show_notification(
         return _error_response(exc.error_code, exc.message, exc.suggestion)
 
 
+def _open_application_sync(application: str | None = None, bundle_id: str | None = None) -> AppRecord:
+    ensure_action_allowed("system_open_application")
+    SystemBridge.validate_allowed_target_inputs(application=application, bundle_id=bundle_id, reject_paths=True)
+    _ensure_confirmation_available()
+    bridge = _bridge()
+    target = bridge.prepare_open_target(application=application, bundle_id=bundle_id)
+    assert target.bundle_id is not None
+    question = _system_action_question("Open this application?", target=target)
+    require_approval(
+        question,
+        "system_open_application",
+        application=target.name,
+        bundle_id=target.bundle_id,
+    )
+    return bridge.open_application(application=None, bundle_id=target.bundle_id)
+
+
 @mcp.tool(
     title="Open Application",
-    description="Open an application by name using macOS.",
+    description="Open an allow-listed application by name or bundle identifier on macOS." + _OPEN_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 async def system_open_application(
-    application: Annotated[str | None, Field(description="Application name to open, for example Safari. Provide application or bundle_id.")] = None,
-    bundle_id: Annotated[str | None, Field(description="Application bundle identifier, for example com.apple.Safari. Takes precedence over application.")] = None,
+    application: Annotated[str | None, Field(description=_OPEN_APPLICATION_DESCRIPTION)] = None,
+    bundle_id: Annotated[str | None, Field(description=_OPEN_BUNDLE_ID_DESCRIPTION)] = None,
     ctx: Context | None = None,
 ) -> OpenAppResponse | ErrorResponse:
     try:
-        ensure_action_allowed("system_open_application")
-        opened_application = _bridge().open_application(application=application, bundle_id=bundle_id)
+        opened_application = await run_sync(_open_application_sync, application, bundle_id)
         if ctx is not None:
-            await notify_resources_changed(ctx)
+            with contextlib.suppress(ValueError):
+                await notify_resources_changed(ctx)
         return OpenAppResponse(opened=True, application=opened_application.name, bundle_id=opened_application.bundle_id)
-    except (SafetyError, SystemBridgeError) as exc:
-        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except (ConfirmationError, SafetyError, SystemBridgeError) as exc:
+        return _exception_response(exc)
 
 
 def _serialize_prompt_messages(messages: list[PromptMessage]) -> list[dict[str, object]]:

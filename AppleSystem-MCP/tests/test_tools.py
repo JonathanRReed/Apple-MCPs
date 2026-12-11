@@ -2,6 +2,7 @@ from apple_system_mcp import tools
 
 
 def test_system_health_respects_safety_mode(monkeypatch):
+    monkeypatch.delenv("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", raising=False)
     monkeypatch.setenv("APPLE_SYSTEM_MCP_SAFETY_MODE", "safe_readonly")
     tools.load_settings.cache_clear()
 
@@ -9,21 +10,45 @@ def test_system_health_respects_safety_mode(monkeypatch):
 
     assert "get_settings_snapshot" in readonly.capabilities
     assert "set_appearance_mode" not in readonly.capabilities
+    assert "open_application" not in readonly.capabilities
+    assert "gui_list_menu_bar_items" not in readonly.capabilities
     assert "gui_press_keys" not in readonly.capabilities
 
     monkeypatch.setenv("APPLE_SYSTEM_MCP_SAFETY_MODE", "safe_manage")
+    monkeypatch.setenv("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", "com.apple.TextEdit")
     tools.load_settings.cache_clear()
 
     manage = tools.system_health()
 
     assert "set_appearance_mode" in manage.capabilities
-    assert "gui_list_menu_bar_items" in manage.capabilities
+    assert "set_clipboard" in manage.capabilities
+    assert "show_notification" in manage.capabilities
+    assert "open_application" not in manage.capabilities
+    assert "gui_list_menu_bar_items" not in manage.capabilities
     assert "gui_press_keys" not in manage.capabilities
+
+    monkeypatch.setenv("APPLE_SYSTEM_MCP_SAFETY_MODE", "full_access")
+    monkeypatch.delenv("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", raising=False)
+    tools.load_settings.cache_clear()
+
+    full_empty = tools.system_health()
+    assert "open_application" not in full_empty.capabilities
+    assert "gui_press_keys" not in full_empty.capabilities
+
+    monkeypatch.setenv("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", "com.apple.Terminal,com.1password.1password")
+    tools.load_settings.cache_clear()
+
+    full_only_refused = tools.system_health()
+    assert "open_application" not in full_only_refused.capabilities
+    assert "gui_press_keys" not in full_only_refused.capabilities
 
     monkeypatch.setenv("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", "com.apple.TextEdit")
     tools.load_settings.cache_clear()
 
-    assert "gui_press_keys" in tools.system_health().capabilities
+    full_allowed = tools.system_health()
+    assert "open_application" in full_allowed.capabilities
+    assert "gui_list_menu_bar_items" in full_allowed.capabilities
+    assert "gui_press_keys" in full_allowed.capabilities
 
 
 def teardown_function():

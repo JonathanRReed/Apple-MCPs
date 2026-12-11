@@ -36,7 +36,6 @@ READ_ONLY_ACTIONS = {
 MANAGE_ACTIONS = {
     "system_set_clipboard",
     "system_show_notification",
-    "system_open_application",
     "system_set_appearance_mode",
     "system_set_show_all_extensions",
     "system_set_show_hidden_files",
@@ -47,6 +46,10 @@ MANAGE_ACTIONS = {
     "system_set_reduce_motion",
     "system_set_increase_contrast",
     "system_set_reduce_transparency",
+}
+
+FULL_ACCESS_ACTIONS = {
+    "system_open_application",
     "system_gui_list_menu_bar_items",
     "system_gui_click_menu_path",
     "system_gui_press_keys",
@@ -62,8 +65,11 @@ def ensure_action_allowed(action: str) -> None:
         return
     if action in MANAGE_ACTIONS and safety_mode in {"safe_manage", "full_access"}:
         return
+    if action in FULL_ACCESS_ACTIONS and safety_mode == "full_access":
+        return
+    required_mode = "full_access" if action in FULL_ACCESS_ACTIONS else "safe_manage"
     raise SafetyError(
         error_code="SAFETY_RESTRICTION",
         message=f"{action} is not allowed while {SAFETY_ENV_VAR}={safety_mode}.",
-        suggestion=safety_block_suggestion(SAFETY_ENV_VAR, "safe_manage", safety_mode),
+        suggestion=safety_block_suggestion(SAFETY_ENV_VAR, required_mode, safety_mode),
     )

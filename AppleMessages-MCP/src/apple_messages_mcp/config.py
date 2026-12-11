@@ -7,6 +7,7 @@ from typing import Literal, cast
 from apple_mcp_common.confirmation import confirmation_enabled
 
 CONFIRMATION_ENV_VAR = "APPLE_MESSAGES_MCP_CONFIRM_SENDS"
+ALLOWED_ROOTS_ENV_VAR = "APPLE_MESSAGES_MCP_ALLOWED_ROOTS"
 
 SafetyMode = Literal["safe_readonly", "safe_manage", "full_access"]
 VALID_SAFETY_MODES = frozenset({"safe_readonly", "safe_manage", "full_access"})
@@ -24,24 +25,17 @@ class Settings:
     confirm_sends: bool = False
 
 
-def _default_roots() -> tuple[Path, ...]:
-    home = Path.home()
-    candidates = (
-        home / "Desktop",
-        home / "Documents",
-        home / "Downloads",
-        home / "Library" / "Mobile Documents" / "com~apple~CloudDocs",
-    )
-    existing = [path for path in candidates if path.exists()]
-    return tuple(existing or [home / "Downloads"])
-
-
-def _parse_roots(*values: str | None) -> tuple[Path, ...]:
-    for value in values:
-        roots = tuple(Path(raw.strip()).expanduser() for raw in (value or "").split(",") if raw.strip())
-        if roots:
-            return roots
-    return _default_roots()
+def _parse_roots(value: str | None) -> tuple[Path, ...]:
+    roots: list[Path] = []
+    for raw in (value or "").split(","):
+        entry = raw.strip()
+        if not entry:
+            continue
+        try:
+            roots.append(Path(entry).expanduser())
+        except RuntimeError:
+            roots.append(Path(entry))
+    return tuple(roots)
 
 
 @lru_cache(maxsize=1)
@@ -58,5 +52,5 @@ def load_settings() -> Settings:
         log_level=os.environ.get("APPLE_MESSAGES_MCP_LOG_LEVEL", "INFO").strip().upper() or "INFO",
         transport=os.environ.get("APPLE_MESSAGES_MCP_TRANSPORT", "stdio").strip().lower() or "stdio",
         confirm_sends=confirmation_enabled(CONFIRMATION_ENV_VAR),
-        allowed_roots=_parse_roots(os.environ.get("APPLE_MESSAGES_MCP_ALLOWED_ROOTS"), os.environ.get("APPLE_FILES_MCP_ALLOWED_ROOTS")),
+        allowed_roots=_parse_roots(os.environ.get(ALLOWED_ROOTS_ENV_VAR)),
     )

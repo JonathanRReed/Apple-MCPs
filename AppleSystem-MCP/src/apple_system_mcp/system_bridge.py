@@ -36,11 +36,18 @@ class SystemBridge:
             "terminal", "iterm2", "iterm", "warp", "ghostty", "kitty", "alacritty", "wezterm",
             "hyper", "rio", "tabby", "wave",
             "script editor", "script debugger", "automator", "shortcuts", "keyboard maestro",
-            "hammerspoon", "raycast", "alfred", "alfred 5",
+            "hammerspoon", "raycast", "alfred", "alfred 5", "spotlight", "launchbar", "quicksilver", "monarch",
             "visual studio code", "visual studio code - insiders", "code", "vscodium", "cursor",
             "windsurf", "xcode", "zed", "zed preview", "nova", "bbedit", "sublime text",
             "intellij idea", "intellij idea ce", "pycharm", "pycharm ce", "webstorm", "goland",
             "clion", "rider", "phpstorm", "rubymine", "datagrip", "rustrover", "fleet", "android studio",
+            "passwords", "keychain access", "1password", "1password 7", "1password 8", "bitwarden",
+            "keepassxc", "macpass", "dashlane", "lastpass", "proton pass", "enpass", "nordpass",
+            "keeper", "keeper password manager", "strongbox", "secrets", "roboform",
+            "securityagent", "coreservicesuiagent", "usernotificationcenter",
+            "localauthenticationuiagent", "universalaccessauthwarn", "authorizationhosthelper",
+            "authorizationhost", "coreauthui",
+            "loginwindow", "installer", "system settings", "system preferences",
         }
     )
     _REFUSED_BUNDLE_IDS: ClassVar[frozenset[str]] = frozenset(
@@ -50,13 +57,34 @@ class SystemBridge:
             "com.todesktop.230313mzl4w4u92", "co.zeit.hyper", "com.raphaelamorim.rio", "org.tabby",
             "com.tabby", "dev.commandline.waveterm", "com.raycast.macos", "org.hammerspoon.hammerspoon",
             "com.barebones.bbedit", "com.panic.nova", "com.google.android.studio",
+            "com.apple.spotlight", "at.obdev.launchbar", "com.blacktree.quicksilver",
+            "com.apple.passwords", "com.apple.keychainaccess", "com.bitwarden.desktop",
+            "org.keepassxc.keepassxc", "com.hicknhacksoftware.macpass", "me.proton.pass",
+            "com.markmcguill.strongbox", "com.outercorner.secrets", "com.siber.roboform",
+            "com.apple.securityagent", "com.apple.coreservicesuiagent", "com.apple.usernotificationcenter",
+            "com.apple.localauthenticationuiagent", "com.apple.localauthentication.uiagent",
+            "com.apple.universalaccessauthwarn", "com.apple.authorizationhosthelper",
+            "com.apple.authorizationhost", "com.apple.coreauthui",
+            "com.apple.loginwindow", "com.apple.installer", "com.apple.systempreferences",
         }
     )
     _REFUSED_BUNDLE_PREFIXES: ClassVar[tuple[str, ...]] = (
         "com.googlecode.iterm2", "dev.warp.", "com.mitchellh.ghostty", "com.microsoft.vscode",
         "com.vscodium", "com.exafunction.windsurf", "dev.zed.", "com.jetbrains.", "com.sublimetext.",
         "com.apple.dt.xcode", "com.apple.automator", "com.latenightsw.scriptdebugger",
-        "com.stairways.keyboardmaestro", "com.runningwithcrayons.alfred",
+        "com.stairways.keyboardmaestro", "com.runningwithcrayons.alfred", "com.monarchlauncher.",
+        "com.1password.", "com.agilebits.onepassword", "com.dashlane.", "com.lastpass.",
+        "in.sinew.enpass", "com.nordpass.", "com.callpod.keeper",
+    )
+    _REFUSED_SHORTCUTS: ClassVar[frozenset[tuple[str, frozenset[str]]]] = frozenset(
+        {
+            ("space", frozenset({"command"})),
+            ("space", frozenset({"command", "option"})),
+            ("tab", frozenset({"command"})),
+            ("tab", frozenset({"command", "shift"})),
+            ("escape", frozenset({"command", "option"})),
+            ("esc", frozenset({"command", "option"})),
+        }
     )
     # Brings the application whose bundle identifier is `targetBundle` to the front and
     # aborts unless it is frontmost. Keystrokes still go to whatever holds keyboard focus,
@@ -238,45 +266,138 @@ class SystemBridge:
 
     @classmethod
     def _is_refused_target(cls, name: str | None, bundle_id: str | None) -> bool:
-        normalized_name = (name or "").strip().lower().removesuffix(".app")
+        raw_name = (name or "").strip().rstrip("/")
+        normalized_name = raw_name.lower().removesuffix(".app")
+        basename = raw_name.rsplit("/", 1)[-1].lower().removesuffix(".app")
         normalized_bundle = (bundle_id or "").strip().lower()
-        if normalized_name in cls._REFUSED_APP_NAMES or normalized_bundle in cls._REFUSED_BUNDLE_IDS:
+        if (
+            normalized_name in cls._REFUSED_APP_NAMES
+            or basename in cls._REFUSED_APP_NAMES
+            or normalized_bundle in cls._REFUSED_BUNDLE_IDS
+        ):
             return True
         return bool(normalized_bundle) and normalized_bundle.startswith(cls._REFUSED_BUNDLE_PREFIXES)
+
+    @classmethod
+    def effective_allowed_apps(cls, allowed: frozenset[str]) -> frozenset[str]:
+        """Return configured allowlist entries excluding high-risk refused targets."""
+        return frozenset(item for item in allowed if not cls._is_refused_target(None, item))
 
     @staticmethod
     def _refused_target_error(target: str) -> SystemBridgeError:
         return SystemBridgeError(
             "TERMINAL_TARGET_REFUSED",
-            f"GUI input to '{target}' is refused. Terminals, script editors and automation apps are always refused, even if allow-listed.",
+            f"App launch and GUI input for '{target}' are refused. Terminals, script editors and automation apps are always refused, even if allow-listed. "
+            "Launchers, password managers and authorization dialogs are also refused.",
             "Use a native tool for this task, or target a different application. Adding this app to "
             f"{GUI_ALLOWED_APPS_ENV_VAR} does not change this.",
         )
 
-    def _gui_input_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
-        """Resolve the target of a GUI input action: a named, allow-listed, non-terminal application.
-
-        Clicks and keystrokes are never sent to whatever happens to be frontmost, only to an
-        application whose bundle id is in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS, and never to a
-        terminal or another app that runs typed code, even when it is allow-listed.
-        """
-        if not (application and application.strip()) and not (bundle_id and bundle_id.strip()):
+    @classmethod
+    def validate_allowed_target_inputs(
+        cls,
+        application: str | None = None,
+        bundle_id: str | None = None,
+        *,
+        reject_paths: bool = False,
+    ) -> tuple[str, str]:
+        """Validate target inputs against option injection, refused apps, and the operator allowlist."""
+        clean_app = application.strip() if application else ""
+        clean_bundle = bundle_id.strip() if bundle_id else ""
+        if not clean_app and not clean_bundle:
             raise SystemBridgeError(
                 "INVALID_INPUT",
-                "application or bundle_id is required for GUI input actions.",
-                "Name the target application; GUI input is never sent to the frontmost app implicitly.",
+                "application or bundle_id is required for app launch and GUI actions.",
+                "Name the target application or bundle identifier; actions never target the frontmost app implicitly.",
             )
-        if self._is_refused_target(application, bundle_id):
-            raise self._refused_target_error((application or bundle_id or "").strip())
+        for label, value in (("bundle_id", clean_bundle), ("application", clean_app)):
+            if not value:
+                continue
+            if "\0" in value or value.startswith("-") or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+                raise SystemBridgeError(
+                    "INVALID_INPUT",
+                    f"{label} must be an application name or bundle identifier, not a command option.",
+                    "Provide a valid application name or bundle identifier.",
+                )
+        if cls._is_refused_target(clean_app or None, clean_bundle or None):
+            raise cls._refused_target_error(clean_app or clean_bundle)
+        if reject_paths and ("/" in clean_app or "\\" in clean_app or "/" in clean_bundle or "\\" in clean_bundle):
+            raise SystemBridgeError(
+                "INVALID_INPUT",
+                "application and bundle_id must be an application name or bundle identifier, not a file path.",
+                f"Provide an application name or bundle identifier listed in {GUI_ALLOWED_APPS_ENV_VAR}.",
+            )
         allowed = load_settings().gui_allowed_apps
-        if bundle_id and bundle_id.strip().lower() not in allowed:
-            raise self._not_allowed_error(bundle_id.strip(), bundle_id.strip())
+        if not allowed:
+            target_name = clean_app or clean_bundle
+            raise cls._not_allowed_error(target_name, clean_bundle or None)
+        if clean_bundle and clean_bundle.lower() not in allowed:
+            raise cls._not_allowed_error(clean_bundle, clean_bundle)
+        return clean_app, clean_bundle
+
+    @staticmethod
+    def validate_gui_menu_path(menu_path: list[str]) -> list[str]:
+        if len(menu_path) < 2 or any(not item.strip() for item in menu_path):
+            raise SystemBridgeError(
+                "INVALID_INPUT",
+                "menu_path must contain at least two non-empty items.",
+                "Provide a top-level menu and a target item.",
+            )
+        return menu_path
+
+    @classmethod
+    def validate_gui_press_keys(cls, key: str, modifiers: list[str] | None = None) -> tuple[str, list[str], str]:
+        modifier_literals: list[str] = []
+        normalized_modifiers: list[str] = []
+        seen_modifiers: set[str] = set()
+        for modifier in modifiers or []:
+            normalized = modifier.strip().lower()
+            if normalized not in {"command", "control", "option", "shift"}:
+                raise SystemBridgeError("INVALID_INPUT", f"Unsupported modifier: {modifier}", "Use command, control, option, or shift.")
+            if normalized not in seen_modifiers:
+                seen_modifiers.add(normalized)
+                normalized_modifiers.append(normalized)
+                modifier_literals.append(f"{normalized} down")
+        key_value = key.strip()
+        if not key_value:
+            raise SystemBridgeError("INVALID_INPUT", "key must not be empty.", "Provide a printable key or supported special key name.")
+        normalized_key = key_value.lower()
+        if (normalized_key, frozenset(seen_modifiers)) in cls._REFUSED_SHORTCUTS:
+            raise SystemBridgeError(
+                "GUI_SHORTCUT_REFUSED",
+                "Global app-switching and launcher shortcuts are refused by GUI input.",
+                "Use an app-local shortcut or a native tool instead.",
+            )
+        modifier_clause = " using {" + ", ".join(modifier_literals) + "}" if modifier_literals else ""
+        return key_value, normalized_modifiers, modifier_clause
+
+    @staticmethod
+    def validate_gui_click_button(label: str | None = None, description: str | None = None, index: int = 1) -> None:
+        if not label and not description:
+            raise SystemBridgeError("INVALID_INPUT", "label or description is required.", "Provide a button label or accessibility description.")
+        if index < 1:
+            raise SystemBridgeError("INVALID_INPUT", "index must be at least 1.", "Use a positive button index.")
+
+    @staticmethod
+    def validate_gui_choose_popup(label: str | None, description: str | None = None) -> None:
+        if not label and not description:
+            raise SystemBridgeError("INVALID_INPUT", "label or description is required.", "Provide a pop-up label or accessibility description.")
+
+    def _gui_input_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
+        """Resolve the target of a GUI action: a named, allow-listed, non-refused running app.
+
+        GUI actions never target whatever happens to be frontmost, only a running application
+        whose bundle id is in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS, and never a terminal, script
+        editor, launcher, password manager, or authorization dialog, even when allow-listed.
+        """
+        clean_app, clean_bundle = self.validate_allowed_target_inputs(application=application, bundle_id=bundle_id)
+        allowed = self.effective_allowed_apps(load_settings().gui_allowed_apps)
         try:
-            target_app = self._target_application(application=application, bundle_id=bundle_id)
+            target_app = self._target_application(application=clean_app or None, bundle_id=clean_bundle or None)
         except SystemBridgeError as error:
             # System Events reports a missing process as -1719 (invalid index) or -1728.
             if any(marker in error.message for marker in ("(-1719)", "(-1728)", "get application process")):
-                target = (bundle_id or application or "").strip()
+                target = clean_bundle or clean_app
                 raise SystemBridgeError(
                     "APP_NOT_RUNNING",
                     f"'{target}' is not running, so GUI input cannot reach it.",
@@ -290,14 +411,56 @@ class SystemBridge:
             raise self._not_allowed_error(target_app.name, target_app.bundle_id)
         return target_app
 
+    def prepare_gui_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
+        return self._gui_input_target(application=application, bundle_id=bundle_id)
+
+    def _resolve_application_bundle_id(self, application: str) -> str:
+        raw = self._run_osascript(
+            [
+                "on run argv",
+                "set requestedApp to item 1 of argv",
+                "return id of application requestedApp",
+                "end run",
+            ],
+            args=[application],
+        )
+        resolved = raw.strip()
+        if not resolved or "\0" in resolved or resolved.startswith("-") or "/" in resolved or "\\" in resolved:
+            raise SystemBridgeError(
+                "APP_BUNDLE_ID_UNRESOLVED",
+                f"Could not determine a bundle identifier for '{application}'.",
+                f"Pass bundle_id explicitly and ensure it is listed in {GUI_ALLOWED_APPS_ENV_VAR}.",
+            )
+        return resolved
+
+    def prepare_open_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
+        clean_app, clean_bundle = self.validate_allowed_target_inputs(
+            application=application,
+            bundle_id=bundle_id,
+            reject_paths=True,
+        )
+        allowed = self.effective_allowed_apps(load_settings().gui_allowed_apps)
+        if clean_bundle:
+            resolved_bundle = clean_bundle
+            resolved_name = clean_app or clean_bundle
+        else:
+            resolved_bundle = self._resolve_application_bundle_id(clean_app)
+            resolved_name = clean_app
+        if self._is_refused_target(resolved_name, resolved_bundle):
+            raise self._refused_target_error(f"{resolved_name} ({resolved_bundle})")
+        if resolved_bundle.lower() not in allowed:
+            raise self._not_allowed_error(resolved_name, resolved_bundle)
+        return AppRecord(name=resolved_name, bundle_id=resolved_bundle)
+
     @staticmethod
     def _not_allowed_error(name: str, bundle_id: str | None) -> SystemBridgeError:
         bundle_value = bundle_id or "<bundle id>"
         return SystemBridgeError(
             "GUI_TARGET_NOT_ALLOWED",
-            f"GUI input to '{name}' ({bundle_id or 'no bundle id'}) is not allowed because its bundle id "
-            "is not in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS.",
-            "GUI input is off unless the user allow-lists the app. Ask the user before enabling it. "
+            f"App launch and GUI automation for '{name}' ({bundle_id or 'no bundle id'}) are not allowed because its bundle id "
+            f"is not in {GUI_ALLOWED_APPS_ENV_VAR}.",
+            "App launch and GUI actions are off unless the user sets APPLE_SYSTEM_MCP_SAFETY_MODE=full_access and allow-lists the app. "
+            "Ask the user before enabling them. "
             f"To allow it, {how_to_set(GUI_ALLOWED_APPS_ENV_VAR, bundle_value, GUI_ALLOWED_APPS_TITLE)}. "
             "The value is a comma-separated list of bundle ids, for example com.apple.TextEdit,com.apple.Safari; "
             "keep any ids already listed.",
@@ -363,13 +526,13 @@ class SystemBridge:
         )
 
     def open_application(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
-        if bundle_id and bundle_id.strip():
-            self._run("open", "-b", bundle_id.strip())
-            return self._target_application(bundle_id=bundle_id.strip())
-        if application and application.strip():
-            self._run("open", "-a", application.strip())
-            return self._target_application(application=application.strip())
-        raise SystemBridgeError("INVALID_INPUT", "application or bundle_id is required.", "Provide an application name or bundle identifier.")
+        target = self.prepare_open_target(application=application, bundle_id=bundle_id)
+        assert target.bundle_id is not None
+        self._run("open", "-b", target.bundle_id)
+        opened = self._target_application(bundle_id=target.bundle_id)
+        if self._is_refused_target(opened.name, opened.bundle_id):
+            raise self._refused_target_error(f"{opened.name} ({opened.bundle_id or 'no bundle id'})")
+        return opened
 
     def list_settings_domains(self) -> list[dict[str, str]]:
         return [
@@ -506,13 +669,13 @@ class SystemBridge:
         return {"requested_value": enabled, "observed_value": bool(observed_value), "restarted_processes": []}
 
     def gui_list_menu_bar_items(self, application: str | None = None, bundle_id: str | None = None) -> tuple[AppRecord, list[str]]:
-        target_app = self._target_application(application=application, bundle_id=bundle_id)
+        target_app = self._gui_input_target(application=application, bundle_id=bundle_id)
         raw = self._run_osascript(
             [
                 "on run argv",
                 "set appName to item 1 of argv",
-                'tell application appName to activate',
-                "delay 0.1",
+                "set targetBundle to item 2 of argv",
+                *self._FRONTMOST_GUARD,
                 'tell application "System Events"',
                 "tell process appName",
                 "set itemNames to name of every menu bar item of menu bar 1",
@@ -522,14 +685,13 @@ class SystemBridge:
                 "return itemNames as text",
                 "end run",
             ],
-            args=[target_app.name],
+            args=[target_app.name, target_app.bundle_id or ""],
             activation_target=target_app.name,
         )
         return target_app, [item.strip() for item in raw.splitlines() if item.strip()]
 
     def gui_click_menu_path(self, menu_path: list[str], application: str | None = None, bundle_id: str | None = None) -> AppRecord:
-        if len(menu_path) < 2:
-            raise SystemBridgeError("INVALID_INPUT", "menu_path must contain at least two items.", "Provide a top-level menu and a target item.")
+        self.validate_gui_menu_path(menu_path)
         target_app = self._gui_input_target(application=application, bundle_id=bundle_id)
         self._run_osascript(
             [
@@ -561,19 +723,8 @@ class SystemBridge:
         return target_app
 
     def gui_press_keys(self, key: str, modifiers: list[str] | None = None, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
-        modifier_literals: list[str] = []
-        for modifier in modifiers or []:
-            normalized = modifier.strip().lower()
-            if normalized not in {"command", "control", "option", "shift"}:
-                raise SystemBridgeError("INVALID_INPUT", f"Unsupported modifier: {modifier}", "Use command, control, option, or shift.")
-            modifier_literals.append(f"{normalized} down")
-        modifier_clause = ""
-        if modifier_literals:
-            modifier_clause = " using {" + ", ".join(modifier_literals) + "}"
+        key_value, _normalized_modifiers, modifier_clause = self.validate_gui_press_keys(key, modifiers)
         target_app = self._gui_input_target(application=application, bundle_id=bundle_id)
-        key_value = key.strip()
-        if not key_value:
-            raise SystemBridgeError("INVALID_INPUT", "key must not be empty.", "Provide a printable key or supported special key name.")
         normalized_key = key_value.lower()
         key_command = f'keystroke keyText{modifier_clause}'
         if normalized_key in self._SPECIAL_KEY_CODES:
@@ -622,10 +773,7 @@ class SystemBridge:
         application: str | None = None,
         bundle_id: str | None = None,
     ) -> AppRecord:
-        if not label and not description:
-            raise SystemBridgeError("INVALID_INPUT", "label or description is required.", "Provide a button label or accessibility description.")
-        if index < 1:
-            raise SystemBridgeError("INVALID_INPUT", "index must be at least 1.", "Use a positive button index.")
+        self.validate_gui_click_button(label=label, description=description, index=index)
         target_app = self._gui_input_target(application=application, bundle_id=bundle_id)
         self._run_osascript(
             [
@@ -665,8 +813,7 @@ class SystemBridge:
         application: str | None = None,
         bundle_id: str | None = None,
     ) -> AppRecord:
-        if not label and not description:
-            raise SystemBridgeError("INVALID_INPUT", "label or description is required.", "Provide a pop-up label or accessibility description.")
+        self.validate_gui_choose_popup(label=label, description=description)
         target_app = self._gui_input_target(application=application, bundle_id=bundle_id)
         self._run_osascript(
             [

@@ -77,31 +77,33 @@ def _load_or_create_token(path: Path) -> bytes:
     return _read_token(path)
 
 
-def load_http_token(env_prefix: str) -> bytes | None:
-    auth_var = f"{env_prefix}_HTTP_AUTH"
-    token_var = f"{env_prefix}_HTTP_TOKEN"
+def load_http_token(env_prefix: str) -> bytes:
+    prefix = env_prefix.strip()
+    if not prefix:
+        raise ValueError("Streamable HTTP requires a non-empty env_prefix for bearer authentication.")
+    auth_var = f"{prefix}_HTTP_AUTH"
+    token_var = f"{prefix}_HTTP_TOKEN"
     enabled = os.environ.get(auth_var, "").strip().lower()
     configured = os.environ.get(token_var)
     if enabled in {"0", "false", "no", "off"}:
         if configured is not None:
-            raise ValueError(f"{token_var} is set but {auth_var} turns HTTP authentication off. Set {auth_var}=1 or remove {token_var}.")
-        return None
-    # A token on its own turns authentication on, so a missing switch cannot leave the server open.
-    if enabled == "" and configured is None:
-        return None
+            raise ValueError(f"{token_var} is set and Streamable HTTP requires bearer authentication; {auth_var} cannot disable it. Set {auth_var}=1 or unset {auth_var}.")
+        raise ValueError(f"Streamable HTTP requires bearer authentication; {auth_var} cannot disable it. Remove {auth_var} or set {auth_var}=1.")
     if enabled not in {"", "1", "true", "yes", "on"}:
-        raise ValueError(f"Set {auth_var} to 1 to require a token or 0 to disable HTTP authentication.")
+        raise ValueError(f"Invalid value for {auth_var}. Streamable HTTP requires bearer authentication; leave {auth_var} unset or set it to 1.")
 
     if configured is not None:
         token = os.fsencode(configured)
         if not _valid_token(token):
             raise ValueError(f"{token_var} must contain a bearer token of 43 to 512 characters. Use openssl rand -hex 32.")
         return token
-    return _load_or_create_token(Path.home() / ".apple-mcps" / "http" / f"{env_prefix}.token")
+    return _load_or_create_token(Path.home() / ".apple-mcps" / "http" / f"{prefix}.token")
 
 
 class RequireBearerToken:
     def __init__(self, app: ASGIApp, *, token: bytes) -> None:
+        if not _valid_token(token):
+            raise ValueError("HTTP bearer token must contain 43 to 512 valid bearer characters.")
         self.app = app
         self.token = token
 

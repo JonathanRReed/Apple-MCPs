@@ -10,8 +10,8 @@ streams remain available. MCP 2026-07-28 requests still use the SDK's
 self-contained stateless request path. HTTP remains restricted to loopback addresses,
 and from 1.1.8 the `Host` and `Origin` checks are on for every loopback host, not only
 the three spellings the SDK protects by default.
-Remote access is not supported. 1.1.11 adds an opt-in bearer
-token for loopback HTTP, described in [Streamable HTTP authentication](../SECURITY.md#streamable-http-authentication).
+Remote access is not supported. Loopback HTTP requires a bearer token by
+default before session creation, described in [Streamable HTTP authentication](../SECURITY.md#streamable-http-authentication).
 
 Calendar asks the user which occurrences of a repeating event to change through
 form elicitation. It uses the SDK's `Resolve`/`Elicit` resolvers, which send the

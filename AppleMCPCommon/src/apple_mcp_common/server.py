@@ -35,8 +35,8 @@ def flag_failed_tool_result(result: CallToolResult, *, wrapped: bool) -> CallToo
 class AppleMCPServer(MCPServer[Any]):
     """MCPServer whose ``ok: false`` tool results are reported with ``isError: true``.
 
-    Its Streamable HTTP app also checks Host and Origin for every loopback host,
-    not only the three spellings the SDK protects by default.
+    Its Streamable HTTP app checks Host and Origin for every loopback host and
+    requires bearer authentication before creating or serving an HTTP session.
     """
 
     def __init__(self, *args: Any, env_prefix: str | None = None, **kwargs: Any) -> None:
@@ -47,11 +47,11 @@ class AppleMCPServer(MCPServer[Any]):
     def streamable_http_app(self, *, transport_security: TransportSecuritySettings | None = None, host: str = "127.0.0.1", **kwargs: Any) -> Starlette:
         if transport_security is None:
             transport_security = loopback_transport_security(host)
+        if not self._env_prefix or not self._env_prefix.strip():
+            raise ValueError("Streamable HTTP requires env_prefix to configure bearer authentication.")
+        token = load_http_token(self._env_prefix)
         app = super().streamable_http_app(transport_security=transport_security, host=host, **kwargs)
-        if self._env_prefix is not None:
-            token = load_http_token(self._env_prefix)
-            if token is not None:
-                app.add_middleware(RequireBearerToken, token=token)
+        app.add_middleware(RequireBearerToken, token=token)
         return app
 
     async def call_tool(

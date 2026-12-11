@@ -201,7 +201,7 @@ class CalendarBridge:
             cursor = start
             while cursor < end:
                 page_end = min(cursor + page_span, end)
-                windows.append((cursor.isoformat(timespec="seconds"), page_end.isoformat(timespec="seconds")))
+                windows.append((cursor.isoformat(), page_end.isoformat()))
                 cursor = page_end
 
         use_fallback = self._helper_read_blocked()
@@ -760,13 +760,16 @@ function run(argv) {
     }
     const events = cal.events.whose({
       startDate: {
-        _greaterThan: start,
+        // Calendar compares whole seconds. Fetch one extra second and trim it
+        // before applying the limit so the lower bound is inclusive.
+        _greaterThan: new Date(start.getTime() - 1000),
         _lessThan: end
       }
     })();
 
     events.forEach(function(evt, eventIndex) {
       const startDate = evt.startDate();
+      if (startDate < start || startDate >= end) return;
       const endDate = evt.endDate();
       const title = evt.summary() || "";
       const eventId = eventIdentifier(cal, evt, eventIndex);

@@ -23,7 +23,7 @@ class FakeBridge:
             )
         ]
 
-    def get_contact(self, contact_id: str):
+    def get_contact(self, contact_id: str, *, include_note: bool = True):
         return self.list_contacts()[0]
 
     def search_contacts(self, query: str, limit: int = 25):

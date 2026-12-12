@@ -625,6 +625,8 @@ def test_saved_routing_cannot_redirect_mail_to_a_new_address(sandbox) -> None:
         for name in ("search_contacts", "find_duplicates", "get_contact"):
             READS["contacts"].pop(name)
 
+    reads = [kwargs for domain, method, kwargs in sandbox["log"] if (domain, method) == ("contacts", "get_contact")]
+    assert reads and all(call.get("include_note") is False for call in reads)
     sends = [kwargs for domain, method, kwargs in sandbox["log"] if (domain, method) == ("mail", "send_message")]
     assert [kwargs["to"] for kwargs in sends] == [["boss@example.com"]]
 

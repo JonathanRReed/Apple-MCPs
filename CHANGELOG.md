@@ -26,6 +26,7 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ### Added
 
+- Set `APPLE_CONTACTS_MCP_NOTES=1` to read and write notes through Contacts.app while keeping other contact fields on the native backend. This requires Automation permission. A failed note read or a partial create returns `note_error`.
 - Files and Apple-Tools can replace exact text in UTF-8 files with `files_replace_text`. This requires `full_access` and a file in an allowed folder. Set `replace_all` to change more than one match.
 
 ## [1.1.11] - 2026-12-09

@@ -506,7 +506,7 @@ def test_apple_prepare_communication_uses_contact_and_preferences(monkeypatch, t
     monkeypatch.setattr(
         tools,
         "contacts_get_contact",
-        lambda contact_id: type(
+        lambda contact_id, *, include_note: type(
             "ContactResponse",
             (),
             {
@@ -569,7 +569,7 @@ def test_apple_prepare_communication_uses_contact_specific_preferences(monkeypat
     monkeypatch.setattr(
         tools,
         "contacts_get_contact",
-        lambda contact_id: type(
+        lambda contact_id, *, include_note: type(
             "ContactResponse",
             (),
             {
@@ -1070,6 +1070,8 @@ def test_resource_updates_use_current_subscription_api() -> None:
 
 
 def test_main_preserves_stateful_http_for_legacy_conformance_mode(monkeypatch, tmp_path) -> None:
+    # Conformance mode installs test tools that must not persist into other tests.
+    monkeypatch.setattr(tools, "mcp", tools.AppleMCPServer("Conformance test", env_prefix="APPLE_AGENT_MCP"))
     monkeypatch.setenv("APPLE_AGENT_MCP_TRANSPORT", "streamable-http")
     monkeypatch.setenv("APPLE_AGENT_MCP_HOST", "127.0.0.1")
     monkeypatch.setenv("APPLE_AGENT_MCP_PORT", "8765")

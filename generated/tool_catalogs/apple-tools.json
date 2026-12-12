@@ -7111,14 +7111,16 @@
         "contacts get contact"
       ],
       "argument_summary": [
-        "contact_id: string (required)"
+        "contact_id: string (required)",
+        "include_note: boolean (optional)"
       ],
       "description": "Fetch full details for an Apple Contacts record by contact_id.",
       "domain": "apple",
       "example_calls": [
         {
           "arguments": {
-            "contact_id": "example_contact_id"
+            "contact_id": "example_contact_id",
+            "include_note": false
           },
           "tool": "contacts_get_contact"
         }

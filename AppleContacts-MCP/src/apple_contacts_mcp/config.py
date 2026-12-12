@@ -18,6 +18,7 @@ class Settings:
     backend: Literal["native", "applescript"]
     helper_source: Path
     helper_build_dir: Path
+    notes_via_contacts_app: bool = False
 
 
 @lru_cache(maxsize=1)
@@ -36,4 +37,5 @@ def load_settings() -> Settings:
         backend="applescript" if os.environ.get("APPLE_CONTACTS_MCP_BACKEND", "native").strip().lower() == "applescript" else "native",
         helper_source=package_dir / "contacts_bridge.swift",
         helper_build_dir=Path(os.environ.get("APPLE_CONTACTS_MCP_HELPER_BUILD_DIR", str(Path.home() / ".apple-mcps" / "build"))).expanduser(),
+        notes_via_contacts_app=os.environ.get("APPLE_CONTACTS_MCP_NOTES", "").strip().lower() in {"1", "true", "yes", "on"},
     )

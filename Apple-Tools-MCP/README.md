@@ -191,7 +191,7 @@ Archive discovery stays within the selected account. An explicit account overrid
 - Calendar needs Calendar access
 - Reminders needs Reminders access
 - Messages needs Automation access to Messages, plus Full Disk Access for history and private attachment staging
-- Contacts needs Contacts access
+- Contacts needs Contacts access. Set `APPLE_CONTACTS_MCP_NOTES=1` to [use Contacts.app for notes](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleContacts-MCP/README.md#contact-notes). Communication tools skip note reads.
 - Contacts names on Messages responses need an explicit Contacts tool to run first (it builds the Contacts helper and asks for access); Messages reads never build the helper or ask for access, they report `contact_names_status` instead
 - Notes needs Automation access to Notes
 - Shortcuts usually works without a separate privacy prompt; it reads input files and writes run output only inside `APPLE_FILES_MCP_ALLOWED_ROOTS` unless `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS` is set

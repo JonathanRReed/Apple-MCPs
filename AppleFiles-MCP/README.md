@@ -19,6 +19,7 @@ Local MCP server for file, Finder-adjacent, and iCloud Drive workflows on macOS.
 - report local iCloud Drive availability
 - create folders
 - move or rename paths
+- replace text inside an existing UTF-8 file (`files_replace_text`, needs `safe_manage`)
 - delete files or empty folders
 - resources: `files://allowed-roots`, `files://recent`, `files://recent-locations`, `files://icloud-status`
 - prompts: `files_prepare_attachment`, `files_organize_workspace`

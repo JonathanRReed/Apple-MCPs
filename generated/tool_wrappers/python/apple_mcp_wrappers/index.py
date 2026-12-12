@@ -18,6 +18,7 @@ WRAPPER_INDEX = {
     "files/files_list_recent_locations": "apple_mcp_wrappers/files/files_list_recent_locations.py",
     "files/files_get_icloud_status": "apple_mcp_wrappers/files/files_get_icloud_status.py",
     "files/files_create_folder": "apple_mcp_wrappers/files/files_create_folder.py",
+    "files/files_replace_text": "apple_mcp_wrappers/files/files_replace_text.py",
     "files/files_move_path": "apple_mcp_wrappers/files/files_move_path.py",
     "files/files_delete_path": "apple_mcp_wrappers/files/files_delete_path.py",
     "files/files_list_prompts": "apple_mcp_wrappers/files/files_list_prompts.py",

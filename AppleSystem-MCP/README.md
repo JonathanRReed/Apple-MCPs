@@ -99,6 +99,12 @@ See [how to require a token over HTTP](https://github.com/JonathanRReed/Apple-MC
 - App launch (`system_open_application`) and all GUI tools (`system_gui_*`) are disabled in `safe_manage`. They require `APPLE_SYSTEM_MCP_SAFETY_MODE=full_access`, an explicit target in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`, and per-action user confirmation (see [GUI Input Allowlist](#gui-input-allowlist)).
 - Focus reporting is best-effort and truthful. This server does not claim Notification Center history support when macOS does not expose it cleanly on an unsigned local install.
 
+## Application Lookup
+
+Running, frontmost and installed applications are found through a small native helper that uses NSWorkspace, not through System Events, so listing apps needs no Automation permission. The helper is built on first use and needs the Xcode Command Line Tools (`xcode-select --install`). It asks for no privacy permission. Set `APPLE_SYSTEM_MCP_HELPER_BUILD_DIR` to change where it is built; the default is `~/.apple-mcps/build`.
+
+`system_open_application` launches only an application installed in `/Applications`, `/System/Applications`, `/System/Library/CoreServices`, the system App cryptex or `~/Applications`, and returns `APPLICATION_NOT_TRUSTED` for any other location. A name that ends in `.app` or contains a path is refused.
+
 ## Health And Recovery
 
 - `system_health`

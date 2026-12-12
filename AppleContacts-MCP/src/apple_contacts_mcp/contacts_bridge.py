@@ -37,6 +37,56 @@ CONTACTS_HELPER_BUNDLE = HelperBundle(
     },
 )
 
+OSASCRIPT = "/usr/bin/osascript"
+# Contacts.framework withholds notes without an Apple-granted entitlement, so on the
+# native backend notes alone go through Contacts.app. Values travel as argv, never inside the script text.
+READ_NOTE_SCRIPT = """on run argv
+tell application "Contacts"
+set theNote to note of person id (item 1 of argv)
+end tell
+if theNote is missing value then return ""
+return theNote
+end run"""
+WRITE_NOTE_SCRIPT = """on run argv
+tell application "Contacts"
+set note of person id (item 1 of argv) to (item 2 of argv)
+save
+end tell
+end run"""
+# The framework cannot save a contact that already has a note (Cocoa error 134092).
+# argv: id, first, last, organization, phone count, label/value pairs, email count, pairs.
+# A count of -1 keeps that collection; the note is never touched.
+NOTE_BLOCKED_SAVE_ERROR = "134092"
+UPDATE_FIELDS_SCRIPT = """on run argv
+tell application "Contacts"
+set p to person id (item 1 of argv)
+if item 2 of argv is not "" then set first name of p to item 2 of argv
+if item 3 of argv is not "" then set last name of p to item 3 of argv
+if item 4 of argv is not "" then set organization of p to item 4 of argv
+set i to 5
+set n to (item i of argv) as integer
+set i to i + 1
+if n > -1 then
+delete every phone of p
+repeat n times
+make new phone at end of phones of p with properties {label:item i of argv, value:item (i + 1) of argv}
+set i to i + 2
+end repeat
+end if
+set n to (item i of argv) as integer
+set i to i + 1
+if n > -1 then
+delete every email of p
+repeat n times
+make new email at end of emails of p with properties {label:item i of argv, value:item (i + 1) of argv}
+set i to i + 2
+end repeat
+end if
+save
+end tell
+end run"""
+NOTE_SUGGESTION = "Allow this app to control Contacts in System Settings > Privacy & Security > Automation."
+
 
 class ContactsBridgeError(Exception):
     def __init__(self, error_code: str, message: str, suggestion: str | None = None) -> None:
@@ -47,7 +97,9 @@ class ContactsBridgeError(Exception):
 
 
 class AppleContactsBridge:
-    def __init__(self, scripts_dir: Path, *, helper_source: Path | None = None, helper_build_dir: Path | None = None) -> None:
+    def __init__(self, scripts_dir: Path, *, helper_source: Path | None = None, helper_build_dir: Path | None = None, notes_via_contacts_app: bool = False) -> None:
+        # Opt-in (APPLE_CONTACTS_MCP_NOTES): notes go through Contacts.app, which needs Automation permission.
+        self.notes_via_contacts_app = notes_via_contacts_app and helper_source is not None
         self.scripts_dir = scripts_dir
         self.helper_source = helper_source
         self.helper_build_dir = helper_build_dir
@@ -94,7 +146,19 @@ class AppleContactsBridge:
         payload = self._run_script("list_contacts.applescript", str(bounded_limit), str(max(0, offset)))
         return [self._normalize_summary(item) for item in payload.get("items", []) if isinstance(item, dict)]
 
-    def get_contact(self, contact_id: str) -> ContactDetail:
+    def _run_note_script(self, script: str, *args: str) -> str:
+        """Run a Contacts.app script (native backend only). Failures are typed errors with a suggestion."""
+        try:
+            result = subprocess.run([OSASCRIPT, "-e", script, *args], capture_output=True, text=True, timeout=SCRIPT_TIMEOUT_SECONDS)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ContactsBridgeError("CONTACT_NOTE_UNAVAILABLE", f"Contacts.app did not answer: {type(exc).__name__}.", NOTE_SUGGESTION) from exc
+        if result.returncode != 0:
+            error_text = result.stderr.strip()[:500]
+            failure = classify_apple_event_error(error_text, "Contacts")
+            raise ContactsBridgeError("CONTACT_NOTE_UNAVAILABLE", error_text or "Contacts.app refused the request.", failure.suggestion if failure else NOTE_SUGGESTION)
+        return result.stdout.removesuffix("\n")
+
+    def get_contact(self, contact_id: str, *, include_note: bool = True) -> ContactDetail:
         payload = self._run_script("get_contact.applescript", contact_id)
         if not payload.get("found", True):
             raise ContactsBridgeError(
@@ -109,7 +173,14 @@ class AppleContactsBridge:
                 "The get_contact AppleScript did not return a contact object.",
                 "Inspect the AppleScript output and try again.",
             )
-        return self._normalize_detail(raw_contact)
+        detail = self._normalize_detail(raw_contact)
+        if include_note and self.notes_via_contacts_app:
+            try:
+                detail.note = self._run_note_script(READ_NOTE_SCRIPT, contact_id)
+            except ContactsBridgeError as exc:
+                # Say so: an unread note must not look like an empty one.
+                detail.note_error = exc.message
+        return detail
 
     def search_contacts(self, query: str, limit: int = 25) -> list[ContactSummary]:
         query_text = query.strip().lower()
@@ -170,7 +241,7 @@ class AppleContactsBridge:
                 "Use contacts_search_contacts first, then choose a specific contact_id.",
             )
 
-        detail = self.get_contact(selected.contact_id)
+        detail = self.get_contact(selected.contact_id, include_note=False)
         recipient_kind, recipient = self._choose_recipient(detail, channel, query=query)
         return ResolvedRecipientResponse(
             contact=detail,
@@ -189,6 +260,7 @@ class AppleContactsBridge:
         emails: list[ContactMethod] | None = None,
         note: str = "",
     ) -> CreateContactResponse:
+        native = self.notes_via_contacts_app
         payload = self._run_script(
             "create_contact.applescript",
             first_name,
@@ -196,10 +268,19 @@ class AppleContactsBridge:
             organization,
             self._serialize_methods(phones),
             self._serialize_methods(emails),
-            note,
+            "" if native else note,
         )
+        contact_id = str(payload.get("contact_id", ""))
+        note_error = None
+        if native and note:
+            # The contact exists by now: raising would invite a retry and a duplicate.
+            try:
+                self._run_note_script(WRITE_NOTE_SCRIPT, contact_id, note)
+            except ContactsBridgeError as exc:
+                note_error = exc.message
         return CreateContactResponse(
-            contact_id=str(payload.get("contact_id", "")),
+            note_error=note_error,
+            contact_id=contact_id,
             name=str(payload.get("name", "")),
             created=bool(payload.get("created", True)),
         )
@@ -215,22 +296,27 @@ class AppleContactsBridge:
         emails: list[ContactMethod] | None = None,
         note: str = "",
     ) -> ContactDetail:
-        payload = self._run_script(
-            "update_contact.applescript",
-            contact_id,
-            first_name,
-            last_name,
-            organization,
-            self._serialize_methods(phones) if phones is not None else NO_CHANGE_SENTINEL,
-            self._serialize_methods(emails) if emails is not None else NO_CHANGE_SENTINEL,
-            note,
-        )
+        native = self.notes_via_contacts_app
+        phone_rows = self._serialize_methods(phones) if phones is not None else NO_CHANGE_SENTINEL
+        email_rows = self._serialize_methods(emails) if emails is not None else NO_CHANGE_SENTINEL
+        try:
+            payload = self._run_script("update_contact.applescript", contact_id, first_name, last_name, organization, phone_rows, email_rows, "" if native else note)
+        except ContactsBridgeError as exc:
+            if not native or NOTE_BLOCKED_SAVE_ERROR not in exc.message:
+                raise
+            self._run_note_script(UPDATE_FIELDS_SCRIPT, contact_id, first_name, last_name, organization, *self._method_argv(phone_rows), *self._method_argv(email_rows))
+            payload = {"updated": True}
         if not payload.get("updated", False):
             raise ContactsBridgeError(
                 "UPDATE_FAILED",
                 f"Failed to update contact '{contact_id}'.",
                 "Ensure the contact exists and try again.",
             )
+        if native and note:
+            try:
+                self._run_note_script(WRITE_NOTE_SCRIPT, contact_id, note)
+            except ContactsBridgeError as exc:
+                raise ContactsBridgeError(exc.error_code, f"The other fields were saved, but the note was not: {exc.message}", exc.suggestion) from exc
         return self.get_contact(contact_id)
 
     def delete_contact(self, contact_id: str) -> DeleteContactResponse:
@@ -570,7 +656,7 @@ class AppleContactsBridge:
             return ContactsBridgeError("PERMISSION_DENIED", error_text, failure.suggestion)
         lowered = error_text.lower()
         if "notes cannot be written" in lowered:
-            return ContactsBridgeError("CONTACT_NOTE_UNAVAILABLE", error_text, "Leave note empty, or select APPLE_CONTACTS_MCP_BACKEND=applescript.")
+            return ContactsBridgeError("CONTACT_NOTE_UNAVAILABLE", error_text, "Leave note empty, set APPLE_CONTACTS_MCP_NOTES=1 to read and write notes through Contacts.app, or select APPLE_CONTACTS_MCP_BACKEND=applescript.")
         if failure is None and ("not authorized" in lowered or ("contacts" in lowered and "not allowed" in lowered)):
             return ContactsBridgeError(
                 "PERMISSION_DENIED",
@@ -770,6 +856,13 @@ class AppleContactsBridge:
             rows.append(f"{label}{METHOD_FIELD_SEPARATOR}{value}")
         return METHOD_RECORD_SEPARATOR.join(rows)
 
+    def _method_argv(self, rows: str) -> list[str]:
+        """Serialized rows as UPDATE_FIELDS_SCRIPT argv: a count (-1 keeps all), then pairs."""
+        if rows == NO_CHANGE_SENTINEL:
+            return ["-1"]
+        pairs = [row.split(METHOD_FIELD_SEPARATOR, 1) for row in rows.split(METHOD_RECORD_SEPARATOR)] if rows else []
+        return [str(len(pairs)), *(item for pair in pairs for item in pair)]
+
     def _optional_text(self, value: object) -> str | None:
         if value is None:
             return None
@@ -785,4 +878,5 @@ def build_bridge() -> AppleContactsBridge:
         settings.scripts_dir,
         helper_source=settings.helper_source if settings.backend == "native" else None,
         helper_build_dir=settings.helper_build_dir if settings.backend == "native" else None,
+        notes_via_contacts_app=settings.notes_via_contacts_app,
     )

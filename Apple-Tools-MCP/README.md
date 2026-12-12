@@ -188,7 +188,7 @@ Archive discovery stays within the selected account. An explicit account overrid
 ## macOS Permissions
 
 - Mail needs Automation access to Mail
-- Calendar needs Calendar access
+- Calendar needs Calendar access. Native Calendar gives each occurrence its own `event_id`. Use that ID unchanged and specify `scope` when editing or deleting a repeating event.
 - Reminders needs Reminders access
 - Messages needs Automation access to Messages, plus Full Disk Access for history and private attachment staging
 - Contacts needs Contacts access. Set `APPLE_CONTACTS_MCP_NOTES=1` to [use Contacts.app for notes](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleContacts-MCP/README.md#contact-notes). Communication tools skip note reads.

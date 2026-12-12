@@ -18,6 +18,7 @@ from apple_calendar_mcp.models import EventDetail, RecurrenceInfo
 
 SERIES_START = "2026-11-03T16:00:00Z"
 PICKED = "2026-11-17T16:00:00Z"
+OCCURRENCE = f"occurrence::series-1@{PICKED}"
 
 
 class SeriesBridge:
@@ -31,17 +32,17 @@ class SeriesBridge:
         self.updates: list[dict[str, Any]] = []
 
     def get_event(self, event_id: str) -> EventDetail:
-        in_series = event_id in {"series-1", "detached-1"}
+        in_series = event_id in {"series-1", "detached-1", OCCURRENCE}
         return EventDetail(
             event_id=event_id,
             title="Standup" if in_series else "Dentist",
             calendar_id="calendar-1",
             calendar_name="Work",
-            start=PICKED if event_id == "detached-1" else SERIES_START,
+            start=PICKED if event_id in {"detached-1", OCCURRENCE} else SERIES_START,
             end=SERIES_START,
             all_day=False,
             recurring=in_series,
-            recurrence_rule=RecurrenceInfo(frequency="weekly", interval=1, end_date=None) if event_id == "series-1" else None,
+            recurrence_rule=RecurrenceInfo(frequency="weekly", interval=1, end_date=None) if event_id in {"series-1", OCCURRENCE} else None,
         )
 
     def _require_scope(self, event_id: str, scope: str | None, verb: str) -> None:
@@ -193,3 +194,22 @@ def test_the_choice_is_not_an_input_the_model_can_fill() -> None:
         assert "choice" not in properties
         assert properties["scope"]["anyOf"][0]["enum"] == ["occurrence", "following", "series"]
         assert "occurrence_start_iso" in properties
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+@pytest.mark.parametrize("action", ["update", "delete"])
+def test_native_occurrence_id_prompts_for_scope_without_a_second_date(bridge: SeriesBridge, mode: str, action: str) -> None:
+    asked: list[str] = []
+    arguments = {"event_id": OCCURRENCE}
+    if action == "update":
+        arguments["title"] = "Rescheduled"
+    result = _call(
+        f"calendar_{action}_event", arguments, mode=mode,
+        callback=_answering("accept", {"scope": "occurrence"}, asked),
+    )
+    assert result["ok"] and len(asked) == 1
+    if action == "delete":
+        assert bridge.deletes == [(OCCURRENCE, "occurrence", None)]
+    else:
+        assert bridge.updates[0]["event_id"] == OCCURRENCE
+        assert bridge.updates[0]["scope"] == "occurrence"
+        assert bridge.updates[0]["occurrence_start_iso"] is None

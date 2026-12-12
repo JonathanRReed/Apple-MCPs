@@ -678,7 +678,14 @@ class CalendarBridge:
             "HELPER_EXECUTION_FAILED",
         }
 
+    @staticmethod
+    def is_occurrence_id(event_id: str) -> bool:
+        return event_id.startswith("occurrence::")
+
     def _should_use_fallback(self, error: CalendarBridgeError, event_id: str | None = None) -> bool:
+        # Calendar automation cannot resolve native occurrence IDs, even if the helper is unavailable.
+        if event_id is not None and self.is_occurrence_id(event_id):
+            return False
         # CALENDAR_NOT_FOUND / EVENT_NOT_FOUND on top of the read-fallback
         # codes: when the native EventKit helper only has write-only access
         # (no can_read_events), every id the caller ever saw came from the

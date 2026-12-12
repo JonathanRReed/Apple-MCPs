@@ -9,14 +9,14 @@
     "id": "1194217206",
     "subfolder": "AppleSystem-MCP"
   },
-  "version": "1.1.11",
+  "version": "1.2.0",
   "websiteUrl": "https://github.com/JonathanRReed/Apple-MCPs",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "apple-system-mcp",
-      "version": "1.1.11",
+      "version": "1.2.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -36,7 +36,7 @@
         },
         {
           "name": "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS",
-          "description": "Comma-separated bundle ids of apps that GUI input tools (type, press keys, click, choose, menu) may send input to, for example com.apple.TextEdit,com.apple.Safari. Unset or empty disables GUI input. Terminals, script editors and automation apps are always refused.",
+          "description": "Comma-separated bundle IDs for app launches and GUI input. Both require full_access and confirmation for each action. Leave empty to disable both. Restricted apps stay blocked.",
           "isRequired": false,
           "format": "string",
           "placeholder": "com.apple.TextEdit,com.apple.Safari"

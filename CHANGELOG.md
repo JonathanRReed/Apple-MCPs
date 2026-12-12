@@ -6,30 +6,37 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
 ### Upgrade notes
 
-- Streamable HTTP requires a bearer token. The default stdio transport needs no changes.
-- System app launches and GUI controls require full access, an allowed app and confirmation for each action.
+- The default stdio transport needs no changes. Streamable HTTP now requires a [bearer token](README.md#require-a-token-over-http) on every request.
+- To open apps or use GUI controls, set `APPLE_SYSTEM_MCP_SAFETY_MODE=full_access`, list permitted bundle IDs in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS` and confirm each action.
 - To send attachments, set `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` to the folders you want to share. Text messages work as before.
-- Notes and Reminders apply account, folder and list restrictions to resources and changes. Mail checks the sender, recipients and thread before acting. Calendar limits each listing request to 366 days and 500 events.
-- Apple-Tools keeps less data in action history and checks current permissions before showing it.
+- Shortcuts refuses hidden paths, existing output files and paths under `~/Library` outside iCloud Drive or explicitly allowed Library folders. Choose a new output filename if you get `OUTPUT_PATH_EXISTS`.
 - Calendar and Reminders rebuild their shared Swift helper on first use. macOS may ask for access again.
-- Shortcuts: `shortcuts_run_shortcut` refuses input and output paths with a hidden segment or under `~/Library` (except iCloud Drive and Library folders you list in `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS`), and an output path that already exists (`OUTPUT_PATH_EXISTS`).
 
-### Security
+### Added
 
-- Shortcuts: a shortcut name, folder name or output type that starts with `-` can no longer be read by the `shortcuts` command as an option. Values are passed after `--` or in the `--option=value` form.
+- Native Calendar gives each occurrence of a repeating event its own ID. Older series IDs still work. Updates and deletes require a scope and stop if a supplied date disagrees with the occurrence ID.
+- Files and Apple-Tools can replace exact text in UTF-8 files with `files_replace_text`. This requires `full_access` and a file in an allowed folder. Set `replace_all` to change more than one match.
+- Set `APPLE_CONTACTS_MCP_NOTES=1` to read and write notes through Contacts.app while keeping other contact fields on the native backend. This requires Automation permission. A failed note read or a partial create returns `note_error`.
 
 ### Changed
 
 - System uses NSWorkspace for app lookups. Listing apps no longer needs Automation permission. The first lookup builds a Swift helper with the Xcode Command Line Tools.
-- `system_open_application` shows the app path for confirmation and stops if the path or bundle ID changes. It accepts apps only in [supported install folders](AppleSystem-MCP/README.md#application-lookup). Pass a name like `Safari` or a bundle ID like `com.apple.Safari`.
+- `system_open_application` shows the app path for confirmation and stops if the path or bundle ID changes. It accepts apps only in [supported install folders](AppleSystem-MCP/README.md#application-lookup).
+- Calendar limits each listing request to 366 days and 500 events.
 
-### Added
+### Fixed
 
-- Set `APPLE_CONTACTS_MCP_NOTES=1` to read and write notes through Contacts.app while keeping other contact fields on the native backend. This requires Automation permission. A failed note read or a partial create returns `note_error`.
-- Files and Apple-Tools can replace exact text in UTF-8 files with `files_replace_text`. This requires `full_access` and a file in an allowed folder. Set `replace_all` to change more than one match.
-- Native Calendar gives each occurrence of a repeating event its own ID. Older series IDs still work. Updates and deletes require a scope and stop if a supplied date disagrees with the occurrence ID.
+- Calendar automation includes events that start at midnight on a page boundary exactly once.
+- Shortcuts treats a leading dash in a shortcut name, folder name or output type as part of the value.
+
+### Security
+
+- Notes and Reminders enforce account, folder and list restrictions on resources and changes. Mail checks the sender, recipients and thread before acting.
+- Apple-Tools stores less data in action history and checks current permissions before showing it.
 
 ## [1.1.11] - 2026-12-09
 

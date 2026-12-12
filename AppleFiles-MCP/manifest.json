@@ -3,7 +3,7 @@
   "manifest_version": "0.4",
   "name": "apple-files",
   "display_name": "Apple Files",
-  "version": "1.1.11",
+  "version": "1.2.0",
   "description": "Inspect and manage local files and folders inside allowed roots on macOS.",
   "long_description": "Local MCP server for scoped file, Finder-adjacent, and iCloud Drive workflows on macOS. Use it to inspect directories, search files, read text files, prepare attachments, reveal paths in Finder, manage Finder tags, and perform bounded file mutations inside explicit allowed roots.",
   "icon": "icon.png",
@@ -35,7 +35,7 @@
     "files_safety_mode": {
       "type": "string",
       "title": "Files safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: browse, search, and read files only. safe_manage: also create folders, move, open, reveal, and tag files. full_access: also delete files. This bundle's default is safe_manage. Sets APPLE_FILES_MCP_SAFETY_MODE.",
+      "description": "safe_readonly lets you browse, search and read files. safe_manage also lets you create folders, move files, open ordinary files, reveal items and edit tags. full_access also lets you replace text, delete files and open apps or scripts. The default is safe_manage. Sets APPLE_FILES_MCP_SAFETY_MODE.",
       "required": false,
       "default": "safe_manage"
     },

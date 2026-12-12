@@ -105,7 +105,7 @@ Each HTTP server creates its own token in a `0600` file in the `0700` folder `~/
 
 ## How releases reach you
 
-`uvx` can pick up a new release without you asking for it, so a release is code that runs with your permissions. Releases are built by GitHub Actions from a tagged commit and published to PyPI through trusted publishing, with no stored upload token. Every action in the workflows is pinned to a commit. Each GitHub release carries the bundles, wheels and a `SHA256SUMS` file. To stay on a version you have reviewed, pin it in your client config, as in `uvx apple-tools-mcp@1.1.11`.
+`uvx` can pick up a new release without you asking for it, so a release is code that runs with your permissions. Releases are built by GitHub Actions from a tagged commit and published to PyPI through trusted publishing, with no stored upload token. Every action in the workflows is pinned to a commit. Each GitHub release carries the bundles, wheels and a `SHA256SUMS` file. To stay on a version you have reviewed, pin it in your client config, as in `uvx apple-tools-mcp@1.2.0`.
 
 Use `gh attestation verify` to check a downloaded file against the release workflow and tag. See [post-release verification](docs/publishing.md#post-release-verification) for the command. GitHub releases before 1.1.11 have no build attestations. [Signatures and post-quantum safety](#signatures-and-post-quantum-safety) says which of these checks a quantum computer could someday forge.
 

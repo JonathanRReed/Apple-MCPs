@@ -1,10 +1,10 @@
-# MCP compatibility for 1.1.11
+# MCP compatibility for 1.2.0
 
-Reviewed December 9, 2026 against the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28), still the latest stable revision, and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0), still the latest SDK release.
+The 1.2.0 checks used the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28) and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0).
 
 The suite uses the official Python SDK and requires `mcp>=2.3.0,<3`.
 Resource notifications use the SDK's subscription methods for modern protocols and its session notification methods for legacy protocols. A wire test verifies both legacy resource-update and list-change messages. All servers
-report version 1.1.11 and expose JSON Schema inputs and structured outputs.
+report version 1.2.0 and expose JSON Schema inputs and structured outputs.
 Streamable HTTP preserves sessions for legacy clients so their GET notification
 streams remain available. MCP 2026-07-28 requests still use the SDK's
 self-contained stateless request path. HTTP remains restricted to loopback addresses,
@@ -96,6 +96,19 @@ Client ID Metadata and to `_meta` on client-side request types. Neither touches
 these servers. The next specification release is planned for March 30, 2027.
 
 ## Upgrade check
+
+On December 12, 2026, all 12 published 1.1.11 packages were installed in a
+clean environment and upgraded in place to the 1.2.0 wheels. Both current and
+legacy stdio clients found all 369 previous tool registrations across 11 servers.
+`files_replace_text` in Files and Apple-Tools brought the total to 371.
+`contacts_get_contact` gained an optional `include_note` input. Contact detail
+and creation results gained an optional `note_error` field. Prompts, resources
+and resource templates were unchanged.
+
+All 22 protocol checks passed on the upgraded wheels and all 22 passed on
+freshly built bundles. These checks cover discovery, schemas and responses.
+The [upgrade notes](../CHANGELOG.md#120---2026-12-12) cover changes to which
+calls the servers allow.
 
 1.1.11 refuses some calls that 1.1.10 allowed, adds two output fields and two
 opt-in settings, and reorders three servers' instructions. The 12 published
@@ -200,6 +213,12 @@ numbers and the intended Calendar changes: the new optional `scope` and
 was removed, renamed or retyped.
 
 ## Client and native-app checks
+
+For 1.2.0, the macOS checks covered app lookup through NSWorkspace, text
+replacement and Finder tags on temporary files, and both Contacts scripts
+at compile time. Calendar used unsaved EventKit events with a test store
+that recorded writes. The tests simulated app launches and contact changes.
+They did not run personal shortcuts or change live calendars or contacts.
 
 For 1.1.11 the maintainer ran these against the real apps on macOS 27.3:
 
@@ -308,13 +327,12 @@ Mail attachments require `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT`. Paths must
 resolve to regular files inside that directory; traversal, escaping symlinks,
 and attachment transport separators are rejected. See the Mail README for setup.
 
-Every domain package requires `apple-mcp-common>=1.1.10,<2`. The unified package
-also requires each domain package at `>=1.1.10,<2`, so an upgrade brings in the
+Every domain package requires `apple-mcp-common>=1.2.0,<2`. The unified package
+also requires each domain package at `>=1.2.0,<2`, so an upgrade brings in the
 fixes together. Publishing checks validate these floors, all version fields, and
 the complete distribution and bundle set. Release metadata records the exact
 bundle hashes uploaded to GitHub.
 
-The native Calendar and Reminders helpers are rebuilt when their source changes,
-and macOS ties a helper's privacy grant to that build. Where the helper itself
-holds Calendar or Reminders access, macOS asks once more after an upgrade that
-changes the helper, as 1.1.4 did. 1.1.5, 1.1.6, 1.1.7, 1.1.8, 1.1.9 and 1.1.10 do not change the helpers.
+Calendar and Reminders rebuild their shared Swift helper on first use after
+the 1.2.0 upgrade. If macOS granted access to the helper itself, it may ask
+for access again.

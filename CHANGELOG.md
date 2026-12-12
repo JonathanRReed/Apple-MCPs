@@ -14,6 +14,10 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 - Notes and Reminders apply account, folder and list restrictions to resources and changes. Mail checks the sender, recipients and thread before acting. Calendar limits each listing request to 366 days and 500 events.
 - Apple-Tools keeps less data in action history and checks current permissions before showing it.
 
+### Added
+
+- Files: `files_replace_text` replaces text inside an existing UTF-8 file in an allowed folder. `old_text` must appear exactly once unless `replace_all` is true, and the file is rewritten atomically with its permissions kept. It needs `safe_manage`.
+
 ## [1.1.11] - 2026-12-09
 
 ### Upgrade notes

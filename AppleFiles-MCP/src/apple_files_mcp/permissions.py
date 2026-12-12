@@ -30,6 +30,7 @@ READ_ONLY_ACTIONS = {
 
 MANAGE_ACTIONS = {
     "files_create_folder",
+    "files_replace_text",
     "files_move_path",
     "files_open_path",
     "files_reveal_in_finder",

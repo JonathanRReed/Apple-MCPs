@@ -434,6 +434,31 @@ async def files_create_folder(
 
 
 @mcp.tool(
+    title="Replace Text In File",
+    description=(
+        "Replace old_text with new_text inside an existing UTF-8 text file inside the allowed roots. old_text must "
+        "appear exactly once unless replace_all is true. The file is rewritten atomically and keeps its permissions."
+    ),
+    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
+    structured_output=True,
+)
+async def files_replace_text(
+    path: Annotated[str, Field(description="Absolute path (~ is expanded) of the existing UTF-8 text file to edit, inside the allowed roots.")],
+    old_text: Annotated[str, Field(description="Exact text to replace.")],
+    new_text: Annotated[str, Field(description="Replacement text.")],
+    ctx: Context,
+    replace_all: Annotated[bool, Field(description="Replace every occurrence instead of requiring exactly one.")] = False,
+) -> FileMutationResponse | ErrorResponse:
+    try:
+        ensure_action_allowed("files_replace_text")
+        edited, _count = _bridge().replace_text(path, old_text, new_text, replace_all=replace_all)
+        await notify_resources_changed(ctx)
+        return FileMutationResponse(path=edited, action="replaced")
+    except (SafetyError, FilesBridgeError, OSError) as exc:
+        return _error_response(getattr(exc, "error_code", "REPLACE_FAILED"), getattr(exc, "message", str(exc)), getattr(exc, "suggestion", None))
+
+
+@mcp.tool(
     title="Move Path",
     description="Move or rename a file or folder inside the allowed roots.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),

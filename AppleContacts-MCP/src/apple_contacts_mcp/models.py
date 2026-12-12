@@ -40,6 +40,7 @@ class HandleLookupResponse(BaseModel):
 
 class ContactDetail(ContactSummary):
     note: str = ""
+    note_error: str | None = Field(default=None, description="Set when the note could not be read; note is then unknown, not empty")
 
 
 class HealthResponse(BaseModel):
@@ -102,6 +103,7 @@ class CreateContactResponse(BaseModel):
     contact_id: str
     name: str
     created: bool = True
+    note_error: str | None = Field(default=None, description="The contact was created but its note was not saved; update that contact, do not create it again")
 
 
 class DeleteContactResponse(BaseModel):

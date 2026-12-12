@@ -6,8 +6,13 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Added
+
+- Contacts: with `APPLE_CONTACTS_MCP_NOTES=1` (off by default) the native backend can read and write contact notes. The Contacts framework withholds notes without an Apple-granted entitlement, so notes alone go through Contacts.app with AppleScript, and everything else stays on the framework. `contacts_get_contact` returns the note, `note_error` reports a note that could not be read or saved, and `contacts_create_contact` and `contacts_update_contact` accept a non-empty `note` instead of failing with `CONTACT_NOTE_UNAVAILABLE`. An update that fails with Cocoa error 134092 because the contact has a note is repeated through Contacts.app and leaves the note untouched. The Swift helper is unchanged, so macOS does not ask for Contacts access again.
+
 ### Upgrade notes
 
+- Nothing changes for Contacts unless you set `APPLE_CONTACTS_MCP_NOTES=1`: notes stay rejected on the native backend and `contacts_get_contact` does not run AppleScript or launch Contacts.app. With the flag set, notes need Automation permission for Contacts (System Settings > Privacy & Security > Automation), and macOS asks for it the first time `contacts_get_contact` runs. Without it the contact is still returned, with `note_error` set, and a write with a note returns `CONTACT_NOTE_UNAVAILABLE` and a suggestion.
 - Streamable HTTP requires a bearer token. The default stdio transport needs no changes.
 - System app launches and GUI controls require full access, an allowed app and confirmation for each action.
 - To send attachments, set `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` to the folders you want to share. Text messages work as before.

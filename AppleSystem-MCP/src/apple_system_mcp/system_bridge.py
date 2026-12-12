@@ -32,6 +32,13 @@ class SystemBridgeError(Exception):
     suggestion: str | None = None
 
 
+@dataclass(frozen=True)
+class LaunchTarget:
+    name: str
+    bundle_id: str
+    path: str
+
+
 class SystemBridge:
     _REFUSED_APP_NAMES: ClassVar[frozenset[str]] = frozenset(
         {
@@ -416,32 +423,44 @@ class SystemBridge:
     def prepare_gui_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
         return self._gui_input_target(application=application, bundle_id=bundle_id)
 
-    def prepare_open_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
+    def prepare_open_target(self, application: str | None = None, bundle_id: str | None = None) -> LaunchTarget:
         clean_app, clean_bundle = self.validate_allowed_target_inputs(
             application=application,
             bundle_id=bundle_id,
             reject_paths=True,
         )
-        allowed = self.effective_allowed_apps(load_settings().gui_allowed_apps)
-        if clean_bundle:
-            resolved_bundle = clean_bundle
-            resolved_name = clean_app or clean_bundle
-        else:
-            # Resolved through Launch Services (NSWorkspace), not by asking an app to launch.
-            record = self._app_record(self._run_apps_helper("installed-name", clean_app))
-            if not record.bundle_id:
-                raise SystemBridgeError(
-                    "APP_BUNDLE_ID_UNRESOLVED",
-                    f"Could not determine a bundle identifier for '{clean_app}'.",
-                    f"Pass bundle_id explicitly and ensure it is listed in {GUI_ALLOWED_APPS_ENV_VAR}.",
-                )
-            resolved_bundle = record.bundle_id
-            resolved_name = record.name or clean_app
-        if self._is_refused_target(resolved_name, resolved_bundle):
-            raise self._refused_target_error(f"{resolved_name} ({resolved_bundle})")
-        if resolved_bundle.lower() not in allowed:
-            raise self._not_allowed_error(resolved_name, resolved_bundle)
-        return AppRecord(name=resolved_name, bundle_id=resolved_bundle)
+        if clean_bundle and not self._BUNDLE_ID_PATTERN.fullmatch(clean_bundle):
+            raise SystemBridgeError("INVALID_INPUT", "Invalid bundle identifier.", "Provide a bundle identifier such as com.apple.Safari.")
+
+        command = "installed-bundle-id" if clean_bundle else "installed-name"
+        payload = self._run_apps_helper(command, clean_bundle or clean_app)
+        if not isinstance(payload, dict):
+            raise SystemBridgeError("INVALID_APP_RESPONSE", "Could not read the installed application.", "Retry the request.")
+        resolved = payload.get("bundle_id")
+        if (
+            not isinstance(resolved, str)
+            or not self._BUNDLE_ID_PATTERN.fullmatch(resolved)
+            or (clean_bundle and resolved.lower() != clean_bundle.lower())
+        ):
+            raise SystemBridgeError(
+                "APP_BUNDLE_ID_UNRESOLVED",
+                f"Could not verify the bundle identifier for '{clean_bundle or clean_app}'.",
+                "Check the installed application and its bundle identifier.",
+            )
+        raw_path = payload.get("path")
+        path = os.path.normpath(raw_path) if isinstance(raw_path, str) else ""
+        name = Path(path).stem
+        if self._is_refused_target(name, resolved):
+            raise self._refused_target_error(f"{name} ({resolved})")
+        if resolved.lower() not in self.effective_allowed_apps(load_settings().gui_allowed_apps):
+            raise self._not_allowed_error(name, resolved)
+        if not path.endswith(".app") or not path.startswith(self._trusted_app_roots()):
+            raise SystemBridgeError(
+                "APPLICATION_NOT_TRUSTED",
+                f"'{clean_bundle or clean_app}' resolves outside the trusted application folders.",
+                "Install the application in /Applications or ~/Applications.",
+            )
+        return LaunchTarget(name=name, bundle_id=resolved, path=path)
 
     @staticmethod
     def _not_allowed_error(name: str, bundle_id: str | None) -> SystemBridgeError:
@@ -514,24 +533,15 @@ class SystemBridge:
             f"{Path.home()}/Applications/",
         )
 
-    def open_application(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
-        # Allow-list and refused-app checks first, then Launch Services resolves the bundle
-        # id to any registered bundle on disk, so the resolved path must be in a trusted
-        # install location, and that exact bundle is launched (`open -b` could pick
-        # another copy with the same id).
+    def open_application(
+        self, application: str | None = None, bundle_id: str | None = None, *, confirmed_target: LaunchTarget | None = None,
+    ) -> AppRecord:
+        # Recheck the same lookup after confirmation. A name and a bundle ID can
+        # resolve to different installed copies of the same app.
         target = self.prepare_open_target(application=application, bundle_id=bundle_id)
-        assert target.bundle_id is not None
-        if not self._BUNDLE_ID_PATTERN.fullmatch(target.bundle_id):
-            raise SystemBridgeError("INVALID_INPUT", f"Invalid bundle identifier '{target.bundle_id}'.", "Provide a reverse-DNS bundle identifier such as com.apple.Safari.")
-        payload = self._run_apps_helper("installed-bundle-id", target.bundle_id)
-        app_path = os.path.normpath(str(payload.get("path") or "/")) if isinstance(payload, dict) else ""
-        if not app_path.endswith(".app") or not (app_path + "/").startswith(self._trusted_app_roots()):
-            raise SystemBridgeError(
-                "APPLICATION_NOT_TRUSTED",
-                f"'{application or bundle_id}' resolves to '{app_path or 'an unknown location'}', outside the trusted application folders.",
-                "Install the application in /Applications or ~/Applications.",
-            )
-        self._run("open", "-a", app_path)
+        if confirmed_target is not None and target != confirmed_target:
+            raise SystemBridgeError("CONFIRMATION_CHANGED", "The application changed after confirmation.", "Confirm the new application before opening it.")
+        self._run("open", "-a", target.path)
         opened = self._target_application(bundle_id=target.bundle_id)
         if self._is_refused_target(opened.name, opened.bundle_id):
             raise self._refused_target_error(f"{opened.name} ({opened.bundle_id or 'no bundle id'})")

@@ -16,8 +16,8 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ### Changed
 
-- System: `system_get_frontmost_app`, `system_list_running_apps`, the context snapshot, and the app lookups behind GUI input and `system_open_application` now ask macOS (NSWorkspace) through a small Swift helper instead of asking System Events through `osascript`. These calls no longer send Apple Events. The helper is built on its first use, which needs the Xcode Command Line Tools, and asks for no new privacy permission. Set `APPLE_SYSTEM_MCP_HELPER_BUILD_DIR` to change where it is built; the default is `~/.apple-mcps/build`.
-- System: `system_open_application` finds an application by name through Launch Services and launches that exact bundle, and only when it is in `/Applications`, `/System/Applications`, `/System/Library/CoreServices`, the Safari system folder or `~/Applications`. An application anywhere else is refused with `APPLICATION_NOT_TRUSTED`. A name that ends in `.app` is refused with `INVALID_INPUT`.
+- System uses NSWorkspace for app lookups. Listing apps no longer needs Automation permission. The first lookup builds a Swift helper with the Xcode Command Line Tools.
+- `system_open_application` shows the app path for confirmation and stops if the path or bundle ID changes. It accepts apps only in [supported install folders](AppleSystem-MCP/README.md#application-lookup). Pass a name like `Safari` or a bundle ID like `com.apple.Safari`.
 
 ## [1.1.11] - 2026-12-09
 

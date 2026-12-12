@@ -53,13 +53,14 @@ struct SystemAppsBridge {
             guard let app = workspace.frontmostApplication else { fail("No frontmost application.") }
             emit(record(app))
         case "bundle-id":
-            guard let app = workspace.runningApplications.first(where: { $0.bundleIdentifier == argument }) else {
+            guard let app = workspace.runningApplications.first(where: { $0.bundleIdentifier?.caseInsensitiveCompare(argument) == .orderedSame }) else {
                 fail("Can't get application process whose bundle identifier is \"\(argument)\".")
             }
             emit(record(app))
         case "name":
             let byName = workspace.runningApplications.first {
-                processName($0) == argument || $0.localizedName == argument
+                processName($0).caseInsensitiveCompare(argument) == .orderedSame
+                    || $0.localizedName?.caseInsensitiveCompare(argument) == .orderedSame
             }
             guard let app = byName else {
                 fail("Can't get application process \"\(argument)\".")

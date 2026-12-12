@@ -55,7 +55,7 @@ from apple_reminders_mcp.models import ReminderDetail, ReminderListInfo
 from apple_shortcuts_mcp.models import ShortcutInfo
 from apple_shortcuts_mcp.shortcuts_bridge import ShortcutsBridge
 from apple_system_mcp.models import AppRecord
-from apple_system_mcp.system_bridge import SystemBridge
+from apple_system_mcp.system_bridge import LaunchTarget, SystemBridge
 
 SAFETY_VARS = tuple(SAFETY_SETTING_TITLES)
 CACHED_SETTINGS = (
@@ -239,7 +239,7 @@ READS: dict[str, dict[str, Any]] = {
     },
     "shortcuts": {"list_shortcuts": lambda *a, **k: [ShortcutInfo(name="Share File", identifier="9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D")]},
     "system": {
-        "prepare_open_target": lambda application=None, bundle_id=None: AppRecord(name=application or "Safari", bundle_id=bundle_id or "com.apple.Safari", process_id=1),
+        "prepare_open_target": lambda application=None, bundle_id=None: LaunchTarget(name=application or "Safari", bundle_id=bundle_id or "com.apple.Safari", path="/Applications/Safari.app"),
         "prepare_gui_target": lambda application=None, bundle_id=None: AppRecord(name=application or "TextEdit", bundle_id=bundle_id or "com.apple.TextEdit", process_id=1),
     },
     "maps": {},

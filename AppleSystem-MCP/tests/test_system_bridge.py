@@ -473,7 +473,7 @@ def test_open_application_requires_allowlist_and_pins_resolved_bundle_id(monkeyp
 
     def helper(command: str, argument: str) -> dict[str, str]:
         if command == "installed-name":
-            return {"name": argument, "bundle_id": bundle_ids[argument], "path": "/Applications/X.app"}
+            return {"name": argument, "bundle_id": bundle_ids[argument], "path": "/Applications/Safari.app"}
         return {"name": argument, "bundle_id": argument, "path": app_dir}
 
     monkeypatch.setattr(bridge, "_run_apps_helper", helper)
@@ -504,7 +504,26 @@ def test_open_application_requires_allowlist_and_pins_resolved_bundle_id(monkeyp
         assert opened_by_bundle.bundle_id == "com.apple.Safari"
     finally:
         load_settings.cache_clear()
-    assert calls == [("open", "-a", app_dir), ("open", "-a", app_dir)]
+    assert calls == [("open", "-a", "/Applications/Safari.app"), ("open", "-a", app_dir)]
+
+
+def test_open_application_checks_the_resolved_bundle_before_launch(monkeypatch) -> None:
+    from apple_system_mcp.config import load_settings
+
+    bridge = SystemBridge()
+    monkeypatch.setattr(bridge, "_run", lambda *args: pytest.fail("open must not run"))
+    _fake_helper(monkeypatch, {
+        ("installed-bundle-id", "com.apple.TextEdit"): {
+            "name": "Preview", "bundle_id": "com.apple.Preview", "path": "/System/Applications/Preview.app",
+        },
+    })
+    try:
+        _allow_gui_apps(monkeypatch, "com.apple.TextEdit,com.apple.Preview")
+        with pytest.raises(SystemBridgeError) as error:
+            bridge.open_application(bundle_id="com.apple.TextEdit")
+        assert error.value.error_code == "APP_BUNDLE_ID_UNRESOLVED"
+    finally:
+        load_settings.cache_clear()
 
 
 @pytest.mark.parametrize(

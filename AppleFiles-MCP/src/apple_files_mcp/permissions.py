@@ -39,6 +39,7 @@ MANAGE_ACTIONS = {
 }
 
 FULL_ACCESS_ACTIONS = {
+    "files_replace_text",
     "files_delete_path",
 }
 

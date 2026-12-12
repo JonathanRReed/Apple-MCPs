@@ -13,11 +13,23 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 - To send attachments, set `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` to the folders you want to share. Text messages work as before.
 - Notes and Reminders apply account, folder and list restrictions to resources and changes. Mail checks the sender, recipients and thread before acting. Calendar limits each listing request to 366 days and 500 events.
 - Apple-Tools keeps less data in action history and checks current permissions before showing it.
+- Calendar and Reminders rebuild their shared Swift helper on first use. macOS may ask for access again.
 - Shortcuts: `shortcuts_run_shortcut` refuses input and output paths with a hidden segment or under `~/Library` (except iCloud Drive and Library folders you list in `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS`), and an output path that already exists (`OUTPUT_PATH_EXISTS`).
 
 ### Security
 
 - Shortcuts: a shortcut name, folder name or output type that starts with `-` can no longer be read by the `shortcuts` command as an option. Values are passed after `--` or in the `--option=value` form.
+
+### Changed
+
+- System uses NSWorkspace for app lookups. Listing apps no longer needs Automation permission. The first lookup builds a Swift helper with the Xcode Command Line Tools.
+- `system_open_application` shows the app path for confirmation and stops if the path or bundle ID changes. It accepts apps only in [supported install folders](AppleSystem-MCP/README.md#application-lookup). Pass a name like `Safari` or a bundle ID like `com.apple.Safari`.
+
+### Added
+
+- Set `APPLE_CONTACTS_MCP_NOTES=1` to read and write notes through Contacts.app while keeping other contact fields on the native backend. This requires Automation permission. A failed note read or a partial create returns `note_error`.
+- Files and Apple-Tools can replace exact text in UTF-8 files with `files_replace_text`. This requires `full_access` and a file in an allowed folder. Set `replace_all` to change more than one match.
+- Native Calendar gives each occurrence of a repeating event its own ID. Older series IDs still work. Updates and deletes require a scope and stop if a supplied date disagrees with the occurrence ID.
 
 ## [1.1.11] - 2026-12-09
 

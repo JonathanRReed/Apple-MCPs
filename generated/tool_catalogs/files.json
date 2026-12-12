@@ -1,7 +1,7 @@
 {
   "domain": "files",
   "server": "Apple Files MCP",
-  "tool_count": 23,
+  "tool_count": 24,
   "tools": [
     {
       "aliases": [
@@ -906,6 +906,67 @@
       ],
       "title": "Create Folder",
       "usage_intent": "Create a folder inside the allowed roots."
+    },
+    {
+      "aliases": [
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "replace text",
+        "files replace text"
+      ],
+      "argument_summary": [
+        "path: string (required)",
+        "old_text: string (required)",
+        "new_text: string (required)",
+        "replace_all: boolean (optional)"
+      ],
+      "description": "Replace exact text in a UTF-8 file under an allowed root. Requires full_access. The file must be at most 10 MiB before and after editing. Use a unique match or set replace_all.",
+      "domain": "files",
+      "example_calls": [
+        {
+          "arguments": {
+            "new_text": "example_new_text",
+            "old_text": "example_old_text",
+            "path": "/path/to/item"
+          },
+          "tool": "files_replace_text"
+        }
+      ],
+      "name": "files_replace_text",
+      "read_only": false,
+      "risk_level": "high",
+      "schema_ref": "files_replace_text",
+      "tags": [
+        "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "fil",
+        "replace",
+        "text",
+        "exact",
+        "utf",
+        "under",
+        "allowed",
+        "root",
+        "requires",
+        "requir",
+        "full"
+      ],
+      "title": "Replace Text In File",
+      "usage_intent": "Replace exact text in a UTF-8 file under an allowed root. Requires full_access. The file must be at most 10 MiB before and after editing. Use a unique match or set replace_all."
     },
     {
       "aliases": [

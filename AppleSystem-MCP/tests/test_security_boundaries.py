@@ -20,7 +20,7 @@ from apple_system_mcp import tools
 from apple_system_mcp.config import load_settings
 from apple_system_mcp.models import AppRecord
 from apple_system_mcp.permissions import FULL_ACCESS_ACTIONS, MANAGE_ACTIONS, READ_ONLY_ACTIONS, SAFETY_ENV_VAR
-from apple_system_mcp.system_bridge import SystemBridge
+from apple_system_mcp.system_bridge import LaunchTarget, SystemBridge
 
 UNLISTED_READ_ONLY_TOOLS = {"system_permission_guide", "system_list_prompts", "system_get_prompt", "search_tools", "get_tool_info"}
 ARGUMENTS: dict[str, Any] = {"text": "hello", "key": "n", "mode": "dark", "enabled": True, "menu_path": ["File", "New"], "title": "t", "body": "b", "value": "v", "label": "OK"}
@@ -43,8 +43,8 @@ class RecordingBridge:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    def prepare_open_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
-        return AppRecord(name=application or "TextEdit", bundle_id=bundle_id or "com.apple.TextEdit", process_id=1)
+    def prepare_open_target(self, application: str | None = None, bundle_id: str | None = None) -> LaunchTarget:
+        return LaunchTarget(name=application or "TextEdit", bundle_id=bundle_id or "com.apple.TextEdit", path="/System/Applications/TextEdit.app")
 
     def prepare_gui_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
         return AppRecord(name=application or "TextEdit", bundle_id=bundle_id or "com.apple.TextEdit", process_id=1)
@@ -229,13 +229,14 @@ def test_high_risk_tools_enforce_per_action_confirmation(monkeypatch, isolated, 
     executed: list[str] = []
 
     class FakeBridge(SystemBridge):
-        def prepare_open_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
-            return AppRecord(name="TextEdit", bundle_id="com.apple.TextEdit", process_id=42)
+        def prepare_open_target(self, application: str | None = None, bundle_id: str | None = None) -> LaunchTarget:
+            return LaunchTarget(name="TextEdit", bundle_id="com.apple.TextEdit", path="/System/Applications/TextEdit.app")
 
         def prepare_gui_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
             return AppRecord(name="TextEdit", bundle_id="com.apple.TextEdit", process_id=42)
 
-        def open_application(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
+        def open_application(self, application: str | None = None, bundle_id: str | None = None, *, confirmed_target: LaunchTarget | None = None) -> AppRecord:
+            assert confirmed_target == self.prepare_open_target()
             executed.append(f"open:{bundle_id}")
             return AppRecord(name="TextEdit", bundle_id=bundle_id, process_id=42)
 
@@ -291,6 +292,33 @@ def test_high_risk_tools_enforce_per_action_confirmation(monkeypatch, isolated, 
         assert not executed
         expected_code = "CONFIRMATION_UNAVAILABLE" if decision == "unavailable" else "CONFIRMATION_DECLINED"
         assert payload["error"]["error_code"] == expected_code
+    assert isolated == []
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_open_confirmation_is_for_one_installed_copy(monkeypatch, isolated, mode) -> None:
+    _configure(monkeypatch, "full_access", gui_allowed_apps="com.apple.TextEdit")
+    paths = iter(["/System/Applications/TextEdit.app", "/Applications/TextEdit.app"])
+    bridge = SystemBridge()
+    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
+
+    def resolve(command: str, bundle_id: str) -> dict[str, str]:
+        assert command == "installed-bundle-id"
+        return {"name": "TextEdit", "bundle_id": bundle_id, "path": next(paths)}
+
+    monkeypatch.setattr(bridge, "_run_apps_helper", resolve)
+
+    async def approve(context: Any, params: types.ElicitRequestParams) -> types.ElicitResult:
+        assert "/System/Applications/TextEdit.app" in params.message
+        return types.ElicitResult(action="accept", content={"confirm": True})
+
+    async def run() -> Any:
+        async with Client(tools.mcp, mode=mode, elicitation_callback=approve) as client:
+            return await client.call_tool("system_open_application", {"bundle_id": "com.apple.TextEdit"})
+
+    result = asyncio.run(run())
+    assert result.is_error
+    assert result.structured_content["result"]["error"]["error_code"] == "CONFIRMATION_CHANGED"
     assert isolated == []
 
 

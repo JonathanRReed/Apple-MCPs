@@ -104,6 +104,7 @@ from .files_get_tags import files_get_tags
 from .files_list_recent_locations import files_list_recent_locations
 from .files_get_icloud_status import files_get_icloud_status
 from .files_create_folder import files_create_folder
+from .files_replace_text import files_replace_text
 from .files_move_path import files_move_path
 from .files_open_path import files_open_path
 from .files_reveal_in_finder import files_reveal_in_finder
@@ -288,6 +289,7 @@ __all__ = [
     "files_list_recent_locations",
     "files_get_icloud_status",
     "files_create_folder",
+    "files_replace_text",
     "files_move_path",
     "files_open_path",
     "files_reveal_in_finder",

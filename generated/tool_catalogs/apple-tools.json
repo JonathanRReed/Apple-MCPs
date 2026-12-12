@@ -1,7 +1,7 @@
 {
   "domain": "apple",
   "server": "Apple Tools MCP",
-  "tool_count": 184,
+  "tool_count": 185,
   "tools": [
     {
       "aliases": [
@@ -3582,7 +3582,7 @@
         "location: string (optional)",
         "all_day: boolean (optional)"
       ],
-      "description": "Update one or more fields on an existing calendar event. For full alarm edits, list events using a native calendar_id and pass the returned native event_id. Existing applescript:: IDs continue to use automation after access changes. Optional alarms: list of {minutes_before: N} or {absolute_iso: ISO datetime}; pass [] to clear alarms, omit to leave unchanged. Replacing or clearing existing alarms, or combining explicit alarms with other field edits, requires native EventKit access. Automation rejects combined requests before any mutation, including [] or unchanged field values. Omit alarms for ordinary field edits; alarm-only initial alerts or [] no-ops require all alert collections verified empty. For a repeating event (recurring: true in calendar_list_events), pass scope and, for one occurrence or those following it, occurrence_start_iso. Without scope, the user is asked to choose when the client supports forms; otherwise the call returns RECURRING_EVENT_SCOPE_REQUIRED and nothing changes.",
+      "description": "Update one or more fields on an existing calendar event. For full alarm edits, list events using a native calendar_id and pass the returned native event_id. Existing applescript:: IDs continue to use automation after access changes. Optional alarms: list of {minutes_before: N} or {absolute_iso: ISO datetime}; pass [] to clear alarms, omit to leave unchanged. Replacing or clearing existing alarms, or combining explicit alarms with other field edits, requires native EventKit access. Automation rejects combined requests before any mutation, including [] or unchanged field values. Omit alarms for ordinary field edits; alarm-only initial alerts or [] no-ops require all alert collections verified empty. For a repeating event, pass scope. A native occurrence ID already selects the date. With an older series ID, also pass occurrence_start_iso for one occurrence or those following it. Without scope, the server asks the user when possible or returns RECURRING_EVENT_SCOPE_REQUIRED.",
       "domain": "apple",
       "example_calls": [
         {
@@ -3620,7 +3620,7 @@
         "pas"
       ],
       "title": "Update Event",
-      "usage_intent": "Update one or more fields on an existing calendar event. For full alarm edits, list events using a native calendar_id and pass the returned native event_id. Existing applescript:: IDs continue to use automation after access changes. Optional alarms: list of {minutes_before: N} or {absolute_iso: ISO datetime}; pass [] to clear alarms, omit to leave unchanged. Replacing or clearing existing alarms, or combining explicit alarms with other field edits, requires native EventKit access. Automation rejects combined requests before any mutation, including [] or unchanged field values. Omit alarms for ordinary field edits; alarm-only initial alerts or [] no-ops require all alert collections verified empty. For a repeating event (recurring: true in calendar_list_events), pass scope and, for one occurrence or those following it, occurrence_start_iso. Without scope, the user is asked to choose when the client supports forms; otherwise the call returns RECURRING_EVENT_SCOPE_REQUIRED and nothing changes."
+      "usage_intent": "Update one or more fields on an existing calendar event. For full alarm edits, list events using a native calendar_id and pass the returned native event_id. Existing applescript:: IDs continue to use automation after access changes. Optional alarms: list of {minutes_before: N} or {absolute_iso: ISO datetime}; pass [] to clear alarms, omit to leave unchanged. Replacing or clearing existing alarms, or combining explicit alarms with other field edits, requires native EventKit access. Automation rejects combined requests before any mutation, including [] or unchanged field values. Omit alarms for ordinary field edits; alarm-only initial alerts or [] no-ops require all alert collections verified empty. For a repeating event, pass scope. A native occurrence ID already selects the date. With an older series ID, also pass occurrence_start_iso for one occurrence or those following it. Without scope, the server asks the user when possible or returns RECURRING_EVENT_SCOPE_REQUIRED."
     },
     {
       "aliases": [
@@ -3635,7 +3635,7 @@
         "scope: string (optional)",
         "occurrence_start_iso: string (optional)"
       ],
-      "description": "Delete a calendar event by event_id. For a repeating event (recurring: true in calendar_list_events), pass scope and, for one occurrence or those following it, occurrence_start_iso. Without scope, the user is asked to choose when the client supports forms; otherwise the call returns RECURRING_EVENT_SCOPE_REQUIRED and nothing changes.",
+      "description": "Delete a calendar event by event_id. For a repeating event, pass scope. A native occurrence ID already selects the date. With an older series ID, also pass occurrence_start_iso for one occurrence or those following it. Without scope, the server asks the user when possible or returns RECURRING_EVENT_SCOPE_REQUIRED.",
       "domain": "apple",
       "example_calls": [
         {
@@ -3658,22 +3658,22 @@
         "delete",
         "event",
         "repeating",
-        "recurring",
-        "true",
-        "events",
         "pass",
         "pas",
         "scope",
-        "one",
+        "native",
         "occurrence",
-        "those",
-        "following",
-        "start",
-        "iso",
-        "without"
+        "already",
+        "selects",
+        "select",
+        "date",
+        "older",
+        "series",
+        "sery",
+        "also"
       ],
       "title": "Delete Event",
-      "usage_intent": "Delete a calendar event by event_id. For a repeating event (recurring: true in calendar_list_events), pass scope and, for one occurrence or those following it, occurrence_start_iso. Without scope, the user is asked to choose when the client supports forms; otherwise the call returns RECURRING_EVENT_SCOPE_REQUIRED and nothing changes."
+      "usage_intent": "Delete a calendar event by event_id. For a repeating event, pass scope. A native occurrence ID already selects the date. With an older series ID, also pass occurrence_start_iso for one occurrence or those following it. Without scope, the server asks the user when possible or returns RECURRING_EVENT_SCOPE_REQUIRED."
     },
     {
       "aliases": [
@@ -4779,6 +4779,61 @@
       ],
       "title": "Create Folder",
       "usage_intent": "Create a folder inside the allowed roots."
+    },
+    {
+      "aliases": [
+        "apple",
+        "assistant",
+        "unified",
+        "cross-app",
+        "files replace text"
+      ],
+      "argument_summary": [
+        "path: string (required)",
+        "old_text: string (required)",
+        "new_text: string (required)",
+        "replace_all: boolean (optional)"
+      ],
+      "description": "Replace exact text in a UTF-8 file under an allowed root. Requires full_access. The file must be at most 10 MiB before and after editing. Use a unique match or set replace_all.",
+      "domain": "apple",
+      "example_calls": [
+        {
+          "arguments": {
+            "new_text": "example_new_text",
+            "old_text": "example_old_text",
+            "path": "/path/to/item"
+          },
+          "tool": "files_replace_text"
+        }
+      ],
+      "name": "files_replace_text",
+      "read_only": false,
+      "risk_level": "high",
+      "schema_ref": "files_replace_text",
+      "tags": [
+        "assistant",
+        "unified",
+        "cross-app",
+        "files",
+        "fil",
+        "replace",
+        "text",
+        "file",
+        "exact",
+        "utf",
+        "under",
+        "allowed",
+        "root",
+        "requires",
+        "requir",
+        "full",
+        "access",
+        "acces",
+        "must",
+        "most"
+      ],
+      "title": "Replace Text In File",
+      "usage_intent": "Replace exact text in a UTF-8 file under an allowed root. Requires full_access. The file must be at most 10 MiB before and after editing. Use a unique match or set replace_all."
     },
     {
       "aliases": [
@@ -7056,14 +7111,16 @@
         "contacts get contact"
       ],
       "argument_summary": [
-        "contact_id: string (required)"
+        "contact_id: string (required)",
+        "include_note: boolean (optional)"
       ],
       "description": "Fetch full details for an Apple Contacts record by contact_id.",
       "domain": "apple",
       "example_calls": [
         {
           "arguments": {
-            "contact_id": "example_contact_id"
+            "contact_id": "example_contact_id",
+            "include_note": false
           },
           "tool": "contacts_get_contact"
         }

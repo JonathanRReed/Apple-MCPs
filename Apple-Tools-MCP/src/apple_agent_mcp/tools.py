@@ -136,6 +136,7 @@ from apple_files_mcp.tools import (
     files_recent_locations_resource,
     files_recent_resource,
     files_remove_tags,
+    files_replace_text,
     files_reveal_in_finder,
     files_search_files,
     files_set_tags,
@@ -1040,7 +1041,7 @@ def _resolve_contact_for_communication(recipient: str) -> tuple[Any | None, Appl
         )
     exact_matches = [contact for contact in search_result.contacts if contact.name.strip().lower() == recipient.strip().lower()]
     if len(exact_matches) == 1:
-        detail = contacts_get_contact(exact_matches[0].contact_id)
+        detail = contacts_get_contact(exact_matches[0].contact_id, include_note=False)
         if isinstance(detail, ContactsErrorResponse):
             return None, _apple_error_response(detail.error.error_code, detail.error.message, detail.error.suggestion)
         return detail.contact, None
@@ -1050,7 +1051,7 @@ def _resolve_contact_for_communication(recipient: str) -> tuple[Any | None, Appl
             f"Multiple contacts matched '{recipient}'.",
             "Call contacts_search_contacts first, then use a specific contact.",
         )
-    detail = contacts_get_contact(search_result.contacts[0].contact_id)
+    detail = contacts_get_contact(search_result.contacts[0].contact_id, include_note=False)
     if isinstance(detail, ContactsErrorResponse):
         return None, _apple_error_response(detail.error.error_code, detail.error.message, detail.error.suggestion)
     return detail.contact, None
@@ -2508,7 +2509,7 @@ def apple_prepare_unique_contact(query: Annotated[str, Field(description="Contac
         return duplicates
     if search_result.count > 1:
         return _apple_error_response("AMBIGUOUS_CONTACT", f"Multiple contacts matched '{query}'.", "Refine the contact name or contact_id.")
-    detail = contacts_get_contact(search_result.contacts[0].contact_id)
+    detail = contacts_get_contact(search_result.contacts[0].contact_id, include_note=False)
     if isinstance(detail, ContactsErrorResponse):
         return _apple_error_response(detail.error.error_code, detail.error.message, detail.error.suggestion)
     return detail
@@ -3451,6 +3452,7 @@ UNIFIED_TOOL_FUNCTIONS: list[FunctionType] = [
     files_list_recent_locations,
     files_get_icloud_status,
     files_create_folder,
+    files_replace_text,
     files_move_path,
     files_open_path,
     files_reveal_in_finder,

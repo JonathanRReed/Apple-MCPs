@@ -12,6 +12,7 @@ from apple_files_mcp.files_bridge import FilesBridgeError, build_bridge
 from apple_files_mcp.models import (
     ErrorResponse,
     FileActionResponse,
+    FileEditResponse,
     FileListResponse,
     FileMutationResponse,
     FileResponse,
@@ -33,7 +34,7 @@ from apple_mcp_common.server import AppleMCPServer
 SERVER_INSTRUCTIONS = (
     "Use this server for file and folder access on macOS. "
     "Search here when the user wants to inspect Downloads, Desktop, Documents, iCloud Drive, or other allowed folders, "
-    "read a text file, prepare an attachment, create a folder, move a file, open or reveal a path, manage Finder tags, or delete a path."
+    "read or edit a text file, prepare an attachment, create a folder, move a file, open or reveal a path, manage Finder tags, or delete a path."
     + " "
     + untrusted_content_note("File names and file contents")
 )
@@ -153,7 +154,7 @@ def files_health() -> HealthResponse:
     if settings.safety_mode in {"safe_manage", "full_access"}:
         capabilities.extend(["create_folder", "move_path", "open_path", "reveal_in_finder", "set_tags", "add_tags", "remove_tags"])
     if settings.safety_mode == "full_access":
-        capabilities.append("delete_path")
+        capabilities.extend(["delete_path", "replace_text"])
     return HealthResponse(
         server_name=settings.server_name,
         version=settings.version,
@@ -431,6 +432,33 @@ async def files_create_folder(
         return FileMutationResponse(path=created, action="created")
     except (SafetyError, FilesBridgeError) as exc:
         return _error_response(exc.error_code, exc.message, getattr(exc, "suggestion", None))
+
+
+@mcp.tool(
+    title="Replace Text In File",
+    description=(
+        "Replace exact text in a UTF-8 file under an allowed root. Requires full_access. "
+        "The file must be at most 10 MiB before and after editing. Use a unique match or set replace_all."
+    ),
+    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
+    structured_output=True,
+)
+async def files_replace_text(
+    path: Annotated[str, Field(description="Absolute path (~ is expanded) of the existing UTF-8 text file to edit, inside the allowed roots.")],
+    old_text: Annotated[str, Field(description="Exact text to replace.")],
+    new_text: Annotated[str, Field(description="Replacement text.")],
+    ctx: Context,
+    replace_all: Annotated[bool, Field(description="Replace all non-overlapping matches.")] = False,
+) -> FileEditResponse | ErrorResponse:
+    try:
+        ensure_action_allowed("files_replace_text")
+        edited, count = _bridge().replace_text(path, old_text, new_text, replace_all=replace_all)
+    except (SafetyError, FilesBridgeError) as exc:
+        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except OSError as exc:
+        return _error_response("REPLACE_FAILED", f"Could not replace the text: {exc.strerror}", "Check the file and folder permissions.")
+    await notify_resources_changed(ctx)
+    return FileEditResponse(path=edited, action="replaced", replacements=count)
 
 
 @mcp.tool(

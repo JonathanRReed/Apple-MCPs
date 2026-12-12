@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import errno
 import heapq
 import json
@@ -8,6 +9,7 @@ import plistlib
 import stat
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -205,6 +207,70 @@ class FilesBridge:
         truncated = len(raw) > max_bytes
         payload = raw[:max_bytes]
         return payload.decode("utf-8", errors="replace"), truncated
+
+    _MAX_EDIT_BYTES = 10 * 1024 * 1024
+
+    def replace_text(self, path: str, old_text: str, new_text: str, replace_all: bool = False) -> tuple[str, int]:
+        """Replace exact UTF-8 bytes without normalizing the rest of the document."""
+        if not old_text:
+            raise FilesBridgeError("INVALID_INPUT", "old_text must not be empty.", "Pass the exact text to replace.")
+        target = self._ensure_allowed(path, follow_leaf=False)
+        if not stat.S_ISREG(target.lstat().st_mode):
+            raise FilesBridgeError("NOT_A_FILE", f"Path is not a regular file: {target}", "Choose a file without a symbolic link.")
+        self._ensure_not_root(target)
+
+        # Require write access to the original even when its directory allows renames.
+        with open(target, "r+b", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                raise FilesBridgeError("NOT_A_FILE", "Choose a regular file.")
+            if info.st_nlink != 1:
+                raise FilesBridgeError("MULTIPLE_LINKS", "Replacing this file would leave other hard links pointing to the old contents.")
+            raw = source.read(self._MAX_EDIT_BYTES + 1)
+            if len(raw) > self._MAX_EDIT_BYTES:
+                raise FilesBridgeError("TOO_LARGE", "The file exceeds the 10 MiB limit.", "Edit a smaller file.")
+            try:
+                raw.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise FilesBridgeError("READ_FAILED", "Only UTF-8 text files can be edited.") from exc
+            old, new = old_text.encode(), new_text.encode()
+            count = raw.count(old)
+            if count == 0:
+                raise FilesBridgeError("TEXT_NOT_FOUND", "old_text does not appear in the file.", "Read the file and copy the exact text.")
+            if not replace_all and raw.find(old) != raw.rfind(old):
+                raise FilesBridgeError("TEXT_NOT_UNIQUE", "old_text appears more than once.", "Add surrounding text or pass replace_all=true.")
+            if len(raw) + count * (len(new) - len(old)) > self._MAX_EDIT_BYTES:
+                raise FilesBridgeError("TOO_LARGE", "The edited file would exceed the 10 MiB limit.", "Make a smaller edit.")
+            if old == new:
+                return str(target), count
+
+            with tempfile.TemporaryDirectory(dir=target.parent, prefix=".apple-files-") as directory:
+                temporary = Path(directory) / "replacement"
+                with temporary.open("xb") as staged:
+                    staged.write(raw.replace(old, new))
+                    staged.flush()
+                    self._copy_edit_metadata(source.fileno(), staged.fileno(), info)
+                current = target.lstat()
+                if not os.path.samestat(info, current) or info.st_ctime_ns != current.st_ctime_ns or info.st_mtime_ns != current.st_mtime_ns:
+                    raise FilesBridgeError("FILE_CHANGED", "The file changed during the edit.", "Read it again before retrying.")
+                os.replace(temporary, target)
+        return str(target), count
+
+    @staticmethod
+    def _copy_edit_metadata(source: int, destination: int, info: os.stat_result) -> None:
+        staged = os.fstat(destination)
+        if (staged.st_uid, staged.st_gid) != (info.st_uid, info.st_gid):
+            os.fchown(destination, info.st_uid, info.st_gid)
+        os.fchmod(destination, info.st_mode & 0o777)
+        if sys.platform == "darwin":
+            # Preserve Finder tags, other extended attributes and the access list.
+            copy = ctypes.CDLL(None, use_errno=True).fcopyfile
+            copy.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+            copy.restype = ctypes.c_int
+            copy_acl, copy_xattr = 1 << 0, 1 << 2  # <copyfile.h>
+            if copy(source, destination, None, copy_acl | copy_xattr) != 0:
+                error = ctypes.get_errno()
+                raise OSError(error, os.strerror(error))
 
     def recent_files(self, limit: int = 25) -> tuple[list[FileEntry], list[SkippedRoot]]:
         if limit <= 0:

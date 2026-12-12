@@ -37,7 +37,7 @@ from apple_system_mcp.models import (
     ToolError,
 )
 from apple_system_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed
-from apple_system_mcp.system_bridge import SettingMutation, SystemBridge, SystemBridgeError, build_bridge
+from apple_system_mcp.system_bridge import LaunchTarget, SettingMutation, SystemBridge, SystemBridgeError, build_bridge
 
 _GUI_REQUIREMENT = (
     " Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id "
@@ -103,7 +103,7 @@ def _quote_detail(value: str) -> str:
 def _system_action_question(
     prompt: str,
     *,
-    target: AppRecord,
+    target: AppRecord | LaunchTarget,
     details: list[tuple[str, str]] | None = None,
 ) -> str:
     lines = [
@@ -990,15 +990,15 @@ def _open_application_sync(application: str | None = None, bundle_id: str | None
     _ensure_confirmation_available()
     bridge = _bridge()
     target = bridge.prepare_open_target(application=application, bundle_id=bundle_id)
-    assert target.bundle_id is not None
-    question = _system_action_question("Open this application?", target=target)
+    question = _system_action_question("Open this application?", target=target, details=[("Path", target.path)])
     require_approval(
         question,
         "system_open_application",
         application=target.name,
         bundle_id=target.bundle_id,
+        path=target.path,
     )
-    return bridge.open_application(application=None, bundle_id=target.bundle_id)
+    return bridge.open_application(application=application, bundle_id=bundle_id, confirmed_target=target)
 
 
 @mcp.tool(

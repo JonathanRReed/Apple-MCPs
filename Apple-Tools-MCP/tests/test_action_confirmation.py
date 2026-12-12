@@ -15,7 +15,7 @@ from apple_mail_mcp.models import DeleteRecord, ForwardRecord, MessageRecord, Mo
 from apple_messages_mcp import tools as messages
 from apple_system_mcp import tools as system
 from apple_system_mcp.models import AppRecord
-from apple_system_mcp.system_bridge import SystemBridge
+from apple_system_mcp.system_bridge import LaunchTarget, SystemBridge
 
 MAIL_SETTING = "APPLE_MAIL_MCP_CONFIRM_ACTIONS"
 MESSAGES_SETTING = "APPLE_MESSAGES_MCP_CONFIRM_SENDS"
@@ -442,12 +442,13 @@ def system_bridge(monkeypatch):
 
     class FakeSystemBridge(SystemBridge):
         def prepare_open_target(self, application=None, bundle_id=None):
-            return app
+            return LaunchTarget(name="TextEdit", bundle_id="com.apple.TextEdit", path="/System/Applications/TextEdit.app")
 
         def prepare_gui_target(self, application=None, bundle_id=None):
             return app
 
-        def open_application(self, application=None, bundle_id=None):
+        def open_application(self, application=None, bundle_id=None, *, confirmed_target=None):
+            assert confirmed_target == self.prepare_open_target()
             writes.append(("open_application", {"application": application, "bundle_id": bundle_id}))
             return app
 

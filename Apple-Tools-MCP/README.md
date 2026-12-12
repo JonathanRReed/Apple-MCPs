@@ -188,15 +188,15 @@ Archive discovery stays within the selected account. An explicit account overrid
 ## macOS Permissions
 
 - Mail needs Automation access to Mail
-- Calendar needs Calendar access
+- Calendar needs Calendar access. Native Calendar gives each occurrence its own `event_id`. Use that ID unchanged and specify `scope` when editing or deleting a repeating event.
 - Reminders needs Reminders access
 - Messages needs Automation access to Messages, plus Full Disk Access for history and private attachment staging
-- Contacts needs Contacts access
+- Contacts needs Contacts access. Set `APPLE_CONTACTS_MCP_NOTES=1` to [use Contacts.app for notes](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleContacts-MCP/README.md#contact-notes). Communication tools skip note reads.
 - Contacts names on Messages responses need an explicit Contacts tool to run first (it builds the Contacts helper and asks for access); Messages reads never build the helper or ask for access, they report `contact_names_status` instead
 - Notes needs Automation access to Notes
 - Shortcuts usually works without a separate privacy prompt; it reads input files and writes run output only inside `APPLE_FILES_MCP_ALLOWED_ROOTS` unless `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS` is set
 - Messages attachments are disabled by default until `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` is set
-- Files access is controlled by `APPLE_FILES_MCP_ALLOWED_ROOTS`, not by a macOS privacy prompt
+- Files access is limited to `APPLE_FILES_MCP_ALLOWED_ROOTS`. Editing a UTF-8 file with `files_replace_text` requires `APPLE_FILES_MCP_SAFETY_MODE=full_access`.
 - System actions may trigger System Events, Accessibility, or automation prompts depending on the host app
 - Focus status is best-effort and truthful on unsigned local installs
 - Notification Center history is not claimed where macOS does not expose it cleanly
@@ -359,6 +359,7 @@ bash scripts/inspector_smoke.sh
 - Format: comma-separated bundle ids, for example `com.apple.TextEdit,com.apple.Safari`. To find an app's bundle id, run `osascript -e 'id of app "TextEdit"'`.
 - Where to set it: add `"APPLE_SYSTEM_MCP_SAFETY_MODE": "full_access"` and `"APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS": "com.apple.TextEdit,com.apple.Safari"` to the `env` block of this server in your MCP client config. In Claude Desktop, open Settings > Extensions, configure Apple Tools, set "System safety mode" to `full_access`, and fill in "Apps that accept GUI input". Restart the client afterwards.
 - Every app launch and GUI call (`open_application`, `list_menu_bar_items`, `click_menu_path`, `press_keys`, `type_text`, `click_button`, `choose_popup_value`) requires `application` or `bundle_id`. Actions never target the frontmost app implicitly.
+- App launch confirmation shows the exact path. If the path or bundle ID changes, the server stops. See [Application lookup](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleSystem-MCP/README.md#application-lookup) for supported install folders and the Swift helper.
 - Clients without MCP form elicitation fail closed with `CONFIRMATION_UNAVAILABLE`, and declined or mutated confirmations fail closed before any action runs.
 - Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs (Terminal, iTerm2, Ghostty, Warp, Script Editor, Automator, Shortcuts, Xcode, VS Code, Cursor, JetBrains IDEs, Raycast, Alfred, Spotlight, Passwords, Keychain Access, 1Password, Bitwarden, SecurityAgent, System Settings, and similar) are always refused, even in `full_access` and even if allow-listed.
 

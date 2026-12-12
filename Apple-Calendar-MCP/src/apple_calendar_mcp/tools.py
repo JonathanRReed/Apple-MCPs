@@ -55,12 +55,13 @@ _SCOPE_DESCRIPTION = (
     "all of them; when unsure, ask the user. Ignored for events that do not repeat."
 )
 _OCCURRENCE_START_DESCRIPTION = (
-    "With scope 'occurrence' or 'following': the occurrence's start exactly as calendar_list_events returned it."
+    "With a legacy series ID and scope 'occurrence' or 'following', use the start from calendar_list_events. "
+    "Omit this for a native occurrence ID. If supplied, the start must match the named occurrence."
 )
 _RECURRING_SCOPE_NOTE = (
-    "For a repeating event (recurring: true in calendar_list_events), pass scope and, for one occurrence or "
-    "those following it, occurrence_start_iso. Without scope, the user is asked to choose when the client "
-    "supports forms; otherwise the call returns RECURRING_EVENT_SCOPE_REQUIRED and nothing changes."
+    "For a repeating event, pass scope. A native occurrence ID already selects the date. "
+    "With an older series ID, also pass occurrence_start_iso for one occurrence or those following it. "
+    "Without scope, the server asks the user when possible or returns RECURRING_EVENT_SCOPE_REQUIRED."
 )
 
 RecurringScope = Literal["occurrence", "following", "series"]
@@ -184,9 +185,10 @@ def _scope_question(
     except (CalendarBridgeError, SafetyError):
         return None
     detached = event.recurring and event.recurrence_rule is None
-    if not event.recurring or (occurrence_start_iso is None and not detached):
+    names_occurrence = detached or CalendarBridge.is_occurrence_id(event_id)
+    if not event.recurring or (occurrence_start_iso is None and not names_occurrence):
         return None
-    when = occurrence_start_iso or event.start
+    when = event.start if CalendarBridge.is_occurrence_id(event_id) else occurrence_start_iso or event.start
     with contextlib.suppress(ValueError):
         when = datetime.fromisoformat(when.replace("Z", "+00:00")).astimezone().strftime("%A, %B %-d, %Y at %-I:%M %p")
     return Elicit(

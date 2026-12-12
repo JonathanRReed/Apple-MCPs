@@ -238,10 +238,13 @@ def contacts_search_contacts(
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def contacts_get_contact(contact_id: Annotated[str, Field(description=_CONTACT_ID)]) -> ContactResponse | ErrorResponse:
+def contacts_get_contact(
+    contact_id: Annotated[str, Field(description=_CONTACT_ID)],
+    include_note: Annotated[bool, Field(description="Read the note through Contacts.app if APPLE_CONTACTS_MCP_NOTES is enabled.")] = True,
+) -> ContactResponse | ErrorResponse:
     try:
         ensure_action_allowed("contacts_get_contact")
-        return ContactResponse(contact=_bridge().get_contact(contact_id))
+        return ContactResponse(contact=_bridge().get_contact(contact_id, include_note=include_note))
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except ContactsBridgeError as exc:

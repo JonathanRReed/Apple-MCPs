@@ -19,6 +19,7 @@ _BUILD_DIR_VARIABLES = {
     "apple-contacts-bridge": "APPLE_CONTACTS_MCP_HELPER_BUILD_DIR",
     "apple-maps-bridge": "APPLE_MAPS_MCP_HELPER_BUILD_DIR",
     "apple-reminders-pim-bridge": "APPLE_REMINDERS_MCP_HELPER_BUILD_DIR",
+    "apple-system-apps-bridge": "APPLE_SYSTEM_MCP_HELPER_BUILD_DIR",
 }
 _SWIFTC_SUGGESTION = "Run `xcode-select --install` in Terminal to install the Xcode Command Line Tools, then retry."
 _SIGN_SUGGESTION = "Make sure the Xcode Command Line Tools are installed (run `xcode-select --install`), then retry. Nothing was installed, so the next call rebuilds and signs the helper again."

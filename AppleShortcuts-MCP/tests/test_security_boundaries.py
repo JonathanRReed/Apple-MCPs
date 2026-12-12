@@ -162,7 +162,7 @@ def test_shortcuts_roots_replace_the_files_roots(monkeypatch, cli) -> None:
         tools.shortcuts_run_shortcut("Export", output_path=str(other / "out.txt"))
 
     assert refused.ok is False and refused.error.error_code == "PATH_NOT_ALLOWED"
-    assert cli["runs"] == [["run", "9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D", "--output-path", str(other / "out.txt")]]
+    assert cli["runs"] == [["run", "--output-path", str(other / "out.txt"), "--", "9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D"]]
 
 
 def test_input_paths_outside_the_allowed_folders_are_refused_before_the_cli(monkeypatch, cli) -> None:

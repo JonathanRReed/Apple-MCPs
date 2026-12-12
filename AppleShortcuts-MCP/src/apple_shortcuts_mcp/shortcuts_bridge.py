@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -40,6 +41,50 @@ class ShortcutsBridge:
         roots = settings.allowed_roots if allowed_roots is None else allowed_roots
         self.allowed_roots = tuple(path.expanduser().resolve(strict=False) for path in roots)
 
+    def _confine_path(self, path: str, *, is_output: bool = False) -> str:
+        """Resolve a caller path and refuse it unless it sits inside an allowed root.
+
+        An output path must be strictly inside a root and must not exist yet.
+        Hidden segments are refused even inside a root. ~/Library is refused unless the path sits
+        under an allowed root inside ~/Library (iCloud Drive by default, or an app folder you configure).
+        The Library checks ignore case: APFS is case-insensitive by default and resolving keeps the typed case.
+        ponytail: checked before the CLI runs, so a symlink swapped in afterwards is not caught.
+        """
+        what = "output" if is_output else "input"
+        try:
+            resolved = Path(path).expanduser().resolve(strict=False)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ShortcutsBridgeError("INVALID_INPUT", f"Could not resolve the {what} path: {path!r}", "Provide an absolute path.") from exc
+        folded = Path(str(resolved).lower())
+        library = Path(os.path.realpath(Path.home() / "Library").lower())
+        folded_roots = [Path(str(root).lower()) for root in self.allowed_roots]
+        library_roots = [root for root in folded_roots if root.is_relative_to(library) and root != library]
+        # iCloud Drive stays reachable when a broader root (such as home) covers it.
+        icloud = Path(os.path.realpath(Path.home() / "Library/Mobile Documents/com~apple~CloudDocs").lower())
+        if any(icloud.is_relative_to(root) for root in folded_roots):
+            library_roots.append(icloud)
+        if (
+            any(part.startswith(".") for part in resolved.parts)
+            or (folded.is_relative_to(library) and not any(folded.is_relative_to(root) for root in library_roots))
+            # Output is a file, so a root itself is not a target.
+            or not any(resolved.is_relative_to(root) and not (is_output and resolved == root) for root in self.allowed_roots)
+        ):
+            roots = ", ".join(str(root) for root in self.allowed_roots)
+            raise ShortcutsBridgeError(
+                "PATH_NOT_ALLOWED",
+                # Named as given: the resolved path would show where a link inside a folder points.
+                f"{what.capitalize()} path is outside the allowed folders: {path}",
+                f"Use a path inside one of these folders, with no hidden segment: {roots}. "
+                'Set APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS (in Claude Desktop: "Folders Shortcuts may use") to change them.',
+            )
+        if is_output and resolved.exists():
+            raise ShortcutsBridgeError(
+                "OUTPUT_PATH_EXISTS",
+                f"Output path already exists: {resolved}",
+                "Choose an output path that does not exist yet.",
+            )
+        return str(resolved)
+
     def cli_available(self) -> bool:
         return shutil.which(self.shortcuts_command) is not None
 
@@ -52,7 +97,8 @@ class ShortcutsBridge:
     def list_shortcuts(self, folder_name: str | None = None) -> list[ShortcutInfo]:
         args = ["list", "--show-identifiers"]
         if folder_name is not None:
-            args.extend(["--folder-name", folder_name])
+            # The --opt=value form keeps a value starting with "-" from being read as an option.
+            args.append(f"--folder-name={folder_name}")
         output = self._run_cli(args)
         items: list[ShortcutInfo] = []
         for line in self._split_lines(output.stdout):
@@ -63,7 +109,7 @@ class ShortcutsBridge:
 
     def view_shortcut(self, shortcut_name_or_identifier: str) -> ShortcutInfo:
         shortcut = self.resolve_shortcut(shortcut_name_or_identifier)
-        self._run_cli(["view", shortcut.name])
+        self._run_cli(["view", "--", shortcut.name])
         return shortcut
 
     def run_shortcut(
@@ -74,17 +120,21 @@ class ShortcutsBridge:
         output_type: str | None = None,
         input_text: str | None = None,
     ) -> ShortcutRunResponse:
-        input_paths = [str(self._ensure_input_allowed(path)) for path in input_paths or []]
+        # A shortcut can share, upload or send whatever it is handed, so its input
+        # files are held to the same folders as its output.
+        input_paths = [self._confine_path(path) for path in input_paths or []]
         if output_path is not None:
-            output_path = str(self._ensure_output_allowed(output_path))
+            output_path = self._confine_path(output_path, is_output=True)
         shortcut = self.resolve_shortcut(shortcut_name_or_identifier)
-        args = ["run", shortcut.identifier or shortcut.name]
+        args = ["run"]
         for path in input_paths:
             args.extend(["--input-path", path])
         if output_path is not None:
             args.extend(["--output-path", output_path])
         if output_type is not None:
-            args.extend(["--output-type", output_type])
+            args.append(f"--output-type={output_type}")
+        # "--" ends option parsing, so a shortcut name starting with "-" stays positional.
+        args.extend(["--", shortcut.identifier or shortcut.name])
 
         output = self._run_cli(args, input_data=input_text)
 
@@ -161,36 +211,6 @@ class ShortcutsBridge:
             "shortcuts": [shortcut.model_dump() for shortcut in shortcuts],
             "count": len(shortcuts),
         }
-
-    @staticmethod
-    def _resolve(path: str, what: str) -> Path:
-        try:
-            return Path(path).expanduser().resolve(strict=False)
-        except (OSError, RuntimeError, ValueError) as exc:
-            raise ShortcutsBridgeError("INVALID_INPUT", f"Could not resolve the {what} path: {path!r}", "Provide an absolute path.") from exc
-
-    def _ensure_input_allowed(self, path: str) -> Path:
-        resolved = self._resolve(path, "input")
-        if any(resolved.is_relative_to(root) for root in self.allowed_roots):
-            return resolved
-        roots = ", ".join(str(root) for root in self.allowed_roots)
-        raise ShortcutsBridgeError(
-            "PATH_NOT_ALLOWED",
-            f"Input path is outside the allowed folders: {path}",
-            f"Pass input from inside one of these folders: {roots}. Set APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS (in Claude Desktop: \"Folders Shortcuts may use\") to change them.",
-        )
-
-    def _ensure_output_allowed(self, path: str) -> Path:
-        resolved = self._resolve(path, "output")
-        for root in self.allowed_roots:
-            if resolved != root and resolved.is_relative_to(root):
-                return resolved
-        roots = ", ".join(str(root) for root in self.allowed_roots)
-        raise ShortcutsBridgeError(
-            "PATH_NOT_ALLOWED",
-            f"Output path is outside the allowed folders: {path}",
-            f"Write the output inside one of these folders: {roots}. Set APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS (in Claude Desktop: \"Folders Shortcuts may use\") to change them.",
-        )
 
     def _run_cli(self, args: list[str], input_data: str | None = None) -> ShortcutCLIResult:
         if not self.cli_available():

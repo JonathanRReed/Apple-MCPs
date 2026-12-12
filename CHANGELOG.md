@@ -19,6 +19,11 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 - Shortcuts: a shortcut name, folder name or output type that starts with `-` can no longer be read by the `shortcuts` command as an option. Values are passed after `--` or in the `--option=value` form.
 
+### Changed
+
+- System uses NSWorkspace for app lookups. Listing apps no longer needs Automation permission. The first lookup builds a Swift helper with the Xcode Command Line Tools.
+- `system_open_application` shows the app path for confirmation and stops if the path or bundle ID changes. It accepts apps only in [supported install folders](AppleSystem-MCP/README.md#application-lookup). Pass a name like `Safari` or a bundle ID like `com.apple.Safari`.
+
 ## [1.1.11] - 2026-12-09
 
 ### Upgrade notes

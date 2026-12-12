@@ -86,7 +86,7 @@ WRITES = {
     "mail": {"compose_draft", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message"},
     "calendar": {"create_event", "update_event", "delete_event"},
     "contacts": {"create_contact", "update_contact", "delete_contact"},
-    "files": {"create_folder", "move_path", "open_path", "reveal_in_finder", "set_tags", "add_tags", "remove_tags", "delete_path"},
+    "files": {"create_folder", "move_path", "open_path", "reveal_in_finder", "set_tags", "add_tags", "remove_tags", "replace_text", "delete_path"},
     "messages": {"send_message", "send_to_group", "send_attachment"},
     "notes": {"create_note", "update_note", "append_to_note", "delete_note", "move_note", "create_folder", "rename_folder", "delete_folder"},
     "reminders": {"create_list", "delete_list", "create_reminder", "update_reminder", "set_completed", "delete_reminder"},
@@ -564,6 +564,31 @@ def test_messages_attachments_through_unified_routes_require_private_staging_and
     plain = tools.apple_send_communication(recipient="+15550000000", message="text only")
     assert plain.ok is True and plain.channel == "messages"
     assert len(sent_scripts) == 1
+
+
+@pytest.mark.parametrize("mode", ["safe_manage", "full_access"])
+def test_replace_text_uses_the_files_mode_in_apple_tools(sandbox, monkeypatch, mode) -> None:
+    sandbox["set_mode"](mode)
+    root = sandbox["tmp"] / "files-root"
+    root.mkdir()
+    target = root / "letter.txt"
+    target.write_bytes(b"one two one\r\n")
+    monkeypatch.setattr(files_tools, "_bridge", lambda: FilesBridge((root,)))
+
+    async def replace():
+        async with Client(tools.mcp) as client:
+            return await client.call_tool("files_replace_text", {
+                "path": str(target), "old_text": "one", "new_text": "1", "replace_all": True,
+            })
+
+    result = asyncio.run(replace())
+    payload = result.structured_content["result"]
+    if mode == "full_access":
+        assert payload["ok"] and payload["replacements"] == 2
+        assert target.read_bytes() == b"1 two 1\r\n"
+    else:
+        assert payload["error"]["error_code"] == "SAFETY_RESTRICTION"
+        assert target.read_bytes() == b"one two one\r\n"
 
 
 def test_file_wrappers_stay_in_the_files_roots(sandbox, monkeypatch) -> None:

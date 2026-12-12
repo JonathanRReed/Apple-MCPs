@@ -26,6 +26,7 @@ def test_files_health_respects_safety_mode(monkeypatch):
     assert "move_path" in manage.capabilities
     assert "open_path" in manage.capabilities
     assert "set_tags" in manage.capabilities
+    assert "replace_text" not in manage.capabilities
     assert "delete_path" not in manage.capabilities
 
     monkeypatch.setenv("APPLE_FILES_MCP_SAFETY_MODE", "full_access")
@@ -33,6 +34,7 @@ def test_files_health_respects_safety_mode(monkeypatch):
 
     full = tools.files_health()
 
+    assert "replace_text" in full.capabilities
     assert "delete_path" in full.capabilities
 
 

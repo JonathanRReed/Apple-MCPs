@@ -196,7 +196,7 @@ Archive discovery stays within the selected account. An explicit account overrid
 - Notes needs Automation access to Notes
 - Shortcuts usually works without a separate privacy prompt; it reads input files and writes run output only inside `APPLE_FILES_MCP_ALLOWED_ROOTS` unless `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS` is set
 - Messages attachments are disabled by default until `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` is set
-- Files access is controlled by `APPLE_FILES_MCP_ALLOWED_ROOTS`, not by a macOS privacy prompt
+- Files access is limited to `APPLE_FILES_MCP_ALLOWED_ROOTS`. Editing a UTF-8 file with `files_replace_text` requires `APPLE_FILES_MCP_SAFETY_MODE=full_access`.
 - System actions may trigger System Events, Accessibility, or automation prompts depending on the host app
 - Focus status is best-effort and truthful on unsigned local installs
 - Notification Center history is not claimed where macOS does not expose it cleanly

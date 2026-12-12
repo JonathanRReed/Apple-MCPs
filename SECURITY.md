@@ -37,7 +37,7 @@ A mistyped or blank mode runs as `safe_readonly`, and the health tool reports it
 | Contacts | `APPLE_CONTACTS_MCP_SAFETY_MODE` | Read and search | Create and change contacts | Delete contacts | `safe_manage` |
 | Notes | `APPLE_NOTES_MCP_SAFETY_MODE` | Read and search | Create, change, move and delete notes and folders | Nothing more | `full_access` |
 | Shortcuts | `APPLE_SHORTCUTS_MCP_SAFETY_MODE` | List and view | **Run any shortcut** | Nothing more | `full_access` |
-| Files | `APPLE_FILES_MCP_SAFETY_MODE` | List, search, read text, read tags | Create folders, move, rename, tag, open ordinary files and folders, reveal in Finder | Delete files. Open apps and other files that run when opened | `safe_manage` |
+| Files | `APPLE_FILES_MCP_SAFETY_MODE` | List, search, read text, read tags | Create folders, move, rename, tag, open ordinary files and folders, reveal in Finder | Replace text in files, delete files, open apps and other files that run when opened | `safe_manage` |
 | System | `APPLE_SYSTEM_MCP_SAFETY_MODE` | Battery, running apps, system settings, app preferences and clipboard contents | Set the clipboard, show notifications and change supported settings | Launch an allowed app or use GUI controls after confirmation | `safe_manage` |
 | Maps | none | Search, directions, open Maps | | | |
 

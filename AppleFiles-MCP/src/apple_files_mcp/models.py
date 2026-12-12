@@ -77,6 +77,10 @@ class FileMutationResponse(BaseModel):
     destination: str | None = None
 
 
+class FileEditResponse(FileMutationResponse):
+    replacements: int
+
+
 class FileTagsResponse(BaseModel):
     ok: bool = True
     path: str

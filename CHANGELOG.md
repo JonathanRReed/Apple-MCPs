@@ -24,6 +24,10 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 - System uses NSWorkspace for app lookups. Listing apps no longer needs Automation permission. The first lookup builds a Swift helper with the Xcode Command Line Tools.
 - `system_open_application` shows the app path for confirmation and stops if the path or bundle ID changes. It accepts apps only in [supported install folders](AppleSystem-MCP/README.md#application-lookup). Pass a name like `Safari` or a bundle ID like `com.apple.Safari`.
 
+### Added
+
+- Files and Apple-Tools can replace exact text in UTF-8 files with `files_replace_text`. This requires `full_access` and a file in an allowed folder. Set `replace_all` to change more than one match.
+
 ## [1.1.11] - 2026-12-09
 
 ### Upgrade notes

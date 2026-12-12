@@ -1,5 +1,11 @@
 # Contributing
 
+## AI use in pull requests and issues
+
+If you used AI to make a change or write a pull request or issue, list each model's name and version in the description. If your tool doesn't show the model, name the tool and write "model unknown".
+
+## Development
+
 This is a uv workspace of MCP servers for Apple apps on macOS. Before you finish, run:
 
 ```bash

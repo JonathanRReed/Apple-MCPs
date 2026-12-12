@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import json
+import os
 import plistlib
 import re
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import ClassVar, TypedDict
 
 from apple_mcp_common.apple_events import classify_apple_event_error
+from apple_mcp_common.native import NativeHelperError, ensure_swift_helper
 from apple_mcp_common.safety import how_to_set
 from apple_system_mcp.config import GUI_ALLOWED_APPS_ENV_VAR, GUI_ALLOWED_APPS_TITLE, load_settings
 from apple_system_mcp.models import AppRecord, BatteryStatus
@@ -29,8 +33,6 @@ class SystemBridgeError(Exception):
 
 
 class SystemBridge:
-    _RECORD_SEPARATOR = "\x1e"
-    _FIELD_SEPARATOR = "\x1f"
     _REFUSED_APP_NAMES: ClassVar[frozenset[str]] = frozenset(
         {
             "terminal", "iterm2", "iterm", "warp", "ghostty", "kitty", "alacritty", "wezterm",
@@ -102,6 +104,7 @@ class SystemBridge:
         # Give the newly activated app a moment so the first keystrokes are not lost.
         "delay 0.1",
     ]
+    _BUNDLE_ID_PATTERN: ClassVar[re.Pattern[str]] = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
     _SPECIAL_KEY_CODES: ClassVar[dict[str, int]] = {
         "return": 36,
         "enter": 76,
@@ -215,21 +218,36 @@ class SystemBridge:
         except subprocess.TimeoutExpired as exc:
             raise SystemBridgeError("COMMAND_TIMEOUT", f"Timed out while restarting {process_name}.", "Retry the request.") from exc
 
-    def _parse_app_record(self, raw: str) -> AppRecord:
-        parts = raw.split(self._FIELD_SEPARATOR)
-        if len(parts) < 3:
+    def _run_apps_helper(self, *args: str) -> object:
+        """Run the NSWorkspace helper (system_apps_bridge.swift) and decode its JSON."""
+        settings = load_settings()
+        try:
+            executable = ensure_swift_helper(settings.apps_helper_source, settings.apps_helper_binary)
+        except OSError as exc:
+            raise SystemBridgeError(
+                "HELPER_SOURCE_MISSING",
+                f"Missing native helper source at '{settings.apps_helper_source}'.",
+                "Reinstall apple-system-mcp and retry.",
+            ) from exc
+        except NativeHelperError as exc:
+            raise SystemBridgeError(
+                exc.error_code, str(exc), exc.suggestion or "Confirm Xcode command line tools and Swift are available, then retry."
+            ) from exc
+        raw = self._run(str(executable), *args)
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise SystemBridgeError("INVALID_APP_RESPONSE", "Could not parse application identity.", "Retry the request.") from exc
+
+    @staticmethod
+    def _app_record(item: object) -> AppRecord:
+        if not isinstance(item, dict):
             raise SystemBridgeError("INVALID_APP_RESPONSE", "Could not parse application identity.", "Retry the request.")
-        name, bundle_id, process_id = parts[:3]
-        process_value = None
-        if process_id.strip():
-            try:
-                process_value = int(process_id.strip())
-            except ValueError:
-                process_value = None
+        process_id = item.get("process_id")
         return AppRecord(
-            name=name.strip(),
-            bundle_id=bundle_id.strip() or None,
-            process_id=process_value,
+            name=str(item.get("name", "")).strip(),
+            bundle_id=str(item.get("bundle_id") or "").strip() or None,
+            process_id=process_id if isinstance(process_id, int) and not isinstance(process_id, bool) else None,
         )
 
     def _target_application(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
@@ -237,32 +255,13 @@ class SystemBridge:
             raise SystemBridgeError("INVALID_INPUT", "bundle_id must not be empty.", "Provide a valid application bundle identifier.")
         if application is not None and not application.strip():
             raise SystemBridgeError("INVALID_INPUT", "application must not be empty.", "Provide a valid application name.")
-        raw = self._run_osascript(
-            [
-                "on run argv",
-                "set requestedName to item 1 of argv",
-                "set requestedBundleId to item 2 of argv",
-                'tell application "System Events"',
-                "if requestedBundleId is not \"\" then",
-                "set targetProcess to first application process whose bundle identifier is requestedBundleId",
-                "else if requestedName is not \"\" then",
-                "set targetProcess to first application process whose name is requestedName",
-                "else",
-                "set targetProcess to first application process whose frontmost is true",
-                "end if",
-                "set appName to name of targetProcess",
-                "set appPid to unix id of targetProcess",
-                "set appBundleId to \"\"",
-                "try",
-                "set appBundleId to bundle identifier of targetProcess",
-                "end try",
-                "end tell",
-                f'return appName & "{self._FIELD_SEPARATOR}" & appBundleId & "{self._FIELD_SEPARATOR}" & (appPid as text)',
-                "end run",
-            ],
-            args=[application or "", bundle_id or ""],
-        )
-        return self._parse_app_record(raw)
+        if bundle_id:
+            payload = self._run_apps_helper("bundle-id", bundle_id)
+        elif application:
+            payload = self._run_apps_helper("name", application)
+        else:
+            payload = self._run_apps_helper("frontmost")
+        return self._app_record(payload)
 
     @classmethod
     def _is_refused_target(cls, name: str | None, bundle_id: str | None) -> bool:
@@ -321,7 +320,10 @@ class SystemBridge:
                 )
         if cls._is_refused_target(clean_app or None, clean_bundle or None):
             raise cls._refused_target_error(clean_app or clean_bundle)
-        if reject_paths and ("/" in clean_app or "\\" in clean_app or "/" in clean_bundle or "\\" in clean_bundle):
+        if reject_paths and (
+            "/" in clean_app or "\\" in clean_app or "/" in clean_bundle or "\\" in clean_bundle
+            or clean_app.lower().endswith(".app")  # bundles are launched by name or bundle id, never by .app name
+        ):
             raise SystemBridgeError(
                 "INVALID_INPUT",
                 "application and bundle_id must be an application name or bundle identifier, not a file path.",
@@ -414,25 +416,6 @@ class SystemBridge:
     def prepare_gui_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
         return self._gui_input_target(application=application, bundle_id=bundle_id)
 
-    def _resolve_application_bundle_id(self, application: str) -> str:
-        raw = self._run_osascript(
-            [
-                "on run argv",
-                "set requestedApp to item 1 of argv",
-                "return id of application requestedApp",
-                "end run",
-            ],
-            args=[application],
-        )
-        resolved = raw.strip()
-        if not resolved or "\0" in resolved or resolved.startswith("-") or "/" in resolved or "\\" in resolved:
-            raise SystemBridgeError(
-                "APP_BUNDLE_ID_UNRESOLVED",
-                f"Could not determine a bundle identifier for '{application}'.",
-                f"Pass bundle_id explicitly and ensure it is listed in {GUI_ALLOWED_APPS_ENV_VAR}.",
-            )
-        return resolved
-
     def prepare_open_target(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
         clean_app, clean_bundle = self.validate_allowed_target_inputs(
             application=application,
@@ -444,8 +427,16 @@ class SystemBridge:
             resolved_bundle = clean_bundle
             resolved_name = clean_app or clean_bundle
         else:
-            resolved_bundle = self._resolve_application_bundle_id(clean_app)
-            resolved_name = clean_app
+            # Resolved through Launch Services (NSWorkspace), not by asking an app to launch.
+            record = self._app_record(self._run_apps_helper("installed-name", clean_app))
+            if not record.bundle_id:
+                raise SystemBridgeError(
+                    "APP_BUNDLE_ID_UNRESOLVED",
+                    f"Could not determine a bundle identifier for '{clean_app}'.",
+                    f"Pass bundle_id explicitly and ensure it is listed in {GUI_ALLOWED_APPS_ENV_VAR}.",
+                )
+            resolved_bundle = record.bundle_id
+            resolved_name = record.name or clean_app
         if self._is_refused_target(resolved_name, resolved_bundle):
             raise self._refused_target_error(f"{resolved_name} ({resolved_bundle})")
         if resolved_bundle.lower() not in allowed:
@@ -482,25 +473,10 @@ class SystemBridge:
         return self._target_application()
 
     def running_apps(self) -> list[AppRecord]:
-        raw = self._run_osascript(
-            [
-                'tell application "System Events"',
-                "set outputRows to {}",
-                "repeat with targetProcess in every application process whose background only is false",
-                "set appName to name of targetProcess",
-                "set appPid to unix id of targetProcess",
-                "set appBundleId to \"\"",
-                "try",
-                "set appBundleId to bundle identifier of targetProcess",
-                "end try",
-                f'set end of outputRows to appName & "{self._FIELD_SEPARATOR}" & appBundleId & "{self._FIELD_SEPARATOR}" & (appPid as text)',
-                "end repeat",
-                f'set AppleScript\'s text item delimiters to "{self._RECORD_SEPARATOR}"',
-                "return outputRows as text",
-                "end tell",
-            ]
-        )
-        return [self._parse_app_record(item) for item in raw.split(self._RECORD_SEPARATOR) if item.strip()]
+        payload = self._run_apps_helper("running")
+        if not isinstance(payload, list):
+            raise SystemBridgeError("INVALID_APP_RESPONSE", "Could not parse application identity.", "Retry the request.")
+        return [self._app_record(item) for item in payload]
 
     def get_clipboard(self) -> str:
         return self._run("pbpaste")
@@ -525,10 +501,37 @@ class SystemBridge:
             args=[body, title, subtitle or ""],
         )
 
+    @staticmethod
+    def _trusted_app_roots() -> tuple[str, ...]:
+        # System locations are on the sealed system volume (Safari lives in the App
+        # cryptex); ~/Applications holds user installs. Build products, Downloads and
+        # other registered bundles elsewhere on disk are never launched.
+        return (
+            "/Applications/",
+            "/System/Applications/",
+            "/System/Library/CoreServices/",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/",
+            f"{Path.home()}/Applications/",
+        )
+
     def open_application(self, application: str | None = None, bundle_id: str | None = None) -> AppRecord:
+        # Allow-list and refused-app checks first, then Launch Services resolves the bundle
+        # id to any registered bundle on disk, so the resolved path must be in a trusted
+        # install location, and that exact bundle is launched (`open -b` could pick
+        # another copy with the same id).
         target = self.prepare_open_target(application=application, bundle_id=bundle_id)
         assert target.bundle_id is not None
-        self._run("open", "-b", target.bundle_id)
+        if not self._BUNDLE_ID_PATTERN.fullmatch(target.bundle_id):
+            raise SystemBridgeError("INVALID_INPUT", f"Invalid bundle identifier '{target.bundle_id}'.", "Provide a reverse-DNS bundle identifier such as com.apple.Safari.")
+        payload = self._run_apps_helper("installed-bundle-id", target.bundle_id)
+        app_path = os.path.normpath(str(payload.get("path") or "/")) if isinstance(payload, dict) else ""
+        if not app_path.endswith(".app") or not (app_path + "/").startswith(self._trusted_app_roots()):
+            raise SystemBridgeError(
+                "APPLICATION_NOT_TRUSTED",
+                f"'{application or bundle_id}' resolves to '{app_path or 'an unknown location'}', outside the trusted application folders.",
+                "Install the application in /Applications or ~/Applications.",
+            )
+        self._run("open", "-a", app_path)
         opened = self._target_application(bundle_id=target.bundle_id)
         if self._is_refused_target(opened.name, opened.bundle_id):
             raise self._refused_target_error(f"{opened.name} ({opened.bundle_id or 'no bundle id'})")

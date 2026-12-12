@@ -2270,3 +2270,33 @@ def test_fallback_lists_midnight_at_page_boundary_once(monkeypatch, tmp_path):
     short = bridge.list_events("2026-02-01T00:00:00Z", end, calendar_id="Work", limit=1)
     assert [event.title for event in wide] == ["Before", "Boundary", "After"]
     assert [event.title for event in short] == ["Boundary"]
+
+
+def test_occurrence_id_miss_does_not_fall_back_to_automation(monkeypatch):
+    bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
+
+    def not_found(command: str, *args: str) -> dict[str, object]:
+        raise CalendarBridgeError("EVENT_NOT_FOUND", "gone")
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("JXA cannot resolve an occurrence id")
+
+    monkeypatch.setattr(bridge, "_run_helper", not_found)
+    monkeypatch.setattr(bridge, "_fallback_delete_event", unexpected)
+
+    with pytest.raises(CalendarBridgeError) as failure:
+        bridge.delete_event("ABC-123@2026-10-12T07:00:00Z")
+    assert failure.value.error_code == "EVENT_NOT_FOUND"
+
+
+def test_recurring_events_get_occurrence_ids_in_the_helper():
+    # The Swift helper cannot run under pytest; pin the occurrence-id contract in its source.
+    package = Path(calendar_bridge_module.__file__).parent
+    source = (package / "apple_pim_bridge.swift").read_text()
+
+    assert "event_id: eventID(event)," in source
+    # get, batch get, update, delete and delete's survival check.
+    assert source.count("resolveEvent(store: store, eventID: eventID)") == 5
+    assert source.count("store.event(withIdentifier:") == 1
+    # An occurrence id already names the occurrence a scoped write starts from.
+    assert "scope == .series || event.isDetached || occurrenceIDParts(eventID) != nil" in source

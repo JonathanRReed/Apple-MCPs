@@ -13,6 +13,11 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 - To send attachments, set `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` to the folders you want to share. Text messages work as before.
 - Notes and Reminders apply account, folder and list restrictions to resources and changes. Mail checks the sender, recipients and thread before acting. Calendar limits each listing request to 366 days and 500 events.
 - Apple-Tools keeps less data in action history and checks current permissions before showing it.
+- Calendar changes the shared Swift helper source, so the Calendar and Reminders helpers are rebuilt on first use and macOS may ask again for their access.
+
+### Added
+
+- Calendar: with native access, each occurrence of a repeating event has its own `event_id` (`<id>@<original start>`). A bare id still means the series' first occurrence. A write that names an occurrence by its id no longer needs `occurrence_start_iso`, and a miss on such an id is final instead of falling back to automation.
 
 ## [1.1.11] - 2026-12-09
 

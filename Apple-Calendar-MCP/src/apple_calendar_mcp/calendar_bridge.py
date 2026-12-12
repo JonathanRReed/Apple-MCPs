@@ -678,7 +678,22 @@ class CalendarBridge:
             "HELPER_EXECUTION_FAILED",
         }
 
+    @staticmethod
+    def _is_occurrence_id(event_id: str) -> bool:
+        base, separator, start = event_id.rpartition("@")
+        if not separator or not base:
+            return False
+        try:
+            datetime.fromisoformat(start.replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        return True
+
     def _should_use_fallback(self, error: CalendarBridgeError, event_id: str | None = None) -> bool:
+        # An occurrence id ("<id>@<ISO start>") only ever comes from the native
+        # helper; JXA can never resolve it, so a native miss is final.
+        if error.error_code == "EVENT_NOT_FOUND" and event_id is not None and self._is_occurrence_id(event_id):
+            return False
         # CALENDAR_NOT_FOUND / EVENT_NOT_FOUND on top of the read-fallback
         # codes: when the native EventKit helper only has write-only access
         # (no can_read_events), every id the caller ever saw came from the

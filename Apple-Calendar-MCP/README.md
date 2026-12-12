@@ -188,10 +188,10 @@ Thanks to LightSpeedSpirit for the original event-alarm contribution in [PR #26]
 
 Creating a repeating event requires native Calendar access. If Calendar automation is the only option, the server returns `UNSUPPORTED_OPERATION` before attempting to create the event through automation.
 
-Every occurrence of a repeating event shares one `event_id`, so `calendar_update_event` and `calendar_delete_event` take two optional arguments that say which occurrences a write covers. `calendar_list_events` marks these events with `recurring: true`.
+With native access, each occurrence of a repeating event has its own `event_id` (`<id>@<original start>`); a bare id stands for the series' first occurrence. Writes still have to say how far they reach, so `calendar_update_event` and `calendar_delete_event` take two optional arguments that say which occurrences a write covers. `calendar_list_events` marks these events with `recurring: true`.
 
 - `scope`: `"occurrence"` for one occurrence, `"following"` for that occurrence and every later one, or `"series"` for every occurrence.
-- `occurrence_start_iso`: for `"occurrence"` and `"following"`, the occurrence's `start` exactly as `calendar_list_events` returned it.
+- `occurrence_start_iso`: for `"occurrence"` and `"following"`, the occurrence's `start` exactly as `calendar_list_events` returned it. Not needed when the `event_id` is an occurrence id.
 
 A write to a repeating event without `scope` changes nothing. If the client supports MCP forms (elicitation) and the call names an occurrence, the server asks the user to choose: only this occurrence, this and all following, or the whole series. Otherwise it returns `RECURRING_EVENT_SCOPE_REQUIRED`, telling the agent to ask the user and call again. The user, not the model, makes the choice, so an agent can't delete a whole series by guessing. A user who declines the question gets `CANCELLED_BY_USER`. Events that don't repeat work exactly as before.
 

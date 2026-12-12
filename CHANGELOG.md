@@ -13,6 +13,11 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 - To send attachments, set `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` to the folders you want to share. Text messages work as before.
 - Notes and Reminders apply account, folder and list restrictions to resources and changes. Mail checks the sender, recipients and thread before acting. Calendar limits each listing request to 366 days and 500 events.
 - Apple-Tools keeps less data in action history and checks current permissions before showing it.
+- Shortcuts: `shortcuts_run_shortcut` refuses input and output paths with a hidden segment or under `~/Library` (except iCloud Drive and Library folders you list in `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS`), and an output path that already exists (`OUTPUT_PATH_EXISTS`).
+
+### Security
+
+- Shortcuts: a shortcut name, folder name or output type that starts with `-` can no longer be read by the `shortcuts` command as an option. Values are passed after `--` or in the `--option=value` form.
 
 ## [1.1.11] - 2026-12-09
 

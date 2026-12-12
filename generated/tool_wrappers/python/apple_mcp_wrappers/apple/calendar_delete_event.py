@@ -13,7 +13,7 @@ async def calendar_delete_event(
 ) -> Any:
     """Delete Event
 
-    Delete a calendar event by event_id. For a repeating event (recurring: true in calendar_list_events), pass scope and, for one occurrence or those following it, occurrence_start_iso. Without scope, the user is asked to choose when the client supports forms; otherwise the call returns RECURRING_EVENT_SCOPE_REQUIRED and nothing changes.
+    Delete a calendar event by event_id. For a repeating event (recurring: true in calendar_list_events), pass scope and, for one occurrence or those following it, occurrence_start_iso (not needed when the event_id is an occurrence id, "<id>@<original start>", from list or get). Without scope, the user is asked to choose when the client supports forms; otherwise the call returns RECURRING_EVENT_SCOPE_REQUIRED and nothing changes.
 
     Example:
         await calendar_delete_event(client, event_id='example_event_id', scope='occurrence')

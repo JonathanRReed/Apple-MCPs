@@ -582,13 +582,63 @@ struct ApplePIMBridge {
         return Array(events)
     }
 
-    // Native identifiers first, then Calendar.app UIDs, which EventKit exposes as
-    // external identifiers. Earlier releases handed out bare UIDs as event ids
-    // under write-only access, so they must keep resolving once full access is
-    // granted. A UID shared by several events (detached recurrence occurrences)
-    // is reported as ambiguous so the caller can fall back to automation.
+    // Every occurrence of a recurring series shares one calendarItemIdentifier,
+    // so the emitted id appends the occurrence's original date
+    // ("<id>@<ISO occurrenceDate>") to address that occurrence alone. The
+    // original date stays fixed when the occurrence is moved, and no two
+    // occurrences share it. Non-recurring events keep the bare id.
+    static func eventID(_ event: EKEvent) -> String {
+        guard event.hasRecurrenceRules || event.isDetached else {
+            return event.calendarItemIdentifier
+        }
+        return "\(event.calendarItemIdentifier)@\(isoString(event.occurrenceDate ?? event.startDate))"
+    }
+
+    static func occurrenceIDParts(_ eventID: String) -> (baseID: String, occurrence: Date)? {
+        guard let separator = eventID.lastIndex(of: "@"),
+              let occurrence = isoFormatter.date(from: String(eventID[eventID.index(after: separator)...])) else {
+            return nil
+        }
+        return (String(eventID[..<separator]), occurrence)
+    }
+
+    // Resolves an occurrence id from `eventID(_:)`; a bare id (older clients,
+    // non-recurring events) resolves to the first occurrence of a series. Then
+    // Calendar.app UIDs, which EventKit exposes as external identifiers: earlier
+    // releases handed out bare UIDs as event ids under write-only access, so they
+    // must keep resolving once full access is granted. A UID shared by several
+    // events (detached recurrence occurrences) is reported as ambiguous so the
+    // caller can fall back to automation.
     static func resolveEvent(store: EKEventStore, eventID: String) throws -> EKEvent {
-        if let event = store.event(withIdentifier: eventID) {
+        let notFound = BridgeFailure(
+            errorCode: "EVENT_NOT_FOUND",
+            message: "No event matched '\(eventID)'.",
+            suggestion: "List calendar events first to discover valid ids."
+        )
+        if let (baseID, occurrence) = occurrenceIDParts(eventID) {
+            guard let series = store.calendarItem(withIdentifier: baseID) as? EKEvent else {
+                throw notFound
+            }
+            func find(from start: Date, to end: Date) -> EKEvent? {
+                let predicate = store.predicateForEvents(withStart: start, end: end, calendars: [series.calendar])
+                return store.events(matching: predicate).first {
+                    $0.calendarItemIdentifier == baseID
+                        && abs(($0.occurrenceDate ?? $0.startDate).timeIntervalSince(occurrence)) < 1
+                }
+            }
+            // An unmoved occurrence starts at its original date; a moved one is
+            // searched for within a year either side.
+            // ponytail: an occurrence moved more than a year away is not found.
+            let year: TimeInterval = 366 * 24 * 3600
+            guard let found = find(from: occurrence, to: occurrence.addingTimeInterval(1))
+                ?? find(from: occurrence.addingTimeInterval(-year), to: occurrence.addingTimeInterval(year)) else {
+                throw notFound
+            }
+            return found
+        }
+        // Emitted ids are calendarItemIdentifier values; eventIdentifier is
+        // still accepted for ids stored by earlier versions.
+        if let event = store.calendarItem(withIdentifier: eventID) as? EKEvent ?? store.event(withIdentifier: eventID) {
             return event
         }
         if !eventID.hasPrefix("applescript::") {
@@ -607,11 +657,7 @@ struct ApplePIMBridge {
                 )
             }
         }
-        throw BridgeFailure(
-            errorCode: "EVENT_NOT_FOUND",
-            message: "No event matched '\(eventID)'.",
-            suggestion: "List calendar events first to discover valid ids."
-        )
+        throw notFound
     }
 
     static func getEvent(store: EKEventStore, eventID: String) throws -> EventRecord {
@@ -627,20 +673,13 @@ struct ApplePIMBridge {
             if eventID.hasPrefix("applescript::") || eventID.hasPrefix("uid:") {
                 return BatchEventRecord(event_id: eventID, found: false, event: nil, error_code: "UNSUPPORTED_IDENTIFIER")
             }
-            guard let event = store.event(withIdentifier: eventID) else {
-                return BatchEventRecord(
-                    event_id: eventID,
-                    found: false,
-                    event: nil,
-                    error_code: "EVENT_NOT_FOUND"
-                )
+            do {
+                let event = try resolveEvent(store: store, eventID: eventID)
+                return BatchEventRecord(event_id: eventID, found: true, event: eventRecord(event), error_code: nil)
+            } catch {
+                let code = (error as? BridgeFailure)?.errorCode ?? "UNEXPECTED_ERROR"
+                return BatchEventRecord(event_id: eventID, found: false, event: nil, error_code: code)
             }
-            return BatchEventRecord(
-                event_id: eventID,
-                found: true,
-                event: eventRecord(event),
-                error_code: nil
-            )
         }
     }
 
@@ -670,7 +709,7 @@ struct ApplePIMBridge {
 
     static func updateEvent(store: EKEventStore, eventID: String, payload: [String: Any]) throws -> EventRecord {
         let event = try resolveEvent(store: store, eventID: eventID)
-        let (target, scope) = try scopedEvent(store: store, event: event, options: payload, action: "updated")
+        let (target, scope) = try scopedEvent(store: store, event: event, eventID: eventID, options: payload, action: "updated")
         var fields = payload
         let saveTarget: EKEvent
         if scope == .series {
@@ -700,7 +739,7 @@ struct ApplePIMBridge {
 
     static func deleteEvent(store: EKEventStore, eventID: String, options: [String: Any]) throws -> EventDeletionPayload {
         let event = try resolveEvent(store: store, eventID: eventID)
-        let (target, scope) = try scopedEvent(store: store, event: event, options: options, action: "deleted")
+        let (target, scope) = try scopedEvent(store: store, event: event, eventID: eventID, options: options, action: "deleted")
         let occurrenceStart: Date? = scope == .series || scope == nil ? nil : target.startDate
         let removed = scope == .series ? try seriesFirstOccurrence(store: store, event: event) : target
         let calendar: EKCalendar = event.calendar
@@ -737,7 +776,7 @@ struct ApplePIMBridge {
     // caller cannot change or delete the wrong ones by passing only the series id.
     // Non-repeating events ignore the scope.
     static func scopedEvent(
-        store: EKEventStore, event: EKEvent, options: [String: Any], action: String
+        store: EKEventStore, event: EKEvent, eventID: String, options: [String: Any], action: String
     ) throws -> (EKEvent, EventScope?) {
         var scope: EventScope? = nil
         if let raw = stringValue(options, field: "scope") {
@@ -764,8 +803,9 @@ struct ApplePIMBridge {
             )
         }
         guard let rawStart = stringValue(options, field: "occurrence_start") else {
-            // A detached occurrence's own id already names one occurrence.
-            if scope == .series || event.isDetached {
+            // A detached occurrence's own id, or an "<id>@<date>" occurrence id,
+            // already names one occurrence.
+            if scope == .series || event.isDetached || occurrenceIDParts(eventID) != nil {
                 return (event, scope)
             }
             throw BridgeFailure(
@@ -801,7 +841,9 @@ struct ApplePIMBridge {
     // so a series-wide write covers every occurrence rather than starting midway.
     static func seriesFirstOccurrence(store: EKEventStore, event: EKEvent) throws -> EKEvent {
         guard event.isDetached else {
-            return event
+            // An occurrence id resolves to a later occurrence; the bare
+            // identifier resolves to the first one.
+            return store.calendarItem(withIdentifier: event.calendarItemIdentifier) as? EKEvent ?? event
         }
         let candidates = seriesEvents(store: store, calendar: event.calendar, seriesKey: seriesKey(event))
             .filter { !$0.isDetached }
@@ -1044,7 +1086,7 @@ struct ApplePIMBridge {
         let attendeeList = event.attendees?.map(attendeeInfo)
         let alarmList = (event.alarms ?? []).map(alarmInfo)
         return EventRecord(
-            event_id: event.calendarItemIdentifier,
+            event_id: eventID(event),
             title: event.title,
             calendar_id: event.calendar.calendarIdentifier,
             calendar_name: event.calendar.title,

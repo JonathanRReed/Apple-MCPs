@@ -59,7 +59,8 @@ _OCCURRENCE_START_DESCRIPTION = (
 )
 _RECURRING_SCOPE_NOTE = (
     "For a repeating event (recurring: true in calendar_list_events), pass scope and, for one occurrence or "
-    "those following it, occurrence_start_iso. Without scope, the user is asked to choose when the client "
+    "those following it, occurrence_start_iso (not needed when the event_id is an occurrence id, "
+    "\"<id>@<original start>\", from list or get). Without scope, the user is asked to choose when the client "
     "supports forms; otherwise the call returns RECURRING_EVENT_SCOPE_REQUIRED and nothing changes."
 )
 
@@ -184,7 +185,8 @@ def _scope_question(
     except (CalendarBridgeError, SafetyError):
         return None
     detached = event.recurring and event.recurrence_rule is None
-    if not event.recurring or (occurrence_start_iso is None and not detached):
+    names_occurrence = detached or CalendarBridge._is_occurrence_id(event_id)
+    if not event.recurring or (occurrence_start_iso is None and not names_occurrence):
         return None
     when = occurrence_start_iso or event.start
     with contextlib.suppress(ValueError):

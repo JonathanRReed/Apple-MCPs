@@ -158,4 +158,6 @@ Conformance mode registers test fixtures. Use it only for protocol validation. [
 
 ## Documentation
 
+[Jonathan R. Reed](AUTHORS.md) maintains Apple MCPs. The [case study](https://jonathanrreed.com/projects/apple-mcps/) explains how the servers handle permissions and what the tests check.
+
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Troubleshooting](docs/troubleshooting.md) · [MCP compatibility](docs/mcp-compatibility.md) · [Publishing](docs/publishing.md) · [Changelog](CHANGELOG.md) · [Trademark notice](NOTICE.md) · [Launch docs](docs/launch/)

@@ -1,6 +1,6 @@
 # Maintainer
 
-Apple MCPs is built and maintained by [Jonathan R. Reed](https://jonathanrreed.com/about/), an AI security and software builder in Dallas focused on LLM red teaming, local-first tools, secure deployment, and native macOS software.
+[Jonathan R. Reed](https://jonathanrreed.com/about/) builds and maintains Apple MCPs. He develops tools for AI agents and studies how models respond to different questions, roles and budgets.
 
 - [Apple MCPs case study](https://jonathanrreed.com/projects/apple-mcps/)
 - [Portfolio](https://jonathanrreed.com/)

@@ -6,6 +6,10 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Added
+
+- Messages and Apple-Tools can mark a conversation as read with `messages_mark_conversation_read` on macOS 27. It runs a [Shortcut you create once](AppleMessages-MCP/README.md#mark-conversations-as-read), then confirms in chat.db. Thanks to José Vera for finding the Shortcuts route.
+
 ## [1.2.0] - 2026-12-12
 
 ### Upgrade notes

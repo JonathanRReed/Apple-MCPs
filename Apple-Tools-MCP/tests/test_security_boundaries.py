@@ -50,6 +50,7 @@ from apple_mail_mcp.models import MailboxRecord, MessageRecord
 from apple_maps_mcp.maps_bridge import AppleMapsBridge
 from apple_mcp_common.safety import SAFETY_SETTING_TITLES
 from apple_messages_mcp.messages_automation_bridge import MessagesAutomationBridge
+from apple_messages_mcp.models import ConversationRecord
 from apple_notes_mcp.models import AccountInfo, FolderInfo, NoteDetail
 from apple_reminders_mcp.models import ReminderDetail, ReminderListInfo
 from apple_shortcuts_mcp.models import ShortcutInfo
@@ -87,7 +88,7 @@ WRITES = {
     "calendar": {"create_event", "update_event", "delete_event"},
     "contacts": {"create_contact", "update_contact", "delete_contact"},
     "files": {"create_folder", "move_path", "open_path", "reveal_in_finder", "set_tags", "add_tags", "remove_tags", "replace_text", "delete_path"},
-    "messages": {"send_message", "send_to_group", "send_attachment"},
+    "messages": {"send_message", "send_to_group", "send_attachment", "mark_read"},
     "notes": {"create_note", "update_note", "append_to_note", "delete_note", "move_note", "create_folder", "rename_folder", "delete_folder"},
     "reminders": {"create_list", "delete_list", "create_reminder", "update_reminder", "set_completed", "delete_reminder"},
     "shortcuts": {"run_shortcut"},
@@ -224,7 +225,12 @@ READS: dict[str, dict[str, Any]] = {
     },
     "contacts": {},
     "files": {},
-    "messages": {"participant_addresses_for_chat": ["+15550000000"], "latest_service_for_chat": "iMessage"},
+    "messages": {
+        "participant_addresses_for_chat": ["+15550000000"],
+        "latest_service_for_chat": "iMessage",
+        "get_conversation": lambda *a, **k: ConversationRecord(chat_id="x", display_name="+15550000000", participants=[], unread_count=1, messages=[]),
+        "ensure_installed": None,
+    },
     "notes": {
         "list_folders": lambda *a, **k: [FolderInfo(folder_id="work", name="Work", account_id="icloud", account_name="iCloud")],
         "list_accounts": [AccountInfo(account_id="icloud", name="iCloud")],
@@ -281,6 +287,7 @@ def sandbox(monkeypatch, tmp_path: Path):
         monkeypatch.setattr(module, "_bridge", lambda domain=domain: recorders[domain])
     monkeypatch.setattr(messages_tools, "_db_bridge", lambda: recorders["messages"])
     monkeypatch.setattr(messages_tools, "_automation_bridge", lambda: recorders["messages"])
+    monkeypatch.setattr(messages_tools, "_mark_read_bridge", lambda: recorders["messages"])
 
     history = tmp_path / "state" / "actions.json"
     save_action_history(

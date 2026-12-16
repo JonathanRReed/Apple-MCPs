@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import time
+import unicodedata
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import Context
@@ -19,6 +21,7 @@ from apple_mcp_common.runtime import notify_resources_changed, require_loopback_
 from apple_mcp_common.safety import safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
 from apple_messages_mcp.config import CONFIRMATION_ENV_VAR, load_settings
+from apple_messages_mcp.mark_read_bridge import MarkReadBridge, MarkReadBridgeError
 from apple_messages_mcp.messages_automation_bridge import (
     MessagesAutomationBridge,
     MessagesAutomationBridgeError,
@@ -31,6 +34,7 @@ from apple_messages_mcp.models import (
     ConversationResponse,
     ErrorResponse,
     HealthResponse,
+    MarkReadResponse,
     MessageResponse,
     MessagesCapabilities,
     MessageSearchResponse,
@@ -78,6 +82,10 @@ def _db_bridge() -> MessagesDBBridge:
 
 def _automation_bridge() -> MessagesAutomationBridge:
     return MessagesAutomationBridge(load_settings().allowed_roots)
+
+
+def _mark_read_bridge() -> MarkReadBridge:
+    return MarkReadBridge(load_settings().mark_read_shortcut)
 
 
 def _error_response(error_code: str, message: str, suggestion: str | None = None) -> ErrorResponse:
@@ -499,6 +507,91 @@ def messages_send_attachment(
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except MessagesAutomationBridgeError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
+
+
+# Messages updates chat.db shortly after the intent runs, so poll briefly before reporting.
+_MARK_READ_CHECKS = 10
+_MARK_READ_CHECK_INTERVAL_SECONDS = 0.5
+
+
+def _unread_count(chat_id: str) -> int:
+    return _db_bridge().get_conversation(chat_id, limit=1, offset=0).unread_count
+
+
+def _checked_conversation_name(name: str) -> str:
+    if not name:
+        raise ValueError("conversation_name is required because this conversation has no name or address in chat.db")
+    if len(name) > 200 or any(unicodedata.category(char)[0] == "C" or char in "\u2028\u2029" for char in name):
+        raise ValueError("conversation_name must be at most 200 characters with no control or formatting characters")
+    return name
+
+
+@mcp.tool(
+    title="Mark Conversation Read",
+    description=(
+        "Mark an Apple Messages conversation as read by running the user's Mark as Read Shortcut, "
+        "then confirm in chat.db that no unread incoming messages remain. Needs macOS 27, the Shortcut described in "
+        "the README, and Full Disk Access. Returns SHORTCUT_MISSING when the Shortcut isn't installed. "
+        "marked_read is false when Messages still shows unread messages, usually because conversation_name "
+        "didn't match the name Messages shows. Asks first when APPLE_MESSAGES_MCP_CONFIRM_SENDS is on."
+    ),
+    annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False),
+    structured_output=True,
+)
+def messages_mark_conversation_read(
+    chat_id: Annotated[str, Field(description=_CHAT_ID)],
+    conversation_name: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Name exactly as Messages shows the conversation, such as a contact's name. "
+                "Omit to use the group name or, for one-to-one chats, the other person's phone number or email."
+            )
+        ),
+    ] = None,
+) -> MarkReadResponse | ErrorResponse:
+    try:
+        ensure_action_allowed("messages_mark_conversation_read")
+        conversation = _db_bridge().get_conversation(chat_id, limit=1, offset=0)
+        name = _checked_conversation_name((conversation_name or "").strip() or (conversation.display_name or "").strip())
+        unread_before = conversation.unread_count
+        if unread_before == 0:
+            return MarkReadResponse(
+                chat_id=conversation.chat_id, conversation_name=name, unread_before=0, unread_after=0,
+                marked_read=True, shortcut_ran=False,
+            )
+        if confirmation_required(CONFIRMATION_ENV_VAR, load_settings().confirm_sends):
+            question = f"Mark this Messages conversation read?\nConversation: {json.dumps(name, ensure_ascii=False)}"
+            require_approval(question, "messages_mark_conversation_read", chat_id=chat_id, conversation_name=name)
+        bridge = _mark_read_bridge()
+        bridge.ensure_installed()
+        bridge.mark_read(name)
+        unread_after = _unread_count(chat_id)
+        for _ in range(_MARK_READ_CHECKS - 1):
+            if unread_after == 0:
+                break
+            time.sleep(_MARK_READ_CHECK_INTERVAL_SECONDS)
+            unread_after = _unread_count(chat_id)
+        note = None
+        if unread_after:
+            note = (
+                f"Messages still shows {unread_after} unread. Pass conversation_name exactly as Messages shows it "
+                "and retry. Old empty rows synced from iCloud may never clear."
+            )
+        return MarkReadResponse(
+            chat_id=conversation.chat_id, conversation_name=name, unread_before=unread_before,
+            unread_after=unread_after, marked_read=unread_after == 0, shortcut_ran=True, note=note,
+        )
+    except ConfirmationError as exc:
+        return _error_response(exc.code, str(exc), exc.suggestion)
+    except SafetyError as exc:
+        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except MessagesDBBridgeError as exc:
+        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except MarkReadBridgeError as exc:
+        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except ValueError as exc:
+        return _error_response("INVALID_INPUT", str(exc), "Pass conversation_name as Messages shows it.")
 
 
 def _ensure_group_service_matches(chat_id: str, service_name: str | None) -> None:

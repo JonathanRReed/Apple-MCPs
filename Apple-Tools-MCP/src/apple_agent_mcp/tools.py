@@ -270,6 +270,7 @@ from apple_messages_mcp.tools import (
     messages_draft_reply_prompt,
     messages_health,
     messages_list_attachments,
+    messages_mark_conversation_read,
     messages_recent_resource,
     messages_reply_in_conversation,
     messages_send_message,
@@ -3531,6 +3532,7 @@ UNIFIED_TOOL_FUNCTIONS: list[FunctionType] = [
     messages_send_message,
     messages_reply_in_conversation,
     messages_send_attachment,
+    messages_mark_conversation_read,
 ]
 
 STANDALONE_SERVERS: dict[str, AppleMCPServer] = {

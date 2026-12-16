@@ -1,7 +1,7 @@
 {
   "domain": "apple",
   "server": "Apple Tools MCP",
-  "tool_count": 185,
+  "tool_count": 186,
   "tools": [
     {
       "aliases": [
@@ -8204,6 +8204,58 @@
       ],
       "title": "Send Attachment",
       "usage_intent": "Send a file attachment via Apple Messages to a recipient. Attachments are disabled until APPLE_MESSAGES_MCP_ALLOWED_ROOTS is configured, and verified regular files are staged privately before Messages sends them. Optionally include a text message, which is sent after the file. Waits up to 20 seconds for Messages to confirm the transfer: STAGING_FAILED means private staging failed before sending, ATTACHMENT_NOT_DELIVERED means the file failed, and SEND_STATUS_UNKNOWN means check the conversation before sending again."
+    },
+    {
+      "aliases": [
+        "apple",
+        "assistant",
+        "unified",
+        "cross-app",
+        "messages mark conversation read"
+      ],
+      "argument_summary": [
+        "chat_id: string (required)",
+        "conversation_name: string (optional)"
+      ],
+      "description": "Mark an Apple Messages conversation as read by running the user's Mark as Read Shortcut, then confirm in chat.db that no unread incoming messages remain. Needs macOS 27, the Shortcut described in the README, and Full Disk Access. Returns SHORTCUT_MISSING when the Shortcut isn't installed. marked_read is false when Messages still shows unread messages, usually because conversation_name didn't match the name Messages shows. Asks first when APPLE_MESSAGES_MCP_CONFIRM_SENDS is on.",
+      "domain": "apple",
+      "example_calls": [
+        {
+          "arguments": {
+            "chat_id": "example_chat_id",
+            "conversation_name": "example_conversation_name"
+          },
+          "tool": "messages_mark_conversation_read"
+        }
+      ],
+      "name": "messages_mark_conversation_read",
+      "read_only": false,
+      "risk_level": "high",
+      "schema_ref": "messages_mark_conversation_read",
+      "tags": [
+        "assistant",
+        "unified",
+        "cross-app",
+        "messages",
+        "messag",
+        "mark",
+        "conversation",
+        "running",
+        "user",
+        "shortcut",
+        "then",
+        "confirm",
+        "chat",
+        "that",
+        "unread",
+        "incoming",
+        "remain",
+        "needs",
+        "need",
+        "maco"
+      ],
+      "title": "Mark Conversation Read",
+      "usage_intent": "Mark an Apple Messages conversation as read by running the user's Mark as Read Shortcut, then confirm in chat.db that no unread incoming messages remain. Needs macOS 27, the Shortcut described in the README, and Full Disk Access. Returns SHORTCUT_MISSING when the Shortcut isn't installed. marked_read is false when Messages still shows unread messages, usually because conversation_name didn't match the name Messages shows. Asks first when APPLE_MESSAGES_MCP_CONFIRM_SENDS is on."
     },
     {
       "aliases": [

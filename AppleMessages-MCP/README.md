@@ -17,6 +17,7 @@ Provides access to message history, conversation search, and sending via Message
 - List conversations with pagination
 - Search messages and view attachment metadata
 - Send and reply to messages
+- Mark a conversation as read on macOS 27, through a Shortcut you create once
 - Tool discovery helpers `search_tools` and `get_tool_info` for context-constrained clients
 - Unread and recent conversation resources
 - Health checks that separate history access from automation failures
@@ -99,6 +100,21 @@ See [how to require a token over HTTP](https://github.com/JonathanRReed/Apple-MC
 - `messages_health` checks running state through `NSRunningApplication`, without sending Apple Events or requesting Automation access. Closed Messages reports `automation_access_status: "not_probed"`; running Messages reports `"unknown"`. Neither means permission was denied.
 - The existing `automation_access` and send-capability booleans are false when authorization is unverified. Explicit send tools still work when the user has authorized the operation. `automation_access_status` and `automation_access_error_code` distinguish skipped checks, unknown authorization, denial, and command failure. An explicit send or reply still checks authorization and may open Messages or show the macOS permission prompt.
 - Diagnostic subprocesses have a five-second timeout. Explicit automation has a 30-second timeout; check delivery before retrying a send that timed out.
+
+## Mark Conversations As Read
+
+On macOS 27, scripting Messages doesn't clear unread messages. The Messages **Mark as Read** Shortcuts action does, so `messages_mark_conversation_read` runs a Shortcut you create once:
+
+1. In Shortcuts, create a shortcut named `Mark Messages Conversation Read`.
+2. Set it to receive **Text** input.
+3. Add the Messages **Find Conversation** action with the filter **Display Name** **is** **Shortcut Input**.
+4. Add an **If** action and set it to **Conversation** **has any value**. Without it, a name that matches nothing opens a list of conversations, and a stray click there marks the wrong one read.
+5. Inside the **If**, add the Messages **Mark as Read** action so it says **Mark Conversation as Read**, using the conversation from step 3. Setting it straight to Shortcut Input doesn't work, because it opens that same list.
+6. The first few runs ask for access to Messages. Allow it each time.
+
+To use another name, set `APPLE_MESSAGES_MCP_MARK_READ_SHORTCUT`.
+
+The tool takes a `chat_id` and sends the Shortcut the conversation's name: `conversation_name` if you pass it, otherwise the group name or the other person's phone number or email. Pass the name Messages shows, such as a contact's name, when the address doesn't match. It skips the Shortcut when nothing is unread, then reads chat.db for up to five seconds and reports `marked_read`. It needs Full Disk Access, is blocked in `safe_readonly`, and asks first when `APPLE_MESSAGES_MCP_CONFIRM_SENDS` is on. It returns `SHORTCUT_MISSING` until the Shortcut exists and `SHORTCUT_TIMEOUT` if the Shortcut waits for you to pick a conversation.
 
 ## Launch Checklist
 

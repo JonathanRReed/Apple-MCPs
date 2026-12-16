@@ -1,8 +1,60 @@
 {
   "domain": "system",
   "server": "Apple System MCP",
-  "tool_count": 39,
+  "tool_count": 40,
   "tools": [
+    {
+      "aliases": [
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get device info",
+        "system get device info"
+      ],
+      "argument_summary": [
+        "serial_number: string (optional)"
+      ],
+      "description": "Read this Mac's model, chip, memory and macOS version. A serial number searches the configured local Apple device inventory and this Mac only. No online lookup.",
+      "domain": "system",
+      "example_calls": [
+        {
+          "arguments": {},
+          "tool": "system_get_device_info"
+        }
+      ],
+      "name": "system_get_device_info",
+      "read_only": true,
+      "risk_level": "low",
+      "schema_ref": "system_get_device_info",
+      "tags": [
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "device",
+        "info",
+        "about",
+        "this",
+        "thi",
+        "lookup",
+        "model",
+        "chip",
+        "memory",
+        "maco",
+        "version",
+        "serial",
+        "number"
+      ],
+      "title": "About This Mac and device lookup",
+      "usage_intent": "Read this Mac's model, chip, memory and macOS version. A serial number searches the configured local Apple device inventory and this Mac only. No online lookup."
+    },
     {
       "aliases": [
         "system",

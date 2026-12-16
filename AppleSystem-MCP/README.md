@@ -4,6 +4,19 @@
 
 Local MCP server for macOS system context, truthful Focus support metadata, assistant-relevant settings reads, explicit settings writes, and bounded GUI fallback automation.
 
+## About This Mac and device lookup
+
+Call `system_get_device_info` without arguments for this Mac's model, identifier, chip, memory and macOS version. The tool omits serial numbers, hardware UUIDs and provisioning IDs. It works in read-only mode on both System and Apple-Tools.
+
+To look up other devices, set `APPLE_SYSTEM_MCP_DEVICE_INVENTORY` to the absolute path of a private CSV and restart the server. In the Claude Desktop bundle, use **Apple device inventory**. Only `serial_number` and `model` are required. Use one row per serial.
+
+```csv
+serial_number,model,model_identifier,model_number,chip,memory,os_version
+EXAMPLE123,Apple Watch Series 9,,,S9,,10.0
+```
+
+Call `system_get_device_info` with `{"serial_number":"EXAMPLE123"}`. The tool checks your inventory first, then this Mac. It reports the source of a match. Your client may send the serial to its model provider. The server makes no online request. For an unknown serial, use [Apple's coverage page](https://checkcoverage.apple.com/). Inventory entries reflect your CSV and carry no Apple verification.
+
 ## Capabilities
 
 - battery status
@@ -110,6 +123,7 @@ The server accepts apps in `/Applications`, `~/Applications`, `/System/Applicati
 ## Health And Recovery
 
 - `system_health`
+- `system_get_device_info`
 - `system_permission_guide`
 - `system_get_settings_snapshot`
 - `system_get_focus_status`

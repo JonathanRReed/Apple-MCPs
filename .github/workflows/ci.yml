@@ -49,11 +49,19 @@ jobs:
         # runtime (they use @main, which single-file script mode rejects).
         run: |
           set -euo pipefail
-          find . -name '*.swift' -not -path './.venv/*' -print0 | while IFS= read -r -d '' src; do
+          find . -name '*.swift' -not -path './.venv/*' -not -path './Companions/*' -print0 | while IFS= read -r -d '' src; do
             echo "::group::${src}"
             swiftc -parse-as-library -typecheck "$src"
             echo "::endgroup::"
           done
+
+      - name: Typecheck Home Snapshot for Mac Catalyst
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          xcrun --sdk macosx swiftc -parse-as-library -typecheck -target arm64-apple-ios17.0-macabi \
+            -sdk "$sdk" -F "$sdk/System/iOSSupport/System/Library/Frameworks" \
+            -I "$sdk/System/iOSSupport/usr/include" Companions/Home/*.swift
 
   lint:
     name: Ruff

@@ -18,6 +18,7 @@ class SafetyError(Exception):
 READ_ONLY_ACTIONS = {
     "system_health",
     "system_status",
+    "system_get_device_info",
     "system_get_battery",
     "system_get_frontmost_app",
     "system_list_running_apps",

@@ -48,6 +48,11 @@ PREVIOUS_BUNDLE_ENV: dict[str, dict[str, str]] = {
 }
 
 BLANK_MEANS_UNSET = {
+    "APPLE_MUSIC_MODE",
+    "APPLE_PHOTOS_ENABLED",
+    "APPLE_HOME_SNAPSHOT",
+    "APPLE_SYSTEM_MCP_DEVICE_INVENTORY",
+    "APPLE_HEALTH_EXPORT",
     "APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT",
     "APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS",
     "APPLE_MESSAGES_MCP_ALLOWED_ROOTS",
@@ -71,6 +76,11 @@ SUGGESTION_TITLES = {
 
 # Env var -> (settings module, Settings attribute) the code reads it into.
 CODE_SETTINGS = {
+    "APPLE_MUSIC_MODE": ("apple_agent_mcp.config", "music_mode"),
+    "APPLE_PHOTOS_ENABLED": ("apple_agent_mcp.config", "photos_enabled"),
+    "APPLE_HOME_SNAPSHOT": ("apple_agent_mcp.config", "home_snapshot"),
+    "APPLE_SYSTEM_MCP_DEVICE_INVENTORY": ("apple_system_mcp.config", "device_inventory"),
+    "APPLE_HEALTH_EXPORT": ("apple_agent_mcp.config", "health_export"),
     "APPLE_MAIL_MCP_SAFETY_PROFILE": ("apple_mail_mcp.config", "safety_profile"),
     "APPLE_CALENDAR_MCP_SAFETY_MODE": ("apple_calendar_mcp.config", "safety_mode"),
     "APPLE_REMINDERS_MCP_SAFETY_MODE": ("apple_reminders_mcp.config", "safety_mode"),

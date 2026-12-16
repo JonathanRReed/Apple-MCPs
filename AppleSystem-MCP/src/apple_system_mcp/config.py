@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -19,6 +19,7 @@ class Settings:
     gui_allowed_apps: frozenset[str]
     apps_helper_source: Path
     apps_helper_binary: Path
+    device_inventory: str | None = field(default=None, repr=False)
 
 
 def _parse_int(value: str | None, default: int) -> int:
@@ -39,8 +40,9 @@ def load_settings() -> Settings:
         os.environ.get("APPLE_SYSTEM_MCP_HELPER_BUILD_DIR", str(Path.home() / ".apple-mcps" / "build"))
     ).expanduser()
     return Settings(
+        device_inventory=os.environ.get("APPLE_SYSTEM_MCP_DEVICE_INVENTORY", "").strip() or None,
         server_name="Apple System MCP",
-        version="1.2.0",
+        version="1.3.0",
         safety_mode=safety_mode,
         transport=os.environ.get("APPLE_SYSTEM_MCP_TRANSPORT", "stdio").strip().lower() or "stdio",
         host=os.environ.get("APPLE_SYSTEM_MCP_HOST", "127.0.0.1"),

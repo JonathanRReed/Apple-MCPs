@@ -29,6 +29,20 @@ Do this before you add the server. Do not choose for the user. The defaults let 
 
 To start read-only, set every safety setting to `safe_readonly`. A mistyped or blank value also runs read-only, and the health tool says so in `safety_mode_warning`.
 
+### Optional integrations
+
+Leave these settings unset unless the user asks for access. For file settings, use an absolute path selected by the user. Keep exports and inventories outside folders available to Files and attachment tools.
+
+| Setting | What it enables |
+| --- | --- |
+| `APPLE_HEALTH_EXPORT` | Read a Health ZIP or XML export, including Watch workouts and Activity rings. |
+| `APPLE_HOME_SNAPSHOT` | Read the JSON file saved by [Home Snapshot for Mac](Companions/README.md). |
+| `APPLE_PHOTOS_ENABLED=1` | Search Photos and read album metadata. |
+| `APPLE_MUSIC_MODE=read` | Browse the Music library and check playback status. Use `playback` only if the user also wants playback controls. |
+| `APPLE_SYSTEM_MCP_DEVICE_INVENTORY` | Match serials against a local CSV. About This Mac works without a CSV. |
+
+The unified server supports all five settings. The standalone System server supports the device inventory. For a read-only setup, leave Music off or set it to `read`. Its playback setting is independent of the other safety modes.
+
 ## 3. Add the server to the MCP client
 
 Use the unified server unless the user asks for one app. Add this to the client's MCP server config, with the settings the user chose in `env`:

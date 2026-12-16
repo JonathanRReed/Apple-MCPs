@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import csv
 import json
 import os
+import platform
 import plistlib
 import re
 import subprocess
@@ -14,7 +16,7 @@ from apple_mcp_common.apple_events import classify_apple_event_error
 from apple_mcp_common.native import NativeHelperError, ensure_swift_helper
 from apple_mcp_common.safety import how_to_set
 from apple_system_mcp.config import GUI_ALLOWED_APPS_ENV_VAR, GUI_ALLOWED_APPS_TITLE, load_settings
-from apple_system_mcp.models import AppRecord, BatteryStatus
+from apple_system_mcp.models import AppRecord, BatteryStatus, DeviceInfoResponse
 
 
 class SettingMutation(TypedDict):
@@ -40,6 +42,7 @@ class LaunchTarget:
 
 
 class SystemBridge:
+    _mac_info: ClassVar[DeviceInfoResponse | None] = None
     _REFUSED_APP_NAMES: ClassVar[frozenset[str]] = frozenset(
         {
             "terminal", "iterm2", "iterm", "warp", "ghostty", "kitty", "alacritty", "wezterm",
@@ -475,6 +478,62 @@ class SystemBridge:
             "The value is a comma-separated list of bundle ids, for example com.apple.TextEdit,com.apple.Safari; "
             "keep any ids already listed.",
         )
+
+    def device_info(self, serial_number: str | None) -> DeviceInfoResponse:
+        if serial_number is None and self._mac_info is not None:
+            return self._mac_info.model_copy()
+        serial = serial_number.strip().upper() if serial_number is not None else None
+        if serial is not None and not re.fullmatch(r"[A-Z0-9]{1,32}", serial):
+            raise SystemBridgeError("INVALID_SERIAL", "Enter a serial number using letters and digits.")
+        if serial and (inventory := load_settings().device_inventory):
+            match = self._inventory_record(Path(inventory), serial)
+            if match:
+                return match
+        try:
+            raw = self._run("/usr/sbin/system_profiler", "SPHardwareDataType", "-json")
+            hardware = json.loads(raw)["SPHardwareDataType"][0]
+            if not isinstance(hardware, dict) or not hardware.get("machine_name"):
+                raise ValueError
+        except (ValueError, LookupError, TypeError, SystemBridgeError) as exc:
+            raise SystemBridgeError("DEVICE_INFO_UNAVAILABLE", "Could not read this Mac's hardware information.") from exc
+        if serial and serial != str(hardware.get("serial_number") or "").strip().upper():
+            raise SystemBridgeError(
+                "DEVICE_NOT_FOUND", "No matching local device record.",
+                "Check the serial manually at https://checkcoverage.apple.com/ or add it to your device inventory.",
+            )
+        info = DeviceInfoResponse(
+            source="this_mac", model=hardware["machine_name"], model_identifier=hardware.get("machine_model"),
+            model_number=hardware.get("model_number"), chip=hardware.get("chip_type") or hardware.get("cpu_type"),
+            memory=hardware.get("physical_memory"), os_version=platform.mac_ver()[0] or None,
+        )
+
+        # Keep only the public fields. Serial comparisons always use a fresh profile.
+        type(self)._mac_info = info.model_copy()
+        return info
+
+    @staticmethod
+    def _inventory_record(path: Path, serial: str) -> DeviceInfoResponse | None:
+        match = None
+        try:
+            if not path.is_absolute() or not path.is_file():
+                raise ValueError
+            with path.open(encoding="utf-8-sig", newline="") as stream:
+                rows = csv.DictReader(stream, strict=True)
+                if not {"serial_number", "model"}.issubset(rows.fieldnames or []):
+                    raise ValueError
+                for row in rows:
+                    if (row["serial_number"] or "").strip().upper() != serial:
+                        continue
+                    if match or not (row["model"] or "").strip():
+                        raise ValueError
+                    fields = {
+                        key: (row.get(key) or "").strip() or None
+                        for key in ("model_identifier", "model_number", "chip", "memory", "os_version")
+                    }
+                    match = DeviceInfoResponse.model_validate({"source": "inventory", "model": row["model"].strip(), **fields})
+        except (OSError, ValueError, csv.Error) as exc:
+            raise SystemBridgeError("INVALID_DEVICE_INVENTORY", "Check the inventory CSV for serial_number and model columns and unique serials.") from exc
+        return match
 
     def battery(self) -> BatteryStatus:
         raw = self._run("pmset", "-g", "batt")

@@ -6,8 +6,18 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-16
+
+### Upgrade notes
+
+Existing configurations keep their defaults. Home Snapshot ships as source only. Build it on your Mac with a HomeKit-enabled development profile. Health and Fitness use a local Apple Health export and need no companion app.
+
 ### Added
 
+- Apple-Tools can search Photos, browse Music, control playback and read Home snapshots. Each integration starts disabled.
+- The optional [Home Snapshot helper](Companions/README.md) saves HomeKit readings on your Mac.
+- System and Apple-Tools can read this Mac's hardware details and match serial numbers against a local CSV with `system_get_device_info`.
+- Apple-Tools can read [Apple Health and Fitness exports](Apple-Tools-MCP/README.md#apple-health-and-fitness), including Apple Watch workouts and Activity rings. Set `APPLE_HEALTH_EXPORT` to enable `apple_get_health_data`.
 - Messages and Apple-Tools can mark a conversation as read with `messages_mark_conversation_read` on macOS 27. It runs a [Shortcut you create once](AppleMessages-MCP/README.md#mark-conversations-as-read), then confirms in chat.db. Thanks to José Vera for finding the Shortcuts route.
 
 ## [1.2.0] - 2026-12-12

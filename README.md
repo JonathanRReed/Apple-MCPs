@@ -53,6 +53,12 @@ Read [SECURITY.md](SECURITY.md) before you connect an agent: it lists what each 
 
 Start with [Apple-Tools-MCP](Apple-Tools-MCP/README.md). It combines all ten apps and tools below, plus saved defaults, contact routing, Mail thread helpers, undo, briefings, and cross-app workflows.
 
+The unified server has [optional Photos, Music and Home tools](Apple-Tools-MCP/README.md#photos-music-and-home). The [Home Snapshot helper](Companions/README.md) reads HomeKit accessories on your Mac.
+
+The unified server can also read [Apple Health and Fitness exports](Apple-Tools-MCP/README.md#apple-health-and-fitness), including Apple Watch workouts. This optional tool is off by default.
+
+Use [About This Mac and device lookup](AppleSystem-MCP/README.md#about-this-mac-and-device-lookup) in System or Apple-Tools to read Mac hardware details or match a serial against your own inventory.
+
 Choose a standalone server to expose fewer apps to your client:
 
 | Server | macOS access | Health tool | Permission help |

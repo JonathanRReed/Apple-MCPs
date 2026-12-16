@@ -19,6 +19,7 @@ from apple_system_mcp.config import load_settings
 from apple_system_mcp.models import (
     AppRecord,
     ClipboardResponse,
+    DeviceInfoResponse,
     ErrorResponse,
     FocusStatusResponse,
     GuiActionResponse,
@@ -70,8 +71,9 @@ _OPEN_BUNDLE_ID_DESCRIPTION = (
 
 SERVER_INSTRUCTIONS = (
     "Use this server for macOS system context and control. "
-    + untrusted_content_note("Clipboard contents and text read from other apps")
-    + " Search here when the user wants battery state, the frontmost app, running applications, clipboard access, local notifications, truthful Focus support metadata, assistant-relevant macOS settings reads or writes, or opt-in full_access app launch and GUI automation for allow-listed apps."
+    + untrusted_content_note("Clipboard contents, inventory entries and text read from other apps")
+    + " Use system_get_device_info without arguments for About This Mac. Only supply a serial to match this Mac or a local inventory entry. "
+    "Search here when the user wants battery state, the frontmost app, running applications, clipboard access, local notifications, truthful Focus support metadata, assistant-relevant macOS settings reads or writes, or opt-in full_access app launch and GUI automation for allow-listed apps."
 )
 
 mcp = AppleMCPServer("Apple System MCP", env_prefix="APPLE_SYSTEM_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
@@ -142,6 +144,22 @@ def _setting_mutation_response(section: str, setting: str, payload: SettingMutat
         observed_value=payload.get("observed_value"),
         restarted_processes=list(payload.get("restarted_processes", [])),
     )
+
+
+@mcp.tool(
+    title="About This Mac and device lookup",
+    description="Read this Mac's model, chip, memory and macOS version. A serial number searches the configured local Apple device inventory and this Mac only. No online lookup.",
+    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
+    structured_output=True,
+)
+async def system_get_device_info(
+    serial_number: Annotated[str | None, Field(description="Omit for About This Mac. Supply a serial only for a local device match.")] = None,
+) -> DeviceInfoResponse | ErrorResponse:
+    try:
+        ensure_action_allowed("system_get_device_info")
+        return await run_sync(_bridge().device_info, serial_number)
+    except (SafetyError, SystemBridgeError) as exc:
+        return _exception_response(exc)
 
 
 @mcp.resource(
@@ -219,6 +237,7 @@ def system_health() -> HealthResponse:
     settings = load_settings()
     capabilities = [
         "status",
+        "get_device_info",
         "get_battery",
         "get_frontmost_app",
         "list_running_apps",

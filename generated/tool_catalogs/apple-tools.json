@@ -1,7 +1,7 @@
 {
   "domain": "apple",
   "server": "Apple Tools MCP",
-  "tool_count": 186,
+  "tool_count": 192,
   "tools": [
     {
       "aliases": [
@@ -2437,11 +2437,273 @@
         "assistant",
         "unified",
         "cross-app",
+        "get home",
+        "apple get home"
+      ],
+      "argument_summary": [
+        "section: string (optional)",
+        "limit: integer (optional)",
+        "room: string (optional)"
+      ],
+      "description": "Read HomeKit rooms, accessories, light and sensor readings or scene names from a saved snapshot. Report captured_at. Data can be stale. No device control.",
+      "domain": "apple",
+      "example_calls": [
+        {
+          "arguments": {
+            "limit": 1,
+            "section": "rooms"
+          },
+          "tool": "apple_get_home"
+        }
+      ],
+      "name": "apple_get_home",
+      "read_only": true,
+      "risk_level": "low",
+      "schema_ref": "apple_get_home",
+      "tags": [
+        "assistant",
+        "unified",
+        "cross-app",
+        "home",
+        "snapshot",
+        "homekit",
+        "rooms",
+        "room",
+        "accessories",
+        "accessory",
+        "light",
+        "sensor",
+        "readings",
+        "reading",
+        "scene",
+        "names",
+        "nam",
+        "saved",
+        "report",
+        "captured"
+      ],
+      "title": "Apple Home snapshot",
+      "usage_intent": "Read HomeKit rooms, accessories, light and sensor readings or scene names from a saved snapshot. Report captured_at. Data can be stale. No device control."
+    },
+    {
+      "aliases": [
+        "apple",
+        "assistant",
+        "unified",
+        "cross-app",
+        "search photos",
+        "apple search photos"
+      ],
+      "argument_summary": [
+        "action: string (optional)",
+        "limit: integer (optional)",
+        "query: string (optional)"
+      ],
+      "description": "Search Photos by text or date, list albums, or read album metadata. No image data or GPS. Requires APPLE_PHOTOS_ENABLED=1. May launch Photos.",
+      "domain": "apple",
+      "example_calls": [
+        {
+          "arguments": {
+            "action": "albums",
+            "limit": 1
+          },
+          "tool": "apple_search_photos"
+        }
+      ],
+      "name": "apple_search_photos",
+      "read_only": true,
+      "risk_level": "low",
+      "schema_ref": "apple_search_photos",
+      "tags": [
+        "assistant",
+        "unified",
+        "cross-app",
+        "search",
+        "photos",
+        "photo",
+        "text",
+        "date",
+        "albums",
+        "album",
+        "metadata",
+        "image",
+        "data",
+        "gps",
+        "requires",
+        "requir",
+        "enabled",
+        "may",
+        "launch"
+      ],
+      "title": "Apple Photos",
+      "usage_intent": "Search Photos by text or date, list albums, or read album metadata. No image data or GPS. Requires APPLE_PHOTOS_ENABLED=1. May launch Photos."
+    },
+    {
+      "aliases": [
+        "apple",
+        "assistant",
+        "unified",
+        "cross-app",
+        "get music",
+        "apple get music"
+      ],
+      "argument_summary": [
+        "action: string (optional)",
+        "limit: integer (optional)",
+        "query: string (optional)"
+      ],
+      "description": "Read now playing, search library tracks, list playlists or browse one playlist. Requires APPLE_MUSIC_MODE=read or playback. May launch Music.",
+      "domain": "apple",
+      "example_calls": [
+        {
+          "arguments": {
+            "action": "status",
+            "limit": 1
+          },
+          "tool": "apple_get_music"
+        }
+      ],
+      "name": "apple_get_music",
+      "read_only": true,
+      "risk_level": "low",
+      "schema_ref": "apple_get_music",
+      "tags": [
+        "assistant",
+        "unified",
+        "cross-app",
+        "music",
+        "library",
+        "now",
+        "playing",
+        "search",
+        "tracks",
+        "track",
+        "playlists",
+        "playlist",
+        "browse",
+        "one",
+        "requires",
+        "requir",
+        "mode",
+        "playback",
+        "may",
+        "launch"
+      ],
+      "title": "Apple Music library",
+      "usage_intent": "Read now playing, search library tracks, list playlists or browse one playlist. Requires APPLE_MUSIC_MODE=read or playback. May launch Music."
+    },
+    {
+      "aliases": [
+        "apple",
+        "assistant",
+        "unified",
+        "cross-app",
+        "control music",
+        "apple control music"
+      ],
+      "argument_summary": [
+        "action: string (required)"
+      ],
+      "description": "Control the current Music queue. Requires APPLE_MUSIC_MODE=playback. May launch Music and start audio.",
+      "domain": "apple",
+      "example_calls": [
+        {
+          "arguments": {
+            "action": "pause"
+          },
+          "tool": "apple_control_music"
+        }
+      ],
+      "name": "apple_control_music",
+      "read_only": false,
+      "risk_level": "high",
+      "schema_ref": "apple_control_music",
+      "tags": [
+        "assistant",
+        "unified",
+        "cross-app",
+        "control",
+        "music",
+        "playback",
+        "current",
+        "queue",
+        "requires",
+        "requir",
+        "mode",
+        "may",
+        "launch",
+        "start",
+        "audio"
+      ],
+      "title": "Apple Music playback",
+      "usage_intent": "Control the current Music queue. Requires APPLE_MUSIC_MODE=playback. May launch Music and start audio."
+    },
+    {
+      "aliases": [
+        "apple",
+        "assistant",
+        "unified",
+        "cross-app",
+        "get health data",
+        "apple get health data"
+      ],
+      "argument_summary": [
+        "metric: string (required)",
+        "limit: integer (optional)",
+        "start_date: string (optional)",
+        "end_date: string (optional)"
+      ],
+      "description": "Read Apple Watch workouts, Activity rings, steps, heart rate, sleep, distance, or active energy from an opt-in iPhone Health export. Newest first. Samples can overlap across devices. No live sync.",
+      "domain": "apple",
+      "example_calls": [
+        {
+          "arguments": {
+            "limit": 1,
+            "metric": "workouts"
+          },
+          "tool": "apple_get_health_data"
+        }
+      ],
+      "name": "apple_get_health_data",
+      "read_only": true,
+      "risk_level": "low",
+      "schema_ref": "apple_get_health_data",
+      "tags": [
+        "assistant",
+        "unified",
+        "cross-app",
+        "health",
+        "data",
+        "fitness",
+        "fitnes",
+        "export",
+        "watch",
+        "workouts",
+        "workout",
+        "activity",
+        "rings",
+        "ring",
+        "steps",
+        "step",
+        "heart",
+        "rate",
+        "sleep",
+        "distance"
+      ],
+      "title": "Apple Health and Fitness export",
+      "usage_intent": "Read Apple Watch workouts, Activity rings, steps, heart rate, sleep, distance, or active energy from an opt-in iPhone Health export. Newest first. Samples can overlap across devices. No live sync."
+    },
+    {
+      "aliases": [
+        "apple",
+        "assistant",
+        "unified",
+        "cross-app",
         "health",
         "apple health"
       ],
       "argument_summary": [],
-      "description": "Report aggregated health across the unified Apple ecosystem MCP domains.",
+      "description": "Report server status and permissions across Apple MCP domains.",
       "domain": "apple",
       "example_calls": [
         {
@@ -2458,17 +2720,22 @@
         "unified",
         "cross-app",
         "health",
+        "server",
+        "diagnostics",
+        "diagnostic",
         "report",
-        "aggregated",
+        "status",
+        "statu",
+        "permissions",
+        "permission",
         "across",
         "acros",
-        "ecosystem",
         "mcp",
         "domains",
         "domain"
       ],
-      "title": "Apple Health",
-      "usage_intent": "Report aggregated health across the unified Apple ecosystem MCP domains."
+      "title": "Apple server diagnostics",
+      "usage_intent": "Report server status and permissions across Apple MCP domains."
     },
     {
       "aliases": [
@@ -5254,6 +5521,54 @@
       ],
       "title": "System Status",
       "usage_intent": "Return current battery, frontmost app, and running app count."
+    },
+    {
+      "aliases": [
+        "apple",
+        "assistant",
+        "unified",
+        "cross-app",
+        "system get device info"
+      ],
+      "argument_summary": [
+        "serial_number: string (optional)"
+      ],
+      "description": "Read this Mac's model, chip, memory and macOS version. A serial number searches the configured local Apple device inventory and this Mac only. No online lookup.",
+      "domain": "apple",
+      "example_calls": [
+        {
+          "arguments": {},
+          "tool": "system_get_device_info"
+        }
+      ],
+      "name": "system_get_device_info",
+      "read_only": true,
+      "risk_level": "low",
+      "schema_ref": "system_get_device_info",
+      "tags": [
+        "assistant",
+        "unified",
+        "cross-app",
+        "system",
+        "device",
+        "info",
+        "about",
+        "this",
+        "thi",
+        "mac",
+        "lookup",
+        "model",
+        "chip",
+        "memory",
+        "maco",
+        "version",
+        "serial",
+        "number",
+        "searches",
+        "search"
+      ],
+      "title": "About This Mac and device lookup",
+      "usage_intent": "Read this Mac's model, chip, memory and macOS version. A serial number searches the configured local Apple device inventory and this Mac only. No online lookup."
     },
     {
       "aliases": [

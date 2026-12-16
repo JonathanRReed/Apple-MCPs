@@ -128,3 +128,14 @@ class SendResponse(BaseModel):
     file_path: str | None = None
     text: str | None = None
     service_name: str | None = None
+
+
+class MarkReadResponse(BaseModel):
+    ok: Literal[True] = True
+    chat_id: str
+    conversation_name: str = Field(description="Name passed to the Shortcut")
+    unread_before: int
+    unread_after: int
+    marked_read: bool = Field(description="True when chat.db shows no unread incoming messages for the conversation")
+    shortcut_ran: bool = Field(description="False when the conversation was already read and nothing ran")
+    note: str | None = None

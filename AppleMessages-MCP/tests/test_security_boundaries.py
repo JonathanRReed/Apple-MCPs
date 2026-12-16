@@ -21,6 +21,7 @@ from mcp import Client
 from apple_messages_mcp import tools
 from apple_messages_mcp.config import load_settings
 from apple_messages_mcp.messages_automation_bridge import MessagesAutomationBridge
+from apple_messages_mcp.models import ConversationRecord
 from apple_messages_mcp.permissions import MANAGE_ACTIONS, READ_ACTIONS, SAFETY_ENV_VAR
 
 UNLISTED_READ_ONLY_TOOLS = {
@@ -31,7 +32,7 @@ UNLISTED_READ_ONLY_TOOLS = {
     "search_tools",
     "get_tool_info",
 }
-SEND_METHODS = {"send_message", "send_to_group", "send_attachment"}
+SEND_METHODS = {"send_message", "send_to_group", "send_attachment", "mark_read"}
 ARGUMENTS: dict[str, Any] = {"recipient": "+15550000000", "text": "hi", "chat_id": "chat-1", "file_path": "/tmp/file.txt"}
 
 
@@ -55,6 +56,10 @@ class RecordingBridge:
                 return ["+15550000000"]
             if name == "latest_service_for_chat":
                 return "iMessage"
+            if name == "get_conversation":
+                return ConversationRecord(chat_id="chat-1", display_name="+15550000000", participants=[], unread_count=1, messages=[])
+            if name == "ensure_installed":
+                return None
             raise BridgeReached(f"Messages bridge reached: {name}")
 
         return method
@@ -95,6 +100,7 @@ def _sweep(monkeypatch) -> tuple[RecordingBridge, dict[str, str]]:
     bridge = RecordingBridge()
     monkeypatch.setattr(tools, "_db_bridge", lambda: bridge)
     monkeypatch.setattr(tools, "_automation_bridge", lambda: bridge)
+    monkeypatch.setattr(tools, "_mark_read_bridge", lambda: bridge)
     outcomes: dict[str, str] = {}
 
     async def run() -> None:
@@ -122,7 +128,12 @@ def test_every_registered_tool_is_classified() -> None:
 def test_safe_readonly_sends_nothing(monkeypatch) -> None:
     _configure(monkeypatch, "safe_readonly")
     bridge, outcomes = _sweep(monkeypatch)
-    assert set(outcomes) == MANAGE_ACTIONS == {"messages_send_message", "messages_reply_in_conversation", "messages_send_attachment"}
+    assert set(outcomes) == MANAGE_ACTIONS == {
+        "messages_send_message",
+        "messages_reply_in_conversation",
+        "messages_send_attachment",
+        "messages_mark_conversation_read",
+    }
     assert bridge.calls == []
     for name, text in outcomes.items():
         assert "WRITE_BLOCKED" in text and SAFETY_ENV_VAR in text, f"{name}: {text[:300]}"
@@ -132,7 +143,7 @@ def test_safe_readonly_sends_nothing(monkeypatch) -> None:
 def test_safe_manage_and_full_access_both_send(monkeypatch, mode) -> None:
     _configure(monkeypatch, mode)
     bridge, _ = _sweep(monkeypatch)
-    assert set(bridge.sends()) == {"send_message", "send_attachment"}
+    assert set(bridge.sends()) == {"send_message", "send_attachment", "mark_read"}
     assert bridge.sends().count("send_message") == 2
 
 

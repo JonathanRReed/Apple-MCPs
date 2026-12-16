@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -23,6 +25,17 @@ class HealthResponse(BaseModel):
     transport: str
     capabilities: list[str]
     supports: list[str]
+
+
+class DeviceInfoResponse(BaseModel):
+    ok: bool = True
+    source: Literal["this_mac", "inventory"]
+    model: str
+    model_identifier: str | None = None
+    model_number: str | None = None
+    chip: str | None = None
+    memory: str | None = None
+    os_version: str | None = None
 
 
 class BatteryStatus(BaseModel):

@@ -8,9 +8,9 @@ from .client import MCPToolCaller, call_tool_json
 async def apple_health(
     client: MCPToolCaller
 ) -> Any:
-    """Apple Health
+    """Apple server diagnostics
 
-    Report aggregated health across the unified Apple ecosystem MCP domains.
+    Report server status and permissions across Apple MCP domains.
 
     Example:
         await apple_health(client)

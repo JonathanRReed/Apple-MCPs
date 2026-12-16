@@ -1,10 +1,10 @@
-# MCP compatibility for 1.2.0
+# MCP compatibility for 1.3.0
 
-The 1.2.0 checks used the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28) and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0).
+The 1.3.0 checks used the [MCP 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28) and [Python SDK 2.3.0](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.3.0).
 
 The suite uses the official Python SDK and requires `mcp>=2.3.0,<3`.
 Resource notifications use the SDK's subscription methods for modern protocols and its session notification methods for legacy protocols. A wire test verifies both legacy resource-update and list-change messages. All servers
-report version 1.2.0 and expose JSON Schema inputs and structured outputs.
+report version 1.3.0 and expose JSON Schema inputs and structured outputs.
 Streamable HTTP preserves sessions for legacy clients so their GET notification
 streams remain available. MCP 2026-07-28 requests still use the SDK's
 self-contained stateless request path. HTTP remains restricted to loopback addresses,
@@ -96,6 +96,14 @@ Client ID Metadata and to `_meta` on client-side request types. Neither touches
 these servers. The next specification release is planned for March 30, 2027.
 
 ## Upgrade check
+
+On December 16, 2026, a clean install of all 12 published 1.2.0 packages
+was upgraded in place to the 1.3.0 release candidate wheels. The 11 servers
+kept all 371 previous tool registrations and added nine, including tools
+available on both standalone and unified servers. All 22 current and legacy
+protocol checks passed on the upgraded wheels and all 22 passed on fresh
+bundles. Home Snapshot compiled for Mac Catalyst without signing. These
+checks did not exercise a live HomeKit home.
 
 On December 12, 2026, all 12 published 1.1.11 packages were installed in a
 clean environment and upgraded in place to the 1.2.0 wheels. Both current and
@@ -327,8 +335,8 @@ Mail attachments require `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT`. Paths must
 resolve to regular files inside that directory; traversal, escaping symlinks,
 and attachment transport separators are rejected. See the Mail README for setup.
 
-Every domain package requires `apple-mcp-common>=1.2.0,<2`. The unified package
-also requires each domain package at `>=1.2.0,<2`, so an upgrade brings in the
+Every domain package requires `apple-mcp-common>=1.3.0,<2`. The unified package
+also requires each domain package at `>=1.3.0,<2`, so an upgrade brings in the
 fixes together. Publishing checks validate these floors, all version fields, and
 the complete distribution and bundle set. Release metadata records the exact
 bundle hashes uploaded to GitHub.

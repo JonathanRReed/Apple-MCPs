@@ -2,6 +2,18 @@
 
 These servers let an AI agent read and change your Mail, Messages, Calendar, Reminders, Contacts, Notes, files and system settings. This page says what the server limits, what it can't, and how to report a problem.
 
+## Optional media and Home tools
+
+Photos and Music use macOS Automation on explicit tool calls. Photos can disclose album names, filenames and capture times. Music playback mode lets any connected client change the current track or start audio. Use `APPLE_MUSIC_MODE=read` for library access alone. Treat names and metadata as untrusted text.
+
+The Home tool reads one configured snapshot. Room names and sensor readings can reveal household activity. Home Snapshot writes to a private Application Support folder with owner-only permissions. Keep it outside folders your agent can browse. Revoking Home access leaves the last snapshot on disk. [Remove access](Companions/README.md#remove-access) to clear the saved file.
+
+## Health exports
+
+The unified server reads Health data only when you set `APPLE_HEALTH_EXPORT` and call `apple_get_health_data`. The setting grants read access to supported metrics in one export independently of Files settings. A client can make repeated calls to read more dates or metrics and may send the results to its model provider.
+
+Keep the export outside folders available to Files, attachment tools and other agents. The archive can contain more sensitive data than the Health tool returns, including workout routes. Clear the setting and restart the server to revoke access through this tool.
+
 ## Report a vulnerability
 
 Do not open a public issue for a suspected security problem. Use [private vulnerability reporting](https://github.com/JonathanRReed/Apple-MCPs/security/advisories/new) on this repository.

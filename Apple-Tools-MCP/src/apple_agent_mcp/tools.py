@@ -6,7 +6,7 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from html import escape as html_escape
 from pathlib import Path
 from types import FunctionType
@@ -30,6 +30,9 @@ ensure_domain_paths()
 from apple_agent_mcp.config import load_settings
 from apple_agent_mcp.conformance import enable_conformance_mode
 from apple_agent_mcp.contact_names import ContactNameResolver, annotate_conversations, annotate_messages
+from apple_agent_mcp.health_export import Metric, read_export
+from apple_agent_mcp.home import Section, read_home
+from apple_agent_mcp.media import media_request
 from apple_agent_mcp.models import (
     ActionHistoryResponse,
     ActionPreviewResponse,
@@ -380,6 +383,7 @@ from apple_system_mcp.tools import (
     system_get_battery,
     system_get_clipboard,
     system_get_context_snapshot,
+    system_get_device_info,
     system_get_dock_settings,
     system_get_finder_settings,
     system_get_focus_status,
@@ -3188,8 +3192,77 @@ def apple_route_request_prompt() -> str:
 
 
 @mcp.tool(
-    title="Apple Health",
-    description="Report aggregated health across the unified Apple ecosystem MCP domains.",
+    title="Apple Home snapshot",
+    description="Read HomeKit rooms, accessories, light and sensor readings or scene names from a saved snapshot. Report captured_at. Data can be stale. No device control.",
+    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
+    structured_output=True,
+)
+async def apple_get_home(
+    section: Annotated[Section, Field(description="Choose rooms, accessories or scenes.")] = "rooms",
+    limit: Annotated[int, Field(ge=1, le=100, description="Maximum number of results.")] = 25,
+    room: Annotated[str | None, Field(min_length=1, max_length=256, description="Exact room name for accessories only, case insensitive.")] = None,
+) -> dict[str, Any] | AppleErrorResponse:
+    return await run_sync(read_home, section, limit, room)
+
+
+@mcp.tool(
+    title="Apple Photos",
+    description="Search Photos by text or date, list albums, or read album metadata. No image data or GPS. Requires APPLE_PHOTOS_ENABLED=1. May launch Photos.",
+    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True),
+    structured_output=True,
+)
+async def apple_search_photos(
+    action: Annotated[Literal["albums", "album", "search"], Field(description="List albums, browse one album, or search Photos.")] = "albums",
+    limit: Annotated[int, Field(ge=1, le=50, description="Maximum number of results.")] = 10,
+    query: Annotated[str, Field(max_length=256, description="Search text or the exact album ID for album. Omit for albums.")] = "",
+) -> dict[str, Any] | AppleErrorResponse:
+    return await run_sync(media_request, "Photos", action, query, limit)
+
+
+@mcp.tool(
+    title="Apple Music library",
+    description="Read now playing, search library tracks, list playlists or browse one playlist. Requires APPLE_MUSIC_MODE=read or playback. May launch Music.",
+    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True),
+    structured_output=True,
+)
+async def apple_get_music(
+    action: Annotated[Literal["status", "playlists", "playlist", "search"], Field(description="Choose player status, playlists, one playlist or library search.")] = "status",
+    limit: Annotated[int, Field(ge=1, le=50, description="Maximum number of results.")] = 10,
+    query: Annotated[str, Field(max_length=256, description="Search text or the numeric playlist ID as a string. Omit for status or playlists.")] = "",
+) -> dict[str, Any] | AppleErrorResponse:
+    return await run_sync(media_request, "Music", action, query, limit)
+
+
+@mcp.tool(
+    title="Apple Music playback",
+    description="Control the current Music queue. Requires APPLE_MUSIC_MODE=playback. May launch Music and start audio.",
+    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
+    structured_output=True,
+)
+async def apple_control_music(
+    action: Annotated[Literal["pause", "play", "next", "previous"], Field(description="Pause, resume, skip or go back one track.")],
+) -> dict[str, Any] | AppleErrorResponse:
+    return await run_sync(media_request, "Music", action)
+
+
+@mcp.tool(
+    title="Apple Health and Fitness export",
+    description="Read Apple Watch workouts, Activity rings, steps, heart rate, sleep, distance, or active energy from an opt-in iPhone Health export. Newest first. Samples can overlap across devices. No live sync.",
+    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
+    structured_output=True,
+)
+async def apple_get_health_data(
+    metric: Annotated[Metric, Field(description="One category of exported Health or Fitness data.")],
+    limit: Annotated[int, Field(ge=1, le=100, description="Maximum number of results, newest first.")] = 10,
+    start_date: Annotated[date | None, Field(description="First local start date in the export, inclusive (YYYY-MM-DD).")] = None,
+    end_date: Annotated[date | None, Field(description="Last local start date in the export, inclusive (YYYY-MM-DD).")] = None,
+) -> dict[str, Any] | AppleErrorResponse:
+    return await run_sync(read_export, metric, limit, start_date, end_date)
+
+
+@mcp.tool(
+    title="Apple server diagnostics",
+    description="Report server status and permissions across Apple MCP domains.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -3463,6 +3536,7 @@ UNIFIED_TOOL_FUNCTIONS: list[FunctionType] = [
     files_delete_path,
     system_health,
     system_status,
+    system_get_device_info,
     system_get_battery,
     system_get_frontmost_app,
     system_list_running_apps,

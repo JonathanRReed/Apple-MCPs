@@ -40,7 +40,7 @@ import apple_shortcuts_mcp.config as shortcuts_config
 import apple_shortcuts_mcp.tools as shortcuts_tools
 import apple_system_mcp.config as system_config
 import apple_system_mcp.tools as system_tools
-from apple_agent_mcp import tools
+from apple_agent_mcp import media, tools
 from apple_agent_mcp.models import AssistantActionRecord
 from apple_agent_mcp.state import save_action_history
 from apple_calendar_mcp.models import CalendarInfo, EventDetail
@@ -58,7 +58,7 @@ from apple_shortcuts_mcp.shortcuts_bridge import ShortcutsBridge
 from apple_system_mcp.models import AppRecord
 from apple_system_mcp.system_bridge import LaunchTarget, SystemBridge
 
-SAFETY_VARS = tuple(SAFETY_SETTING_TITLES)
+SAFETY_VARS = (*SAFETY_SETTING_TITLES, "APPLE_MUSIC_MODE")
 CACHED_SETTINGS = (
     agent_config,
     calendar_config,
@@ -72,6 +72,9 @@ CACHED_SETTINGS = (
     system_config,
 )
 SCOPE_VARS = (
+    "APPLE_HEALTH_EXPORT",
+    "APPLE_HOME_SNAPSHOT",
+    "APPLE_SYSTEM_MCP_DEVICE_INVENTORY",
     "APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT",
     "APPLE_CALENDAR_MCP_ALLOWED_CALENDARS",
     "APPLE_CALENDAR_MCP_WRITE_ALLOWED_CALENDARS",
@@ -84,6 +87,7 @@ SCOPE_VARS = (
 )
 
 WRITES = {
+    "music": {"play", "pause", "next", "previous"},
     "mail": {"compose_draft", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message"},
     "calendar": {"create_event", "update_event", "delete_event"},
     "contacts": {"create_contact", "update_contact", "delete_contact"},
@@ -141,6 +145,7 @@ ARGUMENTS: dict[str, Any] = {
     "value": "v",
 }
 EXTRA_ARGUMENTS: dict[str, dict[str, Any]] = {
+    "apple_control_music": {"action": "pause"},
     "apple_tag_file": {"action": "set"},
     "apple_control_frontmost_app": {"action": "type_text", "bundle_id": "com.apple.TextEdit"},
     "apple_update_system_setting": {"setting": "dock_autohide"},
@@ -261,6 +266,12 @@ def sandbox(monkeypatch, tmp_path: Path):
         processes.append(args[0] if args else kwargs)
         raise AssertionError(f"a test reached a real process or database: {args!r}")
 
+    def record_media(app, action, query, limit):
+        log.append((app.lower(), action, {"query": query, "limit": limit}))
+        return {"ok": True}
+
+    monkeypatch.setattr(media, "_run_media", record_media)
+    monkeypatch.setenv("APPLE_PHOTOS_ENABLED", "1")
     monkeypatch.setattr(subprocess, "run", refuse)
     monkeypatch.setattr(subprocess, "Popen", refuse)
     monkeypatch.setattr(sqlite3, "connect", refuse)
@@ -328,8 +339,9 @@ def sandbox(monkeypatch, tmp_path: Path):
     )
 
     def set_mode(mode: str) -> None:
-        for name in SAFETY_VARS:
+        for name in SAFETY_SETTING_TITLES:
             monkeypatch.setenv(name, mode)
+        monkeypatch.setenv("APPLE_MUSIC_MODE", "playback" if mode == "full_access" else "read")
         for module in CACHED_SETTINGS:
             module.load_settings.cache_clear()
 

@@ -27,6 +27,43 @@ One entrypoint for Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcu
 - Prompt fallback via `apple_list_prompts` and `apple_get_prompt`
 - One install target instead of ten separate configurations
 
+## Photos, Music and Home
+
+These tools start disabled. Set the options you need in the server environment or Claude Desktop extension settings, then restart. Photos and Music can open on first use and ask for macOS Automation permission.
+
+| Tool | Setting | Example arguments |
+| --- | --- | --- |
+| `apple_search_photos` | `APPLE_PHOTOS_ENABLED=1` | `{"action":"search","query":"July 2025","limit":5}` |
+| `apple_get_music` | `APPLE_MUSIC_MODE=read` | `{"action":"search","query":"Miles Davis"}` |
+| `apple_control_music` | `APPLE_MUSIC_MODE=playback` | `{"action":"pause"}` |
+| `apple_get_home` | `APPLE_HOME_SNAPSHOT` set to an absolute file path | `{"section":"accessories","room":"Kitchen"}` |
+
+Photos uses the app's search field. Use `albums` to list albums, then `album` with the ID in `query`. Results include IDs, filenames, dates and favorite status. The tool returns no image bytes or coordinates.
+
+Music supports `status`, `search`, `playlists` and `playlist`. For one playlist, pass its numeric ID as a string in `query`. Playback mode also allows `play`, `pause`, `next` and `previous` on the current queue. It does not edit your library.
+
+[Home Snapshot](https://github.com/JonathanRReed/Apple-MCPs/blob/main/Companions/README.md#read-a-home) saves one home's rooms, accessories, selected readings and scene names. Choose `rooms`, `accessories` or `scenes`. Check `captured_at` before using a reading. Refresh in Home Snapshot on your Mac for new data.
+
+## Apple Health and Fitness
+
+Use `apple_get_health_data` on your Mac to read an export from Apple Health. No additional app is required on your iPhone. [HealthKit on macOS](https://developer.apple.com/documentation/healthkit/hkhealthstore/ishealthdataavailable()) can't read your Health store. To refresh the snapshot, replace the export.
+
+1. Open Health on your iPhone. Tap Summary, then your picture or initials, then [Export All Health Data](https://support.apple.com/guide/iphone/iph5ede58c3d/ios).
+2. Transfer the ZIP to a private folder on your Mac outside the folders your agent can browse. You can also use the extracted `export.xml`.
+3. Set `APPLE_HEALTH_EXPORT` in the unified server's environment to the absolute file path, such as `/Users/you/Health/export.zip`. In the Claude Desktop bundle, use **Apple Health export file**. Restart the server. Clear the setting and restart to disable access.
+
+For example, call `apple_get_health_data` with these arguments to see up to five workouts recorded in May, including Apple Watch workouts and workouts saved by other apps.
+
+```json
+{"metric": "workouts", "limit": 5, "start_date": "2026-05-01", "end_date": "2026-05-31"}
+```
+
+Use `activity_rings` for daily Move, Exercise and Stand values and goals. For individual samples, choose `steps`, `heart_rate`, `resting_heart_rate`, `walking_running_distance`, `active_energy` or `sleep`. Samples can overlap across devices. Adding them can overcount.
+
+Both dates are optional and inclusive. The tool uses each entry's local start date and returns the newest entries first. The default limit is 10 and the maximum is 100. Check `exported_at` for the snapshot date and `truncated` to see whether more entries matched. New queries scan the export, so large files can take time. The server keeps up to eight recent results in memory and discards them when a query detects a changed or missing file. Restart to clear them immediately.
+
+The tool omits names, device details and GPS routes. Your client can send results to its model provider. The separate `apple_health` tool reports server status.
+
 ## When to use
 
 - Personal assistant workflows across multiple Apple apps

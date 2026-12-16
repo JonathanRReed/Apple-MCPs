@@ -1,0 +1,25 @@
+name: AppleCompanions
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+    CODE_SIGN_STYLE: Automatic
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "1.0"
+targets:
+  HomeSnapshot:
+    type: application
+    supportedDestinations: [macCatalyst]
+    deploymentTarget: "17.0"
+    sources: [Home]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.AppleMCPs.HomeSnapshot
+        SUPPORTED_PLATFORMS: macosx
+        SUPPORTS_MACCATALYST: YES
+        ENABLE_APP_SANDBOX: YES
+        TARGETED_DEVICE_FAMILY: "2"
+        CODE_SIGN_ENTITLEMENTS: Home/Home.entitlements
+        INFOPLIST_KEY_NSHomeKitUsageDescription: Read the rooms and accessories you select for a local Apple Tools snapshot.

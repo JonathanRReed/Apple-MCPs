@@ -19,6 +19,7 @@ from apple_system_mcp.config import load_settings
 from apple_system_mcp.models import (
     AppRecord,
     ClipboardResponse,
+    DeviceInfoResponse,
     ErrorResponse,
     FocusStatusResponse,
     GuiActionResponse,
@@ -144,6 +145,22 @@ def _setting_mutation_response(section: str, setting: str, payload: SettingMutat
     )
 
 
+@mcp.tool(
+    title="About This Mac and device lookup",
+    description="Read this Mac's model, chip, memory and macOS version. A serial number searches the configured local Apple device inventory and this Mac only. No online lookup.",
+    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
+    structured_output=True,
+)
+async def system_get_device_info(
+    serial_number: Annotated[str | None, Field(description="Omit for About This Mac. Supply a serial only for a local device match.")] = None,
+) -> DeviceInfoResponse | ErrorResponse:
+    try:
+        ensure_action_allowed("system_get_device_info")
+        return await run_sync(_bridge().device_info, serial_number)
+    except (SafetyError, SystemBridgeError) as exc:
+        return _exception_response(exc)
+
+
 @mcp.resource(
     "system://status",
     name="system_status",
@@ -219,6 +236,7 @@ def system_health() -> HealthResponse:
     settings = load_settings()
     capabilities = [
         "status",
+        "get_device_info",
         "get_battery",
         "get_frontmost_app",
         "list_running_apps",

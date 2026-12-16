@@ -51,6 +51,11 @@ from .apple_permission_guide import apple_permission_guide
 from .apple_recheck_permissions import apple_recheck_permissions
 from .apple_send_message_interactive import apple_send_message_interactive
 from .apple_create_event_interactive import apple_create_event_interactive
+from .apple_get_home import apple_get_home
+from .apple_search_photos import apple_search_photos
+from .apple_get_music import apple_get_music
+from .apple_control_music import apple_control_music
+from .apple_get_health_data import apple_get_health_data
 from .apple_health import apple_health
 from .apple_overview import apple_overview
 from .apple_generate_daily_briefing import apple_generate_daily_briefing
@@ -114,6 +119,7 @@ from .files_remove_tags import files_remove_tags
 from .files_delete_path import files_delete_path
 from .system_health import system_health
 from .system_status import system_status
+from .system_get_device_info import system_get_device_info
 from .system_get_battery import system_get_battery
 from .system_get_frontmost_app import system_get_frontmost_app
 from .system_list_running_apps import system_list_running_apps
@@ -237,6 +243,11 @@ __all__ = [
     "apple_recheck_permissions",
     "apple_send_message_interactive",
     "apple_create_event_interactive",
+    "apple_get_home",
+    "apple_search_photos",
+    "apple_get_music",
+    "apple_control_music",
+    "apple_get_health_data",
     "apple_health",
     "apple_overview",
     "apple_generate_daily_briefing",
@@ -300,6 +311,7 @@ __all__ = [
     "files_delete_path",
     "system_health",
     "system_status",
+    "system_get_device_info",
     "system_get_battery",
     "system_get_frontmost_app",
     "system_list_running_apps",

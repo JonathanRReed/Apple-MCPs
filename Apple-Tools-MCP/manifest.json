@@ -3,7 +3,7 @@
   "manifest_version": "0.4",
   "name": "apple-tools",
   "display_name": "Apple Tools",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Unified Apple tools MCP server for macOS, covering Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System, and Maps.",
   "long_description": "Local MCP server for Apple Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System, and Maps on macOS. Reuses the standalone Apple-native integrations while providing one coherent agent entrypoint, unified health, cross-app prompts, aggregated overview resources, assistant workflows, Finder-aware file handling, and truthful system context.",
   "icon": "icon.png",
@@ -102,6 +102,34 @@
       "required": false,
       "default": "full_access"
     },
+    "home_snapshot": {
+      "type": "string",
+      "title": "Apple Home snapshot",
+      "description": "Absolute path to the Home Snapshot JSON file. Leave blank to disable. Sets APPLE_HOME_SNAPSHOT.",
+      "required": false,
+      "default": ""
+    },
+    "photos_enabled": {
+      "type": "string",
+      "title": "Photos metadata",
+      "description": "Enter 1 to enable Photos searches and album reads. Leave blank to disable. Sets APPLE_PHOTOS_ENABLED.",
+      "required": false,
+      "default": ""
+    },
+    "music_mode": {
+      "type": "string",
+      "title": "Music access",
+      "description": "Enter read to browse the library or playback to also control the current queue. Leave blank to disable. Sets APPLE_MUSIC_MODE.",
+      "required": false,
+      "default": ""
+    },
+    "health_export": {
+      "type": "string",
+      "title": "Apple Health export file",
+      "description": "Absolute path to a Health ZIP or XML export. Allows the assistant to read selected Health and Fitness data. Leave blank to disable. Sets APPLE_HEALTH_EXPORT.",
+      "required": false,
+      "default": ""
+    },
     "files_allowed_roots": {
       "type": "string",
       "title": "Folders the Files tools may access",
@@ -171,6 +199,13 @@
       "required": false,
       "default": ""
     },
+    "device_inventory": {
+      "type": "string",
+      "title": "Apple device inventory",
+      "description": "Optional absolute path to a CSV with serial_number and model columns for local device lookups. Sets APPLE_SYSTEM_MCP_DEVICE_INVENTORY.",
+      "required": false,
+      "default": ""
+    },
     "system_gui_allowed_apps": {
       "type": "string",
       "title": "Apps that accept GUI input",
@@ -200,6 +235,10 @@
         "APPLE_NOTES_MCP_SAFETY_MODE": "${user_config.notes_safety_mode}",
         "APPLE_MESSAGES_MCP_SAFETY_MODE": "${user_config.messages_safety_mode}",
         "APPLE_SHORTCUTS_MCP_SAFETY_MODE": "${user_config.shortcuts_safety_mode}",
+        "APPLE_HOME_SNAPSHOT": "${user_config.home_snapshot}",
+        "APPLE_PHOTOS_ENABLED": "${user_config.photos_enabled}",
+        "APPLE_MUSIC_MODE": "${user_config.music_mode}",
+        "APPLE_HEALTH_EXPORT": "${user_config.health_export}",
         "APPLE_FILES_MCP_ALLOWED_ROOTS": "${user_config.files_allowed_roots}",
         "APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS": "${user_config.shortcuts_allowed_roots}",
         "APPLE_MESSAGES_MCP_ALLOWED_ROOTS": "${user_config.messages_allowed_roots}",
@@ -210,6 +249,7 @@
         "APPLE_REMINDERS_MCP_ALLOWED_LISTS": "${user_config.reminders_allowed_lists}",
         "APPLE_NOTES_MCP_ALLOWED_ACCOUNTS": "${user_config.notes_allowed_accounts}",
         "APPLE_NOTES_MCP_ALLOWED_FOLDERS": "${user_config.notes_allowed_folders}",
+        "APPLE_SYSTEM_MCP_DEVICE_INVENTORY": "${user_config.device_inventory}",
         "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS": "${user_config.system_gui_allowed_apps}"
       }
     }

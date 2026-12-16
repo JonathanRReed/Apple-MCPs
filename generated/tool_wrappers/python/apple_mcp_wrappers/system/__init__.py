@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from .client import MCPToolCaller
 
+from .system_get_device_info import system_get_device_info
 from .system_health import system_health
 from .system_permission_guide import system_permission_guide
 from .system_status import system_status
@@ -41,6 +42,7 @@ from .system_list_prompts import system_list_prompts
 from .system_get_prompt import system_get_prompt
 
 __all__ = [
+    "system_get_device_info",
     "system_health",
     "system_permission_guide",
     "system_status",

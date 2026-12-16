@@ -4,8 +4,8 @@
   "name": "apple-tools",
   "display_name": "Apple Tools",
   "version": "1.3.0",
-  "description": "Unified Apple tools MCP server for macOS, covering Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System, and Maps.",
-  "long_description": "Local MCP server for Apple Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System, and Maps on macOS. Reuses the standalone Apple-native integrations while providing one coherent agent entrypoint, unified health, cross-app prompts, aggregated overview resources, assistant workflows, Finder-aware file handling, and truthful system context.",
+  "description": "Use Apple apps on macOS, including Mail, Calendar, Photos, Music, Health exports and Home snapshots.",
+  "long_description": "Manage messages, mail, calendars, contacts, notes, reminders, files and Shortcuts. Get directions and check Mac hardware or settings. Optional tools search Photos, browse Music and read local Health exports and Home snapshots. Music playback requires separate permission.",
   "icon": "icon.png",
   "author": {
     "name": "Jonathan Reed"

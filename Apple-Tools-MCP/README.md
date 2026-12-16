@@ -4,7 +4,7 @@
 
 Unified MCP server for Apple apps on macOS.
 
-One entrypoint for Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System, and Maps. This server wraps the standalone servers and exposes a unified MCP interface.
+Use Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System and Maps through one server. You can also enable Photos, Music, Apple Health exports and Apple Home snapshots.
 
 ## What It Does
 
@@ -26,6 +26,10 @@ One entrypoint for Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcu
 - Daily briefing, weekly briefing, and communications-triage tools
 - Prompt fallback via `apple_list_prompts` and `apple_get_prompt`
 - One install target instead of ten separate configurations
+
+## About This Mac
+
+Call `system_get_device_info` without arguments for the model, chip, memory and macOS version. To match serials against your own records, configure a [local CSV inventory](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleSystem-MCP/README.md#about-this-mac-and-device-lookup). The server makes no online lookup.
 
 ## Photos, Music and Home
 

@@ -71,8 +71,9 @@ _OPEN_BUNDLE_ID_DESCRIPTION = (
 
 SERVER_INSTRUCTIONS = (
     "Use this server for macOS system context and control. "
-    + untrusted_content_note("Clipboard contents and text read from other apps")
-    + " Search here when the user wants battery state, the frontmost app, running applications, clipboard access, local notifications, truthful Focus support metadata, assistant-relevant macOS settings reads or writes, or opt-in full_access app launch and GUI automation for allow-listed apps."
+    + untrusted_content_note("Clipboard contents, inventory entries and text read from other apps")
+    + " Use system_get_device_info without arguments for About This Mac. Only supply a serial to match this Mac or a local inventory entry. "
+    "Search here when the user wants battery state, the frontmost app, running applications, clipboard access, local notifications, truthful Focus support metadata, assistant-relevant macOS settings reads or writes, or opt-in full_access app launch and GUI automation for allow-listed apps."
 )
 
 mcp = AppleMCPServer("Apple System MCP", env_prefix="APPLE_SYSTEM_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "apple-tools-mcp"
 version = "1.3.0"
-description = "Unified Apple ecosystem MCP server for macOS"
+description = "Use Apple apps on macOS, including Mail, Calendar, Photos, Music, Health exports and Home snapshots."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

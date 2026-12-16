@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.JonathanRReed/apple-tools-mcp",
   "title": "Apple Tools (Unified)",
-  "description": "Unified Apple ecosystem MCP server for macOS: Mail, Calendar, Notes, Files, Messages, and more.",
+  "description": "Use Apple apps on macOS, including Mail, Calendar, Photos, Music, Health exports and Home snapshots.",
   "repository": {
     "url": "https://github.com/JonathanRReed/Apple-MCPs",
     "source": "github",

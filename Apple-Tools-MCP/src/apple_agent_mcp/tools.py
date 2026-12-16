@@ -469,8 +469,12 @@ _MAIL_LIMIT_DESCRIPTION = "Maximum number of Mail highlights to include (1 or mo
 
 SERVER_INSTRUCTIONS = (
     "Use this server for unified Apple ecosystem access on macOS. "
-    + untrusted_content_note("Email, message, note, event, reminder, contact, file and clipboard content")
+    + untrusted_content_note("Email, message, note, event, reminder, contact, file, clipboard, media and snapshot content")
     + " Search here when the user wants one Apple-native entrypoint across Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System, and Maps. "
+    "Use apple_health for diagnostics and apple_get_health_data for Health exports and Watch workouts. "
+    "Report exported_at for Health and captured_at for apple_get_home. These snapshots can be stale. "
+    "Use apple_search_photos for metadata and apple_get_music for library or player queries. Only use apple_control_music when the user requests playback changes. "
+    "Use system_get_device_info for About This Mac or local inventory matches. "
     "Prefer Apple overview resources and prompts first, then use namespaced domain tools for specific actions. "
     "Route person-based communication through Contacts before Messages or Mail, confirm if multiple contacts match, and omit service_name entirely on iMessage sends. "
     "For Mail, searches require a query string such as sender, subject fragment, or '*'; if text versus email is ambiguous, ask once. "

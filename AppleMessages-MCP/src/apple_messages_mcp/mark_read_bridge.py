@@ -67,7 +67,7 @@ class MarkReadBridge:
             raise MarkReadBridgeError(
                 "SHORTCUT_TIMEOUT",
                 f"'{self.shortcuts_command} {args[0]}' did not finish within {timeout:g} seconds.",
-                "If the Shortcut asks which conversation to use, set its conversation to the Shortcut Input instead of Ask Each Time.",
+                "Allow any Shortcuts privacy prompt. If it asks which conversation to use, rebuild it with Find Conversation and If as in the README.",
             ) from exc
         except OSError as exc:
             raise MarkReadBridgeError(

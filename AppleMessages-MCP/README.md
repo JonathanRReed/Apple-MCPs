@@ -107,8 +107,10 @@ On macOS 27, scripting Messages doesn't clear unread messages. The Messages **Ma
 
 1. In Shortcuts, create a shortcut named `Mark Messages Conversation Read`.
 2. Set it to receive **Text** input.
-3. Add the Messages **Mark as Read** action and set its conversation to **Shortcut Input**. If the action won't accept text there, add **Find Conversations** filtered by name equal to Shortcut Input first, and mark that result.
-4. Run it once by hand so macOS asks for Messages access.
+3. Add the Messages **Find Conversation** action with the filter **Display Name** **is** **Shortcut Input**.
+4. Add an **If** action and set it to **Conversation** **has any value**. Without it, a name that matches nothing opens a list of conversations, and a stray click there marks the wrong one read.
+5. Inside the **If**, add the Messages **Mark as Read** action so it says **Mark Conversation as Read**, using the conversation from step 3. Setting it straight to Shortcut Input doesn't work, because it opens that same list.
+6. The first few runs ask for access to Messages. Allow it each time.
 
 To use another name, set `APPLE_MESSAGES_MCP_MARK_READ_SHORTCUT`.
 

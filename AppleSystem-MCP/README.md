@@ -2,7 +2,7 @@
 
 # Apple System MCP
 
-Local MCP server for macOS system context, truthful Focus support metadata, assistant-relevant settings reads, explicit settings writes, and bounded GUI fallback automation.
+Local MCP server that reads Mac hardware details, system state and settings, changes supported settings, and controls the apps you allow.
 
 ## About This Mac and device lookup
 
@@ -29,7 +29,6 @@ Call `system_get_device_info` with `{"serial_number":"EXAMPLE123"}`. The tool ch
 - accessibility settings
 - Dock settings
 - Finder settings
-- truthful Focus support metadata
 - combined system context snapshots
 - appearance mode write
 - Finder visibility and bar writes
@@ -110,7 +109,7 @@ See [how to require a token over HTTP](https://github.com/JonathanRReed/Apple-MC
 - Use `APPLE_SYSTEM_MCP_SAFETY_MODE=safe_manage` (the default) for read-only context, clipboard writes, notifications, and explicit macOS settings writes.
 - Keep `safe_readonly` for audit-only or context-only deployments.
 - App launch (`system_open_application`) and all GUI tools (`system_gui_*`) are disabled in `safe_manage`. They require `APPLE_SYSTEM_MCP_SAFETY_MODE=full_access`, an explicit target in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`, and per-action user confirmation (see [GUI Input Allowlist](#gui-input-allowlist)).
-- Focus reporting is best-effort and truthful. This server does not claim Notification Center history support when macOS does not expose it cleanly on an unsigned local install.
+- `system_get_focus_status` always returns `focus_supported: false`, because the server has no reliable way to read the current Focus. The server has no Notification Center history.
 
 ## Application lookup
 
@@ -130,9 +129,9 @@ The server accepts apps in `/Applications`, `~/Applications`, `/System/Applicati
 - `system_get_context_snapshot`
 - `system_read_preference_domain`
 
-## Assistant-Grade Control Surface
+## Tools That Change Settings
 
-The launch System write surface is explicit, not generic:
+These work in `safe_manage` and `full_access`:
 
 - `system_set_appearance_mode`
 - `system_set_show_all_extensions`
@@ -145,7 +144,7 @@ The launch System write surface is explicit, not generic:
 - `system_set_increase_contrast`
 - `system_set_reduce_transparency`
 
-The high-risk opt-in tools (disabled in `safe_manage`, requiring `APPLE_SYSTEM_MCP_SAFETY_MODE=full_access`, `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`, and per-action confirmation) are:
+These tools are off in `safe_manage`. They need `APPLE_SYSTEM_MCP_SAFETY_MODE=full_access`, `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`, and confirmation of each action:
 
 - `system_open_application`
 - `system_gui_list_menu_bar_items`

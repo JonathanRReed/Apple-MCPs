@@ -83,6 +83,14 @@ claude mcp add --transport stdio --scope user apple-shortcuts -- uvx apple-short
 
 </details>
 
+## Safety Modes
+
+Set `APPLE_SHORTCUTS_MCP_SAFETY_MODE`:
+
+- `safe_readonly`, list and view shortcuts
+- `safe_manage`, also run any shortcut
+- `full_access`, the default, the same as `safe_manage`
+
 ## Transport
 
 `stdio` is the default and recommended transport. Set `APPLE_SHORTCUTS_MCP_TRANSPORT=streamable-http` (with optional `APPLE_SHORTCUTS_MCP_HOST` and `APPLE_SHORTCUTS_MCP_PORT`) to serve Streamable HTTP instead.
@@ -96,6 +104,7 @@ See [how to require a token over HTTP](https://github.com/JonathanRReed/Apple-MC
 ## macOS Requirements
 
 - the built-in `shortcuts` CLI must be available
+- each CLI call stops after 300 seconds; set `APPLE_SHORTCUTS_MCP_COMMAND_TIMEOUT_SECONDS` to change that
 
 ## Launch Checklist
 

@@ -86,9 +86,11 @@ claude mcp add --transport stdio --scope user apple-reminders -- uvx apple-mcp-r
 
 ## Safety Modes
 
-- `safe_readonly`
-- `safe_manage`
-- `full_access`
+Set `APPLE_REMINDERS_MCP_SAFETY_MODE`:
+
+- `safe_readonly`, read lists and reminders
+- `safe_manage`, the default, also create, update, complete and uncomplete reminders, and create lists
+- `full_access`, also delete reminders and lists
 
 Set `APPLE_REMINDERS_MCP_ALLOWED_LISTS` to a comma-separated list of reminder list titles to limit reads, reminder edits, list deletion, and list creation to those lists. When this allowlist is set, `reminders_create_list` also requires the new list title to appear in `APPLE_REMINDERS_MCP_ALLOWED_LISTS`, and any other name fails with `LIST_BLOCKED`.
 

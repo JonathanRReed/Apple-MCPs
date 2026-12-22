@@ -162,6 +162,43 @@
           "description": "Comma-separated folders messages_send_attachment may send files from. Unset disables attachments.",
           "isRequired": false,
           "format": "string"
+        },
+        {
+          "name": "APPLE_HEALTH_EXPORT",
+          "description": "Absolute path to a Health ZIP or XML export. Lets the assistant read selected Health and Fitness data. Unset disables it.",
+          "isRequired": false,
+          "format": "string",
+          "placeholder": "/Users/you/Health/export.zip"
+        },
+        {
+          "name": "APPLE_HOME_SNAPSHOT",
+          "description": "Absolute path to the Home Snapshot JSON file. Unset disables it.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "APPLE_PHOTOS_ENABLED",
+          "description": "Set to 1 to enable Photos searches and album reads. Unset disables them.",
+          "isRequired": false,
+          "format": "string",
+          "placeholder": "1"
+        },
+        {
+          "name": "APPLE_MUSIC_MODE",
+          "description": "read browses the library. playback also controls the current queue. Unset disables both.",
+          "isRequired": false,
+          "format": "string",
+          "choices": [
+            "read",
+            "playback"
+          ]
+        },
+        {
+          "name": "APPLE_SYSTEM_MCP_DEVICE_INVENTORY",
+          "description": "Absolute path to a CSV with serial_number and model columns for local device lookups. Unset disables the inventory.",
+          "isRequired": false,
+          "format": "string",
+          "placeholder": "/Users/you/devices.csv"
         }
       ]
     },

@@ -27,7 +27,7 @@ It includes:
 
 ## How code mode fits with tool discovery
 
-Since MCP spec 2026-07-28, `tools/list` returns the full tool surface and modern clients defer-load large tool sets themselves. The code-mode runtime model is:
+`tools/list` returns the full tool surface. Code mode avoids loading it:
 
 1. `search_tools` (or the catalog files) finds the tool you need without loading every schema into context
 2. `get_tool_info` loads the full schema only when needed
@@ -74,7 +74,7 @@ result = await mail_send_message(
 
 The generated wrappers normalize tool results in this order:
 
-1. `structuredContent`, when present
+1. `structuredContent`, when the result object has an attribute with that exact name. MCP Python SDK 2.x names it `structured_content`, so results from that SDK go to step 2
 2. JSON parsed from text content, when the tool returned text chunks
 3. raw text, when the content is not JSON
 4. the original tool result object, as a last resort

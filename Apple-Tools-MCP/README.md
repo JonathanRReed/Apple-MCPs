@@ -18,13 +18,14 @@ Use Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, Syst
 - Preview, audit, and undo for reversible actions. Archiving a message can't be undone automatically
 - Files-aware attachment and document workflows within scoped roots
 - System-aware workflows using the frontmost app, clipboard, notifications, running apps, and assistant-relevant macOS settings
-- Truthful Focus context and combined system snapshots for briefing and routing
+- Combined system snapshots for briefing and routing
 - Explicit macOS settings writes for appearance, Finder, Dock, and key accessibility preferences
 - Bounded GUI fallback tools when a native app-domain MCP cannot complete a task directly
 - Finder-aware file workflows, Finder tags, recent locations, and iCloud Drive awareness through Apple Files
 - Travel-aware workflows using Apple Maps for place search and route estimates
 - Daily briefing, weekly briefing, and communications-triage tools
 - Prompt fallback via `apple_list_prompts` and `apple_get_prompt`
+- Mark a Messages conversation as read on macOS 27, through a Shortcut you create once
 - One install target instead of ten separate configurations
 
 ## About This Mac
@@ -76,7 +77,7 @@ The tool omits names, device details and GPS routes. Your client can send result
 
 ## Tool Discovery
 
-Apple-Tools-MCP exposes its full tool surface through `tools/list`, with `readOnlyHint`/`destructiveHint` annotations and structured output schemas — modern clients defer-load large tool surfaces themselves. For context-constrained clients:
+Apple-Tools-MCP exposes its full tool surface through `tools/list`, with `readOnlyHint`/`destructiveHint` annotations and structured output schemas. For context-constrained clients:
 
 - `search_tools` finds tools by name, aliases, and domain tags
 - `get_tool_info` loads the full schema and examples for one tool on demand
@@ -140,7 +141,9 @@ This builds one uv workspace environment with the unified entrypoint at `.venv/b
 
 These values are the defaults for `uvx` and `pip` installs, so you only need the lines you want to change. With these values, replies and forwards are saved as drafts for you to send. To let the assistant send email itself, set `APPLE_MAIL_MCP_SAFETY_PROFILE` to `full_access`. The Claude Desktop bundle defaults Mail to `full_access`, as earlier bundles did; change it under Settings > Extensions > Apple Tools > Configure. Restart the client after changing `env`.
 
-Add `"APPLE_MAIL_MCP_CONFIRM_ACTIONS": "1"` to the server's `env` block to ask before sending or deleting email. Add `"APPLE_MESSAGES_MCP_CONFIRM_SENDS": "1"` to ask before sending a message, reply or file. The unified server uses these same settings for its routing tools.
+Add `"APPLE_MAIL_MCP_CONFIRM_ACTIONS": "1"` to the server's `env` block to ask before sending or deleting email. Add `"APPLE_MESSAGES_MCP_CONFIRM_SENDS": "1"` to ask before sending a message, reply or file, or marking a conversation as read. The unified server uses these same settings for its routing tools. The Claude Desktop bundle has no field for either one.
+
+[SECURITY.md](https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md#what-each-mode-allows) lists what each mode allows, and the settings that [limit folders, calendars, reminder lists and Notes accounts](https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md#what-the-allowlists-limit).
 
 Running from a clone instead? Use `/path/to/Apple-MCPs/Apple-Tools-MCP/start.sh` as the command with empty `args`.
 
@@ -164,11 +167,11 @@ claude mcp add --transport stdio --scope user apple-tools -- uvx apple-tools-mcp
 - Delegated tools from Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System, and Maps
 - Suggestions and permission guides
 - Files, System, and Maps resources and prompts
-- Unified wrappers for Focus, system context, Finder reveal, file open, and file tagging
+- Unified wrappers for system context, Finder reveal, file open, and file tagging
 - Preference tools: get, detect, and update defaults and contact preferences
 - Communication tools: prepare, send, preview
 - Workflow tools: archive, create reminders and notes with defaults, preview those defaulted writes, capture follow-ups, preview follow-up capture, and summarize event collaboration
-- Launch-hardening tools: strict Maps wrappers, duplicate-contact detection, digest-folder helpers, and Shortcut bridge routing
+- Maps wrappers that return an error when the Maps helper is unavailable, duplicate-contact detection, digest-folder helpers, and Shortcut routing
 - Audit tools: list recent actions and undo. Undo covers reminders and notes created with defaults, and returns `UNDO_NOT_SUPPORTED` for an archived message
 - Briefing tools: daily, weekly, and communications triage
 - Prompt fallback: `apple_list_prompts` and `apple_get_prompt`
@@ -180,7 +183,7 @@ claude mcp add --transport stdio --scope user apple-tools -- uvx apple-tools-mcp
 
 ## Assistant Defaults
 
-Apple-Tools-MCP can persist a lightweight assistant state file with defaults for:
+Apple-Tools-MCP can save a state file with defaults for:
 
 - default mail account
 - default archive mailbox
@@ -215,7 +218,7 @@ Archive discovery stays within the selected account. An explicit account overrid
 - Keep contact info current so communication routing works reliably.
 - Use Files before Mail, Messages, Notes, or Shortcuts when the request involves local documents.
 - Check System context before interruptive actions, especially when the frontmost app, clipboard, or battery state matters.
-- Treat Focus support as truthful best-effort. Use it when available, and do not invent a current Focus mode if the MCP reports unsupported on the local setup.
+- Do not guess the current Focus mode. The server can't read it.
 - Use `apple_update_system_setting` for macOS preference changes and `apple_control_frontmost_app` only when a native app-domain tool cannot complete the task.
 - Prefer explicit System settings tools over generic GUI automation when the request is really a macOS preference change.
 - App launch (`apple_open_application`, `system_open_application`) and GUI tools (`apple_control_frontmost_app`, `system_gui_*`) require `APPLE_SYSTEM_MCP_SAFETY_MODE=full_access`, an explicit target listed in `APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS`, per-action MCP form confirmation, and Accessibility access for GUI tools (see [GUI input](#gui-input)).
@@ -240,7 +243,7 @@ Archive discovery stays within the selected account. An explicit account overrid
 - `messages_mark_conversation_read` needs macOS 27 and a [Mark as Read Shortcut](https://github.com/JonathanRReed/Apple-MCPs/blob/main/AppleMessages-MCP/README.md#mark-conversations-as-read)
 - Files access is limited to `APPLE_FILES_MCP_ALLOWED_ROOTS`. Editing a UTF-8 file with `files_replace_text` requires `APPLE_FILES_MCP_SAFETY_MODE=full_access`.
 - System actions may trigger System Events, Accessibility, or automation prompts depending on the host app
-- Focus status is best-effort and truthful on unsigned local installs
+- `apple_get_focus_status` and `system_get_focus_status` always return `focus_supported: false`, because the server has no reliable way to read the current Focus
 - Notification Center history is not claimed where macOS does not expose it cleanly
 - Maps does not need a privacy prompt, but search and directions require the local Swift helper to compile
 
@@ -254,33 +257,15 @@ Archive discovery stays within the selected account. An explicit account overrid
 
 ## Transports and Protocol Verification
 
-`stdio` is the default and recommended transport. Set `APPLE_AGENT_MCP_TRANSPORT=streamable-http` (with optional `APPLE_AGENT_MCP_HOST` and `APPLE_AGENT_MCP_PORT`) to serve Streamable HTTP instead — used below for protocol validation.
+`stdio` is the default and recommended transport. Set `APPLE_AGENT_MCP_TRANSPORT=streamable-http` (with optional `APPLE_AGENT_MCP_HOST` and `APPLE_AGENT_MCP_PORT`) to serve Streamable HTTP instead.
 
 See [how to require a token over HTTP](https://github.com/JonathanRReed/Apple-MCPs/blob/main/README.md#require-a-token-over-http).
 
 ### Official MCP conformance
 
-Start Apple-Tools-MCP in conformance mode:
-
-```bash
-cd /path/to/Apple-MCPs/Apple-Tools-MCP
-APPLE_AGENT_MCP_TRANSPORT=streamable-http \
-APPLE_AGENT_MCP_PORT=8765 \
-APPLE_AGENT_MCP_CONFORMANCE_MODE=1 \
-./start.sh
-```
-
-Then run the official suite:
-
-```bash
-npx -y @modelcontextprotocol/conformance@0.2.0-alpha.12 server \
-  --url http://127.0.0.1:8765/mcp \
-  --requirements 2026-07-28
-```
+Run the suite with the commands in the [repository README](https://github.com/JonathanRReed/Apple-MCPs/blob/main/README.md#develop). They set a bearer token, because the server answers 401 to any HTTP request without one.
 
 `APPLE_AGENT_MCP_CONFORMANCE_MODE=1` adds an opt-in MCP conformance surface covering content types, resources, resource templates, prompts, progress, and completion (fixtures for features removed by spec 2026-07-28 are intentionally absent). It is intended for CI and protocol testing, not normal assistant use.
-
-The briefing and triage tools (`apple_generate_daily_briefing`, `apple_generate_weekly_briefing`, `apple_triage_communications_task`) are standard synchronous tools — the experimental MCP tasks API they previously used was removed from the spec (SEP-1686) and SDK, with the same tool names and results.
 
 ## Launch Docs
 
@@ -314,7 +299,7 @@ bash scripts/inspector_smoke.sh
 <routing>
   <imessage trigger="text, message, msg, iMessage">
     Resolve recipient via Contacts first. Confirm if multiple matches.
-    Omit service_name parameter entirely.
+    Omit service_name to send as iMessage. Pass SMS or RCS only when the user asks for it.
   </imessage>
 
   <contacts trigger="lookup, phone number, email, contact">
@@ -368,7 +353,7 @@ bash scripts/inspector_smoke.sh
 </disambiguation>
 
 <known_gotchas>
-  - service_name on iMessage calls causes error (-1728). Omit it.
+  - service_name SMS or RCS needs Text Message Forwarding for this Mac. Without it the call returns SERVICE_UNAVAILABLE and sends nothing.
   - Bare timestamps without timezone offset fail on Reminders.
   - Mail has no "list recent" endpoint. Always pass a search query.
   - Use `search_tools` plus `get_tool_info` to inspect tools without loading every schema into context.

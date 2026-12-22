@@ -16,7 +16,7 @@ Provides access to message history, conversation search, and sending via Message
 
 - List conversations with pagination
 - Search messages and view attachment metadata
-- Send and reply to messages
+- Send and reply to messages, and send files from folders you allow
 - Mark a conversation as read on macOS 27, through a Shortcut you create once
 - Tool discovery helpers `search_tools` and `get_tool_info` for context-constrained clients
 - Unread and recent conversation resources
@@ -70,7 +70,7 @@ This builds one workspace environment with every server's entry point in `.venv/
 }
 ```
 
-To ask before sending a message, reply or file, add `"APPLE_MESSAGES_MCP_CONFIRM_SENDS": "1"` to the server's `env` block and restart the client. With confirmation on, clients that can't show MCP forms cannot send through these tools. Confirmation is off by default. Use `"0"` to turn it off. A blank or mistyped value keeps it on.
+To ask before sending a message, reply or file, or marking a conversation as read, add `"APPLE_MESSAGES_MCP_CONFIRM_SENDS": "1"` to the server's `env` block and restart the client. With confirmation on, clients that can't show MCP forms cannot send through these tools. Confirmation is off by default. Use `"0"` to turn it off. A blank or mistyped value keeps it on.
 
 Running from a clone instead? Use `/path/to/Apple-MCPs/AppleMessages-MCP/start.sh` as the command with empty `args`.
 
@@ -86,6 +86,14 @@ claude mcp add --transport stdio --scope user apple-messages -- uvx apple-messag
 `--scope user` makes the server available in every project. To share it with one repository through its `.mcp.json` instead, use `--scope project`.
 
 </details>
+
+## Safety Modes
+
+Set `APPLE_MESSAGES_MCP_SAFETY_MODE`:
+
+- `safe_readonly`, read history
+- `safe_manage`, also send messages, replies and files, and mark a conversation as read
+- `full_access`, the default, the same as `safe_manage`
 
 ## Transport
 

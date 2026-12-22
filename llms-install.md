@@ -26,6 +26,10 @@ Do this before you add the server. Do not choose for the user. The defaults let 
 | `APPLE_FILES_MCP_SAFETY_MODE` | same | `safe_manage` |
 | `APPLE_SYSTEM_MCP_SAFETY_MODE` | same | `safe_manage` |
 | `APPLE_FILES_MCP_ALLOWED_ROOTS` | comma-separated folders | Desktop, Documents, Downloads, iCloud Drive |
+| `APPLE_MAIL_MCP_CONFIRM_ACTIONS` | `1` asks the user before email is sent or deleted | off |
+| `APPLE_MESSAGES_MCP_CONFIRM_SENDS` | `1` asks the user before a message, reply or file is sent, or a conversation is marked as read | off |
+
+The two confirmation settings need a client that can show MCP forms. Without one, the server refuses those actions.
 
 To start read-only, set every safety setting to `safe_readonly`. A mistyped or blank value also runs read-only, and the health tool says so in `safety_mode_warning`.
 

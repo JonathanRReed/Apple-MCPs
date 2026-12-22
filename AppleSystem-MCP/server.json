@@ -40,6 +40,13 @@
           "isRequired": false,
           "format": "string",
           "placeholder": "com.apple.TextEdit,com.apple.Safari"
+        },
+        {
+          "name": "APPLE_SYSTEM_MCP_DEVICE_INVENTORY",
+          "description": "Absolute path to a CSV with serial_number and model columns for local device lookups. Unset disables the inventory.",
+          "isRequired": false,
+          "format": "string",
+          "placeholder": "/Users/you/devices.csv"
         }
       ]
     },

@@ -33,6 +33,7 @@ Use these as safe launch checks for the standalone servers. Keep all outbound ac
 - resolve yourself through Contacts first
 - send a test message to yourself only
 - if history is blocked, verify that the guide points to Full Disk Access
+- on macOS 27, after you create the Mark as Read Shortcut, mark one unread test conversation as read and check `marked_read`
 
 ## Apple Contacts
 

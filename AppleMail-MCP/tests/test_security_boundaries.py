@@ -289,8 +289,9 @@ def test_inside_root_attachment_is_resolved_before_reaching_mail(attachment_layo
     assert bridge.calls[0][1]["attachments"] == [str(inside.resolve())]
 
 
-def test_required_confirmation_without_forms_blocks_mail_writes(monkeypatch):
-    monkeypatch.setenv("APPLE_MAIL_MCP_CONFIRM_ACTIONS", "1")
+@pytest.mark.parametrize("value", ["1", "true"], ids=["env-block", "claude-desktop-switch"])
+def test_required_confirmation_without_forms_blocks_mail_writes(monkeypatch, value):
+    monkeypatch.setenv("APPLE_MAIL_MCP_CONFIRM_ACTIONS", value)
     monkeypatch.setenv(SAFETY_ENV_VAR, "full_access")
     bridge = RecordingBridge()
     server = tools.create_server(bridge=bridge)
@@ -305,6 +306,7 @@ def test_required_confirmation_without_forms_blocks_mail_writes(monkeypatch):
                     result = await client.call_tool(tool.name, _arguments(tool.input_schema))
                     assert result.structured_content["result"]["error_code"] == "CONFIRMATION_UNAVAILABLE"
                     assert "APPLE_MAIL_MCP_CONFIRM_ACTIONS" in result.structured_content["result"]["message"]
+                    assert 'turn off "Ask before sending or deleting mail"' in result.structured_content["result"]["suggestion"]
 
     asyncio.run(run())
     assert not bridge.writes()

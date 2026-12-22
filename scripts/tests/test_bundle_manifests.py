@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from apple_mcp_common.confirmation import CONFIRMATION_SETTING_TITLES
 from apple_mcp_common.safety import SAFETY_MODES, SAFETY_SETTING_TITLES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,6 +65,9 @@ BLANK_MEANS_UNSET = {
     "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS",
 }
 
+# Blank turns confirmation on, so these ship an explicit "false".
+FALSE_MEANS_UNSET = {"APPLE_MAIL_MCP_CONFIRM_ACTIONS", "APPLE_MESSAGES_MCP_CONFIRM_SENDS"}
+
 SUGGESTION_TITLES = {
     "Apple-Calendar-MCP/src/apple_calendar_mcp/permissions.py": ["Allowed calendars", "Calendars the assistant may change"],
     "AppleReminders-MCP/src/apple_reminders_mcp/permissions.py": ["Allowed reminder lists"],
@@ -81,6 +85,8 @@ CODE_SETTINGS = {
     "APPLE_HOME_SNAPSHOT": ("apple_agent_mcp.config", "home_snapshot"),
     "APPLE_SYSTEM_MCP_DEVICE_INVENTORY": ("apple_system_mcp.config", "device_inventory"),
     "APPLE_HEALTH_EXPORT": ("apple_agent_mcp.config", "health_export"),
+    "APPLE_MAIL_MCP_CONFIRM_ACTIONS": ("apple_mail_mcp.config", "confirm_actions"),
+    "APPLE_MESSAGES_MCP_CONFIRM_SENDS": ("apple_messages_mcp.config", "confirm_sends"),
     "APPLE_MAIL_MCP_SAFETY_PROFILE": ("apple_mail_mcp.config", "safety_profile"),
     "APPLE_CALENDAR_MCP_SAFETY_MODE": ("apple_calendar_mcp.config", "safety_mode"),
     "APPLE_REMINDERS_MCP_SAFETY_MODE": ("apple_reminders_mcp.config", "safety_mode"),
@@ -172,6 +178,9 @@ class BundleManifestTests(unittest.TestCase):
             for name, value in expected.items():
                 self.assertEqual(resolved.get(name), value, f"{path}: default for {name} changed")
             for name in set(_env(manifest)) - set(expected):
+                if name in FALSE_MEANS_UNSET:
+                    self.assertEqual(resolved.get(name), "false", f"{path}: {name} must default to off")
+                    continue
                 self.assertIn(name, BLANK_MEANS_UNSET, f"{path}: new setting {name} must default to the unset behavior")
                 self.assertIn(resolved.get(name, ""), {""}, f"{path}: {name} must default to blank")
 
@@ -207,9 +216,29 @@ class BundleManifestTests(unittest.TestCase):
         self.assertEqual(checked, set(SAFETY_SETTING_TITLES))
 
     def test_blank_settings_behave_like_unset_in_the_code(self) -> None:
-        self.assertEqual(set(CODE_SETTINGS) - set(SAFETY_SETTING_TITLES), BLANK_MEANS_UNSET)
+        self.assertEqual(set(CODE_SETTINGS) - set(SAFETY_SETTING_TITLES), BLANK_MEANS_UNSET | FALSE_MEANS_UNSET)
         for name in BLANK_MEANS_UNSET:
             self.assertEqual(_code_setting(name, ""), _code_setting(name, None), name)
+
+    def test_confirmation_is_a_switch_in_every_bundle_that_can_send(self) -> None:
+        bundles = {
+            "AppleMail-MCP": {"APPLE_MAIL_MCP_CONFIRM_ACTIONS"},
+            "AppleMessages-MCP": {"APPLE_MESSAGES_MCP_CONFIRM_SENDS"},
+            "Apple-Tools-MCP": FALSE_MEANS_UNSET,
+        }
+        self.assertEqual(set(CONFIRMATION_SETTING_TITLES), FALSE_MEANS_UNSET)
+        for path in MANIFESTS:
+            manifest = _load(path)
+            exposed = set(_env(manifest)) & FALSE_MEANS_UNSET
+            self.assertEqual(exposed, bundles.get(path.parent.name, set()), path)
+            for name in exposed:
+                spec = manifest["user_config"][PLACEHOLDER.match(_env(manifest)[name]).group(1)]
+                self.assertEqual((spec["type"], spec["default"]), ("boolean", False), f"{path}: {name}")
+                self.assertEqual(spec["title"], CONFIRMATION_SETTING_TITLES[name], f"{path}: title must match the error suggestion")
+        for name in FALSE_MEANS_UNSET:
+            self.assertIs(_code_setting(name, None), False, name)
+            self.assertIs(_code_setting(name, "false"), False, name)
+            self.assertIs(_code_setting(name, "true"), True, name)
 
     def test_titles_quoted_in_suggestions_exist_in_manifests(self) -> None:
         titles = {spec["title"] for path in MANIFESTS for spec in _load(path).get("user_config", {}).values()}

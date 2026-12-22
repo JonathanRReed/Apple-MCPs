@@ -75,7 +75,9 @@ Set Mail to `safe_manage` to get drafts you send yourself. In Claude Desktop the
 
 ## Confirm Mail and Messages actions
 
-Set `APPLE_MAIL_MCP_CONFIRM_ACTIONS=1` to confirm direct email sends and deletes, including replies and forwards that would send. Set `APPLE_MESSAGES_MCP_CONFIRM_SENDS=1` to confirm Messages sends, replies and files, and marking a conversation as read. Apple-Tools uses these same settings, including when it picks the app for you. Both settings default to off. Use `0` to turn a setting off. A mistyped or blank value keeps confirmation on. The Claude Desktop bundles have no field for either setting, so set them in the `env` block of a server you run with `uvx`, `pip` or from a clone.
+Set `APPLE_MAIL_MCP_CONFIRM_ACTIONS=1` to confirm direct email sends and deletes, including replies and forwards that would send. Set `APPLE_MESSAGES_MCP_CONFIRM_SENDS=1` to confirm Messages sends, replies and files, and marking a conversation as read. Apple-Tools uses these same settings, including when it picks the app for you. Both settings default to off. Use `0` to turn a setting off. A mistyped or blank value keeps confirmation on.
+
+In the Claude Desktop bundles the settings are "Ask before sending or deleting mail" and "Ask before sending messages", both off by default. A [report from December 2026](https://github.com/anthropics/claude-code/issues/114333) says Claude Desktop doesn't let bundled extensions show forms. Where that holds, turning a setting on blocks those actions instead of asking. To review mail before it goes out in any client, set Mail to `safe_manage` and send the drafts yourself.
 
 The server shows the action in an MCP form and waits for your answer. If the client can't show forms, the server blocks the action. For a reply, the form lists the addresses the reply may go to, and the reply is left unsent if Mail addresses it to anyone else. Long text is cut off in the form with a count of what is not shown. Mail can still save drafts in `safe_manage`. An injected instruction in an email or message can still make the agent request an action. The form lets you decide whether it goes through.
 

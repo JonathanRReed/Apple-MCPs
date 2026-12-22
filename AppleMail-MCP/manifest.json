@@ -38,6 +38,13 @@
       "required": false,
       "default": "full_access"
     },
+    "mail_confirm_actions": {
+      "type": "boolean",
+      "title": "Ask before sending or deleting mail",
+      "description": "Ask you to confirm before mail is sent or deleted. If this version of Claude can't show the question for extensions, those actions are refused instead. Saving drafts never asks. Off by default. Sets APPLE_MAIL_MCP_CONFIRM_ACTIONS.",
+      "required": false,
+      "default": false
+    },
     "mail_allowed_attachment_root": {
       "type": "directory",
       "title": "Mail attachment folder",
@@ -65,6 +72,7 @@
       ],
       "env": {
         "APPLE_MAIL_MCP_SAFETY_PROFILE": "${user_config.mail_safety_mode}",
+        "APPLE_MAIL_MCP_CONFIRM_ACTIONS": "${user_config.mail_confirm_actions}",
         "APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT": "${user_config.mail_allowed_attachment_root}",
         "APPLE_MAIL_MCP_VISIBLE_DRAFTS": "${user_config.mail_visible_drafts}"
       }

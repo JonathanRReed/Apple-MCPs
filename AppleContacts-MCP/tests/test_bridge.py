@@ -75,29 +75,29 @@ def test_search_contacts_prefers_direct_name_search(monkeypatch) -> None:
 
     def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
         assert script_name == "search_contacts.applescript"
-        assert args == ("Sona", "25")
+        assert args == ("Ave", "25")
         return {
             "items": [
                 {
-                    "contact_id": "contact-sona",
-                    "name": "Sonali (Sona) Chellan",
+                    "contact_id": "contact-ave",
+                    "name": "Avery (Ave) Sample",
                     "first_name": "",
                     "last_name": "",
                     "organization": "",
                     "phone_count": 1,
                     "email_count": 1,
-                    "phones": [{"label": "Phone", "value": "(832) 361-5976"}],
-                    "emails": [{"label": "Email", "value": "sonalichellan@gmail.com"}],
+                    "phones": [{"label": "Phone", "value": "(555) 010-0142"}],
+                    "emails": [{"label": "Email", "value": "avery.sample@example.com"}],
                 }
             ]
         }
 
     monkeypatch.setattr(bridge, "_run_script", fake_run_script)
 
-    contacts = bridge.search_contacts("Sona")
+    contacts = bridge.search_contacts("Ave")
 
     assert len(contacts) == 1
-    assert contacts[0].name == "Sonali (Sona) Chellan"
+    assert contacts[0].name == "Avery (Ave) Sample"
 
 
 def test_get_contact_raises_when_missing(monkeypatch) -> None:

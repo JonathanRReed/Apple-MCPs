@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Added
+- The Mail, Messages and Apple Tools bundles for Claude Desktop have settings to ask before mail is sent or deleted and before messages are sent. Both are off by default, so an upgrade changes nothing. If Claude Desktop can't show the question, the action is refused.
+
 ### Changed
 - The MCP Registry records list the optional Health, Home, Photos, Music and device inventory settings.
 

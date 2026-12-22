@@ -34,6 +34,12 @@ _ANSWER_KEY = "confirm_action"
 _TTL_SECONDS = 600
 _MAX_PENDING = 256
 
+# Environment variable -> title of the matching Claude Desktop extension setting.
+CONFIRMATION_SETTING_TITLES = {
+    "APPLE_MAIL_MCP_CONFIRM_ACTIONS": "Ask before sending or deleting mail",
+    "APPLE_MESSAGES_MCP_CONFIRM_SENDS": "Ask before sending messages",
+}
+
 
 class ConfirmationError(Exception):
     def __init__(self, code: str, message: str, suggestion: str | None = None) -> None:
@@ -81,10 +87,12 @@ def confirmation_required(variable: str, enabled: bool) -> bool:
     if not enabled and not (attempt is not None and attempt.resuming):
         return False
     if attempt is None or not client_answers_forms(attempt.context):
+        title = CONFIRMATION_SETTING_TITLES.get(variable)
+        desktop = f' (in Claude Desktop, open Settings > Extensions, configure this extension and turn off "{title}")' if title else ""
         raise ConfirmationError(
             "CONFIRMATION_UNAVAILABLE",
             f"{variable} requires confirmation, but this client cannot show a confirmation form.",
-            f"Use a client with MCP form elicitation, or set {variable}=0 in the server's env block and restart the client.",
+            f"Use a client with MCP form elicitation, or ask the user whether to turn confirmation off: set {variable}=0 in the server's env block{desktop}, then restart the client.",
         )
     if attempt.resuming and attempt.pending is None:
         raise ConfirmationError(

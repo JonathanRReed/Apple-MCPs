@@ -39,6 +39,13 @@
       "required": false,
       "default": "full_access"
     },
+    "messages_confirm_sends": {
+      "type": "boolean",
+      "title": "Ask before sending messages",
+      "description": "Ask you to confirm before a message, reply or file is sent, or a conversation is marked as read. If this version of Claude can't show the question for extensions, those actions are refused instead. Off by default. Sets APPLE_MESSAGES_MCP_CONFIRM_SENDS.",
+      "required": false,
+      "default": false
+    },
     "messages_allowed_roots": {
       "type": "string",
       "title": "Folders Messages may send files from",
@@ -60,6 +67,7 @@
       ],
       "env": {
         "APPLE_MESSAGES_MCP_SAFETY_MODE": "${user_config.messages_safety_mode}",
+        "APPLE_MESSAGES_MCP_CONFIRM_SENDS": "${user_config.messages_confirm_sends}",
         "APPLE_MESSAGES_MCP_ALLOWED_ROOTS": "${user_config.messages_allowed_roots}"
       }
     }

@@ -137,6 +137,13 @@
       "required": false,
       "default": "~/Desktop,~/Documents,~/Downloads,~/Library/Mobile Documents/com~apple~CloudDocs"
     },
+    "messages_confirm_sends": {
+      "type": "boolean",
+      "title": "Ask before sending messages",
+      "description": "Ask you to confirm before a message, reply or file is sent, or a conversation is marked as read. If this version of Claude can't show the question for extensions, those actions are refused instead. Off by default. Sets APPLE_MESSAGES_MCP_CONFIRM_SENDS.",
+      "required": false,
+      "default": false
+    },
     "messages_allowed_roots": {
       "type": "string",
       "title": "Folders Messages may send files from",
@@ -150,6 +157,13 @@
       "description": "Optional comma-separated folder paths for input files and run output; ~ means your home folder. Leave empty to use the Files folders. Sets APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS.",
       "required": false,
       "default": ""
+    },
+    "mail_confirm_actions": {
+      "type": "boolean",
+      "title": "Ask before sending or deleting mail",
+      "description": "Ask you to confirm before mail is sent or deleted. If this version of Claude can't show the question for extensions, those actions are refused instead. Saving drafts never asks. Off by default. Sets APPLE_MAIL_MCP_CONFIRM_ACTIONS.",
+      "required": false,
+      "default": false
     },
     "mail_allowed_attachment_root": {
       "type": "directory",
@@ -241,7 +255,9 @@
         "APPLE_HEALTH_EXPORT": "${user_config.health_export}",
         "APPLE_FILES_MCP_ALLOWED_ROOTS": "${user_config.files_allowed_roots}",
         "APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS": "${user_config.shortcuts_allowed_roots}",
+        "APPLE_MESSAGES_MCP_CONFIRM_SENDS": "${user_config.messages_confirm_sends}",
         "APPLE_MESSAGES_MCP_ALLOWED_ROOTS": "${user_config.messages_allowed_roots}",
+        "APPLE_MAIL_MCP_CONFIRM_ACTIONS": "${user_config.mail_confirm_actions}",
         "APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT": "${user_config.mail_allowed_attachment_root}",
         "APPLE_MAIL_MCP_VISIBLE_DRAFTS": "${user_config.mail_visible_drafts}",
         "APPLE_CALENDAR_MCP_ALLOWED_CALENDARS": "${user_config.calendar_allowed_calendars}",

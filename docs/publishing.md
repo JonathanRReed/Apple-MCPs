@@ -6,14 +6,15 @@ Runbook for publishing the 11 Apple MCP servers to PyPI and the official
 
 ## 0. Bump versions
 
-The suite version lives in ~4 files per package. Bump every copy in one step,
-then update `CHANGELOG.md` (move `[Unreleased]` entries under the new
-heading), refresh the lockfile, and run the test suites:
+The suite version lives in up to four files per package. Bump every copy in
+one step, then update `CHANGELOG.md` (move `[Unreleased]` entries under the new
+heading) and the pinned `uvx` version in `SECURITY.md` and
+`docs/troubleshooting.md`, refresh the lockfile, and run the test suites:
 
 ```bash
-python3 scripts/bump_version.py 1.0.4
+python3 scripts/bump_version.py X.Y.Z
 uv sync --all-packages
-python3 scripts/check_release.py --tag v1.0.4
+python3 scripts/check_release.py --tag vX.Y.Z
 ```
 
 Tagging `vX.Y.Z` after committing triggers the release workflow.

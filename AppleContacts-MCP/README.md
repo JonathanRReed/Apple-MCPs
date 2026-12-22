@@ -88,9 +88,11 @@ claude mcp add --transport stdio --scope user apple-contacts -- uvx apple-contac
 
 ## Safety Modes
 
-- `safe_readonly`
-- `safe_manage`
-- `full_access`
+Set `APPLE_CONTACTS_MCP_SAFETY_MODE`:
+
+- `safe_readonly`, read and search contacts
+- `safe_manage`, the default, also create and update contacts
+- `full_access`, also delete contacts
 
 ## Transport
 

@@ -23,11 +23,11 @@ form elicitation are never asked; they get `RECURRING_EVENT_SCOPE_REQUIRED` inst
 
 The official [conformance runner](https://github.com/modelcontextprotocol/conformance)
 is pinned to `0.2.0-alpha.12` with the frozen `2026-07-28` requirements. All
-scored scenarios passed, for 1.1.10 in CI and not locally. The runner also executes 13 unscored extension
-or pending scenarios. Eleven of those fail, accounting for all 31 failed
-assertions in its aggregate output of 153 passed and 31 failed. They cover the
-optional Tasks extension and pending schema/header behavior. This release does
-not claim support for those unscored features.
+scored scenarios passed in CI for 1.3.0. The runner also executes 13 unscored
+extension or pending scenarios. Twelve of those fail, accounting for all 39
+failed assertions in its aggregate output of 140 passed and 39 failed. They
+cover the optional Tasks extension and pending schema/header behavior. This
+release does not claim support for those unscored features.
 
 The unified server enables synthetic fixtures only in conformance mode. These
 exercise SDK behavior without reading local Apple data. Current conformance
@@ -40,11 +40,14 @@ current and legacy modes. It validates tool discovery, input/output schemas,
 structured results, missing-tool errors, and reported versions. The same checks
 run against unpacked bundles through each manifest's launch command with
 `python scripts/bundle_smoke.py` after building the bundles. All 22 runs of each
-passed for 1.1.9. For 1.1.10 the protocol check ran in CI on the release commit. The bundle check was not run beforehand; the release workflow runs it on the tagged commit before anything is published, and the bundle manifests differ from 1.1.9 only in the version. For 1.1.11 both ran locally on the release commit, the protocol check against the installed wheels and the bundle check against freshly built bundles, and all 22 runs of each passed. Its bundle manifests differ from 1.1.10 only in the version, and its start scripts only in removed comments. The `start.sh` check with no `uv` on the PATH was run for 1.1.7 (unified server) and 1.1.6 (the others) and not repeated; 1.1.8, 1.1.9 and 1.1.10 do not change the start scripts.
+passed for 1.3.0. The `start.sh` check with no `uv` on the PATH was last run for
+1.1.7 (unified server) and 1.1.6 (the others). The start scripts have changed
+since then only in removed comments.
 
 CI runs current and legacy conformance separately, plus protocol and Inspector
-checks. MCPB packaging uses `@anthropic-ai/mcpb@2.1.2` and Inspector uses
-`@modelcontextprotocol/inspector@2.18.0`. Bundle manifests follow the
+checks. It also runs `zizmor` 1.33.1 on the GitHub workflows and fails on any
+finding of low severity or above. MCPB packaging uses `@anthropic-ai/mcpb@2.1.2`
+and Inspector uses `@modelcontextprotocol/inspector@2.18.0`. Bundle manifests follow the
 [MCPB manifest specification](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md)
 (manifest 0.4) and declare their generated tools and prompts. Registry records
 use the `2025-12-11` `server.json` schema, still the latest, and all 11 generated
@@ -88,8 +91,6 @@ Checked on November 30, 2026 for 1.1.8 and not repeated:
   other spellings of them; the curl probe was not repeated. The SDK closes idle sessions after
   30 minutes. HTTP had no authentication in these releases, so other programs and
   user accounts on the same Mac could call it; `stdio` is the default.
-- Both GitHub workflows pass `zizmor` 1.32.0 with no findings at low severity
-  or above.
 
 The draft specification after 2026-07-28 has two changes so far, to OAuth
 Client ID Metadata and to `_meta` on client-side request types. Neither touches
@@ -222,6 +223,12 @@ was removed, renamed or retyped.
 
 ## Client and native-app checks
 
+For 1.3.0, `messages_mark_conversation_read` was run on macOS 27.3 against a test
+conversation with a short code. Its unread count went to 0 on two runs, no other
+conversation changed, and a name that matches nothing marked nothing. Contact
+names and group chats were not tested. The Photos and Music tests used synthetic
+app data, and the Health tests used synthetic exports.
+
 For 1.2.0, the macOS checks covered app lookup through NSWorkspace, text
 replacement and Finder tags on temporary files, and both Contacts scripts
 at compile time. Calendar used unsaved EventKit events with a test store
@@ -251,18 +258,18 @@ Notes delete; the Contacts AppleScript backend; the confirmation forms and
 the HTTP token in a real client. Those are tested with the app, helper or
 client replaced. The Files launch check is tested without opening anything.
 
-Nothing was run against the real apps for 1.1.10. **Its Mail change was not
-run against real Mail.** The change is a refusal: with drafts hidden, a reply
+The maintainer ran nothing against the real apps for 1.1.10. Its Mail change is a
+refusal: with drafts hidden, a reply
 or forward saved as a draft to a message in a Drafts mailbox returns
 `DRAFT_SOURCE_UNSUPPORTED` before any script runs
 ([#110](https://github.com/JonathanRReed/Apple-MCPs/issues/110)). Tests with
 Mail's script runner replaced show that no `osascript` command is started for
 the refused calls and that every other reply and forward runs the same script
-with the same arguments as 1.1.9. Three things are not known:
+with the same arguments as 1.1.9. On December 4, 2026 the person who reported #110
+ran `python -m apple_mail_mcp.check_drafts_reply` on 1.1.10, on macOS 27.2.1 with
+Mail 16.0, and it passed. A hidden reply and a hidden forward to an Inbox message
+also saved as drafts there. Two things are not known:
 
-- Whether the refusal ends the hang on a real Mac. It should, since Mail is
-  never called, but nobody has run it. #110 stays open until someone runs
-  `python -m apple_mail_mcp.check_drafts_reply` and reports the result.
 - Which Mail call blocked in the first place. A hidden reply to a draft is
   refused, not repaired.
 - Whether a Drafts mailbox under a name the server does not recognise, or a
@@ -284,8 +291,8 @@ state handling that happen before an app is reached, and each is covered by a
 test with the app bridge replaced. The Calendar automation guard was run as the
 real generated script under Node against a stand-in for Calendar, which shows
 the script stops before writing but not what Calendar itself reports for a
-repeating event. Two things stay untested against live apps: whether Mail sends
-a message moved into Outbox, and the Mail hang in issue #110.
+repeating event. Whether Mail sends a message moved into Outbox stays untested
+against the live app.
 
 For 1.1.7, only Mail changed among the native-app integrations. On macOS 27.2
 with Mail 16, in `safe_manage`, `mail_compose_draft` (with and without

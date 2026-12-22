@@ -55,6 +55,8 @@ Start with [Apple-Tools-MCP](Apple-Tools-MCP/README.md). It combines all ten app
 
 The unified server has [optional Photos, Music and Home tools](Apple-Tools-MCP/README.md#photos-music-and-home). The [Home Snapshot helper](Companions/README.md) reads HomeKit accessories on your Mac.
 
+Messages and the unified server can [mark a conversation as read](AppleMessages-MCP/README.md#mark-conversations-as-read) on macOS 27, through a Shortcut you create once.
+
 The unified server can also read [Apple Health and Fitness exports](Apple-Tools-MCP/README.md#apple-health-and-fitness), including Apple Watch workouts. This optional tool is off by default.
 
 Use [About This Mac and device lookup](AppleSystem-MCP/README.md#about-this-mac-and-device-lookup) in System or Apple-Tools to read Mac hardware details or match a serial against your own inventory.
@@ -66,7 +68,7 @@ Choose a standalone server to expose fewer apps to your client:
 | [Mail](AppleMail-MCP/README.md) | Automation access to Mail | `mail_health` | `mail_permission_guide`, `mail_recheck_permissions` |
 | [Calendar](Apple-Calendar-MCP/README.md) | Calendar access | `calendar_health` | `calendar_permission_guide`, `calendar_recheck_permissions` |
 | [Reminders](AppleReminders-MCP/README.md) | Reminders access | `reminders_health` | `reminders_permission_guide`, `reminders_recheck_permissions` |
-| [Messages](AppleMessages-MCP/README.md) | Automation; Full Disk Access for history and reliable file sending | `messages_health` | `messages_permission_guide`, `messages_recheck_permissions` |
+| [Messages](AppleMessages-MCP/README.md) | Automation; Full Disk Access for history, sending files and marking conversations as read | `messages_health` | `messages_permission_guide`, `messages_recheck_permissions` |
 | [Contacts](AppleContacts-MCP/README.md) | Contacts access | `contacts_health` | `contacts_permission_guide`, `contacts_recheck_permissions` |
 | [Notes](AppleNotes-MCP/README.md) | Automation access to Notes | `notes_health` | `notes_permission_guide`, `notes_recheck_permissions` |
 | [Shortcuts](AppleShortcuts-MCP/README.md) | Usually no separate prompt | `shortcuts_health` | `shortcuts_permission_guide`, `shortcuts_refresh_state` |
@@ -127,6 +129,7 @@ The uv workspace installs every server into `.venv/bin`. Each server folder also
 | `Apple-Tools-MCP/` | Unified server; module `apple_agent_mcp`, environment prefix `APPLE_AGENT_MCP_*` |
 | `Apple<Domain>-MCP/` | Standalone servers; Calendar uses `Apple-Calendar-MCP` |
 | `AppleMCPCommon/` | Shared discovery and search, published as `apple-mcp-common` |
+| `Companions/` | Home Snapshot, the optional Mac app that saves HomeKit readings |
 | `generated/` | Tool catalogs and Python wrappers |
 | `scripts/` | Installation, checks, generation, and bundle builds |
 | `docs/` | Project and launch documentation |

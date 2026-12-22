@@ -6,6 +6,18 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Changed
+- The MCP Registry records list the optional Health, Home, Photos, Music and device inventory settings.
+
+### Documentation
+- Troubleshooting said a timed-out `notes_create_note` finds the note by its title and returns success. It returns `NOTE_CREATE_STATUS_UNKNOWN`, and now the guide says so.
+- The conformance steps in the Apple-Tools README left out the bearer token that HTTP requires since 1.2.0, so every request got a 401. The README now points to the steps that set it. The two `.env.example` files no longer set `HTTP_AUTH=0`, which stops an HTTP server from starting.
+- `SECURITY.md`, the Messages README and the bundle settings now list marking a conversation as read among the actions `safe_manage` allows and `APPLE_MESSAGES_MCP_CONFIRM_SENDS` covers.
+- The System and Apple-Tools READMEs say that Focus status is never available. Both tools return `focus_supported: false` on every Mac.
+- `SECURITY.md` describes what action history has stored since 1.2.0.
+- The refusal of hidden replies to messages in Drafts (#110) is recorded as confirmed on a Mac.
+- The Messages and Shortcuts READMEs list their safety modes and say that the default is `full_access`. The Calendar, Contacts, Notes and Reminders READMEs say what each mode allows.
+
 ## [1.3.0] - 2026-12-16
 
 ### Upgrade notes

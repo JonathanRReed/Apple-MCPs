@@ -86,9 +86,11 @@ claude mcp add --transport stdio --scope user apple-notes -- uvx apple-mcp-notes
 
 ## Safety Modes
 
-- `safe_readonly`
-- `safe_manage`
-- `full_access`
+Set `APPLE_NOTES_MCP_SAFETY_MODE`:
+
+- `safe_readonly`, read and search notes
+- `safe_manage`, also create, change, move and delete notes and folders
+- `full_access`, the default, the same as `safe_manage`
 
 ## Transport
 

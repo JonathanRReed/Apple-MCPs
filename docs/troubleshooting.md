@@ -1,7 +1,7 @@
 # Troubleshooting
 
 Answers for the questions macOS permissions generate. If an issue is not
-covered here, please open a bug report — the template asks for the health
+covered here, please open a bug report. The template asks for the health
 tool output, which is the fastest way to diagnose anything below.
 
 ## Start with the health tools
@@ -12,30 +12,34 @@ Every server exposes diagnostic tools; call them before anything else:
   version, safety mode, and capability state.
 - `<server>_permission_guide` explains exactly which macOS permission is
   missing and how to grant it.
-- `<server>_recheck_permissions` re-probes after you change a setting, so you
-  don't need to restart the client.
+- `<server>_recheck_permissions` checks again after you grant a permission, so
+  you don't need to restart the client. Mail, Calendar, Reminders, Messages,
+  Contacts and Notes have it. For Shortcuts call `shortcuts_refresh_state`. For
+  Files, System and Maps call the health tool again.
+- The unified server uses `apple_health`, `apple_permission_guide` and
+  `apple_recheck_permissions`.
 
 The `version` in the health output is the version actually running. After an
 upgrade, restart the client and check it: `uvx` can keep serving a cached older
 version until then. To fetch one version, add it to the command, as in
-`uvx apple-tools-mcp@1.2.0`.
+`uvx apple-tools-mcp@1.3.0`.
 
 `apple_overview` and `apple_detect_defaults` don't open apps or ask for
 permissions, so they report `not_probed` for app data they haven't read. That
 is not a denial. Call the app's own health or read tool to find out.
 
-## Automation permission prompts (all servers)
+## Automation permission prompts
 
-The AppleScript-backed servers (Notes, Mail, Messages, and the Calendar
-fallback) need **Automation** consent, and macOS grants it to the *host
-application* that runs the server — Terminal, Claude Desktop, your IDE — not
-to the server itself.
+Notes, Mail, Messages, the Calendar fallback, contact notes, the optional
+Photos and Music tools, and some System actions need **Automation** consent.
+macOS grants it to the *host application* that runs the server (Terminal,
+Claude Desktop, your IDE), not to the server itself.
 
 - The prompt appears once, on first use. If it was dismissed or denied:
   System Settings → Privacy & Security → **Automation** → find the host app →
   enable the target app (Notes, Calendar, ...).
-- Running the same server from a different host app triggers a fresh prompt —
-  that is expected.
+- Running the same server from a different host app triggers a fresh prompt.
+  That is expected.
 - To force the prompt to reappear: `tccutil reset AppleEvents` (resets
   Automation consent for all apps, so other tools will re-prompt too).
 
@@ -96,22 +100,18 @@ transparently falls back to AppleScript:
   `can_write_events`). For full-fidelity ids and faster operations, grant
   Full Access.
 
-## Notes: timeouts and the create-note guarantee
+## Notes: timeouts and creating notes
 
 Notes.app can stall mid-request while syncing (especially iCloud accounts).
 Every AppleScript call the Notes server makes is bounded by
 `APPLE_NOTES_MCP_SCRIPT_TIMEOUT_SECONDS` (default `60`, minimum `5`), so a
 stalled request returns a structured error instead of hanging your client.
 
-For `notes_create_note` specifically — creation is not idempotent, so the
-server never leaves you guessing:
-
-- If Notes committed the note but stalled afterwards, the server recovers it
-  by title lookup and returns success with the note id.
-- If the outcome genuinely cannot be verified, you get
-  `NOTE_CREATE_STATUS_UNKNOWN`. **Do not retry blindly** — list notes in the
-  target folder and check for the title first, otherwise you may create a
-  duplicate.
+If `notes_create_note` times out, it returns `NOTE_CREATE_STATUS_UNKNOWN`.
+Notes may have saved the note anyway, and the server does not look for it,
+because a matching title can't show which call created a note. **Do not retry
+blindly**: list notes in the target folder and check for the title first, or
+you may create a duplicate.
 
 ## Mail: timeouts and sends
 
@@ -143,7 +143,8 @@ With `APPLE_MAIL_MCP_VISIBLE_DRAFTS=false`, a reply saved as a draft to a
 message that is itself in the Drafts mailbox hung Mail, and Mail had to be
 force quit ([#110](https://github.com/JonathanRReed/Apple-MCPs/issues/110)).
 That was reported on 1.1.7, on macOS 27.0.1 and 27.2.1. 1.1.8 and 1.1.9 use
-the same Mail scripts, so assume they do it too.
+the same Mail scripts, so assume they do it too. A hidden reply or forward to
+a message in the Inbox worked on 1.1.10 on macOS 27.2.1.
 
 Since 1.1.10 the server refuses that reply with `DRAFT_SOURCE_UNSUPPORTED`.
 The refusal happens before anything is sent to Mail, so Mail can't hang on
@@ -175,8 +176,9 @@ What this does and does not cover:
   or later. One untested possibility is that the draft you reply to is still
   loaded and hidden from an earlier call, so quit and reopen Mail before you
   try it.
-- The refusal was tested with Mail replaced by a stand-in. It has not been run
-  against real Mail by the maintainer. #110 stays open until someone has.
+- The person who reported #110 ran the check below on 1.1.10, on macOS 27.2.1
+  with Mail 16.0, and it passed. The maintainer has tested the refusal only
+  with Mail replaced by a stand-in.
 
 To check it on your Mac, run this in Terminal. It creates one hidden draft
 with no recipients and sends nothing. Before it tries the reply it confirms
@@ -233,12 +235,15 @@ In a checkout, run
 | `SEND_STATUS_UNKNOWN` (Messages) | Messages hasn't confirmed an attachment within 20 seconds; it may still go out | Check the conversation before sending again |
 | `STAGING_FAILED` | Messages could not stage the verified file privately under `~/Library/Messages/Attachments/apple-mcp`; nothing was sent | Follow the `suggestion` (grant Full Disk Access, verify `~/Library/Messages/Attachments` is writable and not a symlink, check disk space), then retry |
 | `ATTACHMENT_NOT_DELIVERED` | Messages reported that the file failed; no text was sent | Follow the `suggestion`, then retry |
+| `CONFIRMATION_UNAVAILABLE` | The action needs confirmation, and this client can't show MCP forms. Nothing was done | Use a client that shows MCP forms. For Mail and Messages you can also turn the confirmation setting off. System app launches and GUI tools always need it |
+| `SHORTCUT_MISSING` | `messages_mark_conversation_read` can't find its Shortcut | Create it with the steps in the [Messages README](../AppleMessages-MCP/README.md#mark-conversations-as-read), or set `APPLE_MESSAGES_MCP_MARK_READ_SHORTCUT` to the name of yours |
+| `SHORTCUT_TIMEOUT` | The mark-as-read Shortcut didn't finish within 30 seconds, often because it is waiting for you to pick a conversation | Allow any Shortcuts privacy prompt. If it shows a list of conversations, rebuild it with the **Find Conversation** and **If** steps in the same README |
 | `OPEN_REQUIRES_FULL_ACCESS` | `files_open_path` was asked to open an app, installer, script or other file that runs when opened, below `full_access` | Use `files_reveal_in_finder` to show it. To open it, ask the user to set `APPLE_FILES_MCP_SAFETY_MODE=full_access` and restart the client |
 | `PATH_ALREADY_EXISTS` | A Files move points at a path that is already taken, or `files_create_folder` points at a file. An existing folder is not an error | Choose another path |
 | `PATH_NOT_ALLOWED` | A Files, Shortcuts or Messages path is outside the allowed folders, or is an allowed root itself (for Files moves and deletes, also a folder that contains one) | Follow the `suggestion`. Shortcuts and Messages name the folders and the setting to change, then restart the client. For Files, call `files_list_allowed_roots`, or change `APPLE_FILES_MCP_ALLOWED_ROOTS` and restart the client. A root itself can't be moved or deleted, so act on the items inside it |
 | `UNDO_FAILED` | `apple_undo_action` ran but the app reported nothing changed | Check whether the item still exists, then undo it in the app |
 | `UNDO_NOT_SUPPORTED` | The action can't be undone. This includes every `apple_archive_message`, because Mail gives a moved message a new id | The error names the archive mailbox. Find the message there with `mail_search_messages` and move it back with `mail_move_message` |
-| `CALENDAR_NOT_FOUND` / `EVENT_NOT_FOUND` | Id did not resolve | List calendars/events first — ids change shape under Add Only access |
+| `CALENDAR_NOT_FOUND` / `EVENT_NOT_FOUND` | Id did not resolve | List calendars or events first. IDs change shape under Add Only access |
 | `UNSUPPORTED_OPERATION` (Calendar) | The event repeats and the write went through AppleScript, a repeating event was created without native access, or a `scope` was passed without Full Access; nothing changed | Grant Full Access to Calendars, restart the client, list the events again and retry with the new `event_id` |
 | `RECURRING_EVENT_SCOPE_REQUIRED` | A write to a repeating event didn't say which occurrences; nothing changed | Ask the user: this occurrence, this and following, or the whole series. Then call again with `scope` |
 | `OPEN_TIMEOUT` (Maps) | The `open` command didn't return in 15 seconds | Check the Maps app before retrying |
@@ -252,5 +257,5 @@ the client.
 ## Still stuck?
 
 Open an issue with the health tool output and the exact error payload. Please
-do not include note bodies, event details, or other personal content —
-error codes and tool names are enough to diagnose almost everything.
+do not include note bodies, event details, or other personal content. Error
+codes and tool names are enough to diagnose almost everything.

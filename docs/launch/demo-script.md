@@ -15,6 +15,7 @@ This runbook gives one reproducible end-to-end flow per standalone server plus o
 - use Contacts before Mail or Messages when the target is a person
 - when Mail must use a specific sender identity, pass the exact sender email in `from_account`
 - run the health tool before the first real action on a fresh install
+- set `full_access` for Mail before the send steps, and for Reminders and Contacts before the delete steps; their default, `safe_manage`, blocks those
 - do not use shell, `curl`, external APIs, or UI scraping when a native MCP already claims support
 - Maps steps only pass when `maps_health` is healthy and the workflow used the native Maps MCP tool surface
 - if a native MCP is unavailable, mark the step `blocked` or `failed`, do not silently substitute a different provider

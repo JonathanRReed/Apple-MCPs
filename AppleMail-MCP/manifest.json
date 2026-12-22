@@ -5,7 +5,7 @@
   "display_name": "Apple Mail",
   "version": "1.3.0",
   "description": "Read, search, compose, and send emails via Apple Mail on macOS.",
-  "long_description": "Local MCP server for Apple Mail on macOS. Uses AppleScript to list mailboxes, search and read messages, compose drafts, and send email \u2014 all with Apple Mail as the system of record. Requires macOS and Apple Mail installed.",
+  "long_description": "Local MCP server for Apple Mail on macOS. Uses AppleScript to list mailboxes, search and read messages, compose drafts, and send email. Apple Mail stays the system of record. Requires macOS and Apple Mail installed.",
   "icon": "icon.png",
   "author": {
     "name": "Jonathan Reed"

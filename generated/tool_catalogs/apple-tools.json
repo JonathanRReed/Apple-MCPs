@@ -4593,8 +4593,8 @@
         }
       ],
       "name": "shortcuts_view_shortcut",
-      "read_only": true,
-      "risk_level": "low",
+      "read_only": false,
+      "risk_level": "medium",
       "schema_ref": "shortcuts_view_shortcut",
       "tags": [
         "shortcuts",
@@ -5369,7 +5369,7 @@
       ],
       "name": "files_open_path",
       "read_only": false,
-      "risk_level": "medium",
+      "risk_level": "high",
       "schema_ref": "files_open_path",
       "tags": [
         "files",
@@ -6369,7 +6369,7 @@
         "domain: string (required)",
         "current_host: boolean (optional)"
       ],
-      "description": "Read a macOS preference domain through defaults export for a production-safe, structured settings view.",
+      "description": "Read a macOS preference domain through defaults export. Binary values and values whose key looks like a secret are redacted; redacted_count says how many.",
       "domain": "system",
       "example_calls": [
         {
@@ -6398,14 +6398,16 @@
         "defaults",
         "default",
         "export",
-        "production",
-        "safe",
-        "structured",
-        "setting",
-        "view"
+        "binary",
+        "values",
+        "valu",
+        "whose",
+        "key",
+        "looks",
+        "look"
       ],
       "title": "Read Preference Domain",
-      "usage_intent": "Read a macOS preference domain through defaults export for a production-safe, structured settings view."
+      "usage_intent": "Read a macOS preference domain through defaults export. Binary values and values whose key looks like a secret are redacted; redacted_count says how many."
     },
     {
       "aliases": [

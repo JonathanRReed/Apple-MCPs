@@ -739,7 +739,7 @@
         "domain: string (required)",
         "current_host: boolean (optional)"
       ],
-      "description": "Read a macOS preference domain through defaults export for a production-safe, structured settings view.",
+      "description": "Read a macOS preference domain through defaults export. Binary values and values whose key looks like a secret are redacted; redacted_count says how many.",
       "domain": "system",
       "example_calls": [
         {
@@ -768,14 +768,16 @@
         "defaults",
         "default",
         "export",
-        "production",
-        "safe",
-        "structured",
-        "setting",
-        "view"
+        "binary",
+        "values",
+        "valu",
+        "whose",
+        "key",
+        "looks",
+        "look"
       ],
       "title": "Read Preference Domain",
-      "usage_intent": "Read a macOS preference domain through defaults export for a production-safe, structured settings view."
+      "usage_intent": "Read a macOS preference domain through defaults export. Binary values and values whose key looks like a secret are redacted; redacted_count says how many."
     },
     {
       "aliases": [

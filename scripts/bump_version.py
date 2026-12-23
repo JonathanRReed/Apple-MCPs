@@ -58,7 +58,8 @@ def read_current_version(root: Path = ROOT) -> str:
 
 
 def dependency_spec(version: str) -> str:
-    return f">={version},<{int(version.split('.')[0]) + 1}"
+    # Exact, so pinning one package also pins the packages released with it.
+    return f"=={version}"
 
 
 def plan_edits(new_version: str, root: Path = ROOT) -> tuple[str, list[Edit]]:
@@ -90,7 +91,7 @@ def plan_edits(new_version: str, root: Path = ROOT) -> tuple[str, list[Edit]]:
                 dependency_versions = {
                     dependency: spec
                     for dependency, spec in re.findall(
-                        r'^  "(apple-[a-z-]+)(>=[0-9]+\.[0-9]+\.[0-9]+,<[0-9]+)",$', before, re.MULTILINE
+                        r'^  "(apple-[a-z-]+)(==[0-9]+\.[0-9]+\.[0-9]+)",$', before, re.MULTILINE
                     )
                 }
                 required = REQUIRED_INTERNAL_DEPENDENCIES[name]

@@ -234,7 +234,7 @@ def shortcuts_list_folders() -> ShortcutFolderListResponse | ErrorResponse:
 @mcp.tool(
     title="View Shortcut",
     description="Open a shortcut in the Shortcuts app by name or identifier and return its metadata.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
+    annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def shortcuts_view_shortcut(

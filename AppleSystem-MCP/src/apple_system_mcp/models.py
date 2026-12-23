@@ -131,6 +131,7 @@ class PreferenceDomainResponse(BaseModel):
     domain: str
     current_host: bool = False
     values: dict[str, object]
+    redacted_count: int = 0
 
 
 class SettingMutationResponse(BaseModel):

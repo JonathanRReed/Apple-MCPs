@@ -523,7 +523,7 @@ def system_get_context_snapshot() -> SystemContextResponse | ErrorResponse:
 
 @mcp.tool(
     title="Read Preference Domain",
-    description="Read a macOS preference domain through defaults export for a production-safe, structured settings view.",
+    description="Read a macOS preference domain through defaults export. Binary values and values whose key looks like a secret are redacted; redacted_count says how many.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -533,11 +533,8 @@ def system_read_preference_domain(
 ) -> PreferenceDomainResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_read_preference_domain")
-        return PreferenceDomainResponse(
-            domain=domain,
-            current_host=current_host,
-            values=_bridge().read_preference_domain(domain, current_host=current_host),
-        )
+        values, redacted_count = _bridge().export_preference_domain(domain, current_host=current_host)
+        return PreferenceDomainResponse(domain=domain, current_host=current_host, values=values, redacted_count=redacted_count)
     except (SafetyError, SystemBridgeError) as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
 

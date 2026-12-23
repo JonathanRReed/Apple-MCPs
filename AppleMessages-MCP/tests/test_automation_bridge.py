@@ -1,11 +1,15 @@
+import asyncio
 import platform
 import subprocess
 import time
 from pathlib import Path
 
 import pytest
+from mcp import Client
+from mcp.types import ElicitResult
 
-from apple_messages_mcp import messages_automation_bridge
+from apple_messages_mcp import messages_automation_bridge, tools
+from apple_messages_mcp.config import load_settings
 from apple_messages_mcp.messages_automation_bridge import MessagesAutomationBridge, MessagesAutomationBridgeError
 
 
@@ -809,3 +813,44 @@ def test_stage_attachment_copies_exact_bytes_and_text_send_stays_unaffected_with
     # Plain text sends still succeed with no attachment roots configured.
     monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: subprocess.CompletedProcess(command, 0, 'iMessage', ''))
     assert MessagesAutomationBridge().send_message('+61400000000', 'plain text')['sent'] is True
+
+
+@pytest.mark.parametrize('mode', ['auto', 'legacy'])
+@pytest.mark.parametrize('swap', ['none', 'replaced', 'rewritten'])
+def test_a_confirmed_attachment_is_sent_only_with_the_contents_that_were_shown(monkeypatch, messages_home, mode, swap):
+    home, file = messages_home
+    fake = FakeMessages('finished')
+    monkeypatch.setattr(subprocess, 'run', fake)
+    monkeypatch.setenv('APPLE_MESSAGES_MCP_CONFIRM_SENDS', '1')
+    monkeypatch.setattr(tools, '_automation_bridge', lambda: MessagesAutomationBridge((file.parent,)))
+    questions = []
+
+    async def answer(context, params):
+        questions.append(params.message)
+        if swap == 'replaced':
+            other = file.with_name('private.txt')
+            other.write_text('IMAGE')
+            other.replace(file)
+        elif swap == 'rewritten':
+            file.write_text('IMAGE')
+        return ElicitResult(action='accept', content={'confirm': True})
+
+    async def run():
+        async with Client(tools.mcp, mode=mode, elicitation_callback=answer) as client:
+            return await client.call_tool('messages_send_attachment', {'recipient': '+61400000000', 'file_path': str(file)})
+
+    load_settings.cache_clear()
+    try:
+        result = asyncio.run(run())
+    finally:
+        load_settings.cache_clear()
+
+    assert questions == [f'Send this Messages attachment?\nTo: "+61400000000"\nAttachments: "5 bytes, {file}"']
+    staging = home / 'Library' / 'Messages' / 'Attachments' / 'apple-mcp'
+    if swap == 'none':
+        assert not result.is_error, result
+        assert Path(fake.sent_path()).read_text() == 'image'
+    else:
+        assert result.structured_content['result']['error']['error_code'] == 'CONFIRMATION_CHANGED'
+        assert not any('send POSIX file' in call for call in fake.calls)
+        assert not staging.exists() or not list(staging.iterdir())

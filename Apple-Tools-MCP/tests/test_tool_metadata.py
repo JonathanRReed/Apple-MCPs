@@ -25,7 +25,7 @@ DESTRUCTIVE_ACTIONS = {
 }
 OPEN_WORLD_ACTIONS = {"send", "reply", "forward", "run", "control", "click", "press", "type", "choose"}
 READ_ONLY_ACTIONS = {
-    "health", "list", "get", "search", "view", "read", "suggest", "preview", "find", "resolve",
+    "health", "list", "get", "search", "read", "suggest", "preview", "find", "resolve",
     "recent", "status", "build", "overview", "permission",
 }
 
@@ -135,3 +135,13 @@ def test_everyday_requests_find_a_right_tool(query, right_tools, within) -> None
     assert isinstance(result, types.CallToolResult) and result.structured_content is not None
     names = [item["name"] for item in result.structured_content["results"]]
     assert right_tools.intersection(names), names
+
+
+def test_tools_that_open_things_say_so() -> None:
+    shortcuts = {tool.name: tool.annotations for tool in _list(unified.STANDALONE_SERVERS["shortcuts"])}
+    files = {tool.name: tool.annotations for tool in _list(unified.STANDALONE_SERVERS["files"])}
+    # Viewing a shortcut opens the Shortcuts app but changes nothing in it.
+    assert shortcuts["shortcuts_view_shortcut"].read_only_hint is False
+    assert shortcuts["shortcuts_view_shortcut"].destructive_hint is False
+    # With full_access, opening a script or an app runs it.
+    assert files["files_open_path"].destructive_hint is True

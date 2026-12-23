@@ -22,9 +22,22 @@ from apple_mcp_common.atomic import rename_without_replacement
 from apple_mcp_common.safety import safety_block_suggestion
 
 _LAUNCHABLE_SUFFIXES = {
-    "bundles": {".app", ".workflow", ".action", ".pkg", ".mpkg", ".osax", ".prefpane", ".scptd"},
-    "files": {".command", ".tool", ".terminal", ".jar", ".inetloc", ".fileloc", ".shortcut", ".scpt", ".applescript"},
-    "executable_scripts": {"", ".sh", ".zsh", ".bash", ".csh", ".fish", ".py", ".rb", ".pl", ".js"},
+    "bundles": {
+        ".app", ".workflow", ".action", ".pkg", ".mpkg", ".osax", ".prefpane", ".sysprefex", ".saver", ".scptd",
+        ".sparsebundle", ".backupbundle",
+    },
+    "files": {
+        ".command", ".tool", ".terminal", ".jar", ".jnlp", ".shortcut", ".wflow", ".scpt", ".applescript",
+        # Python Launcher runs these without the executable bit.
+        ".py", ".pyw", ".pyc", ".pyo",
+        # Location files open whatever address they hold, including an app or a network volume.
+        ".inetloc", ".fileloc", ".webloc", ".url", ".ftploc", ".afploc", ".atloc", ".nslloc", ".vncloc", ".mailloc", ".newsloc",
+        # DiskImageMounter mounts these.
+        ".dmg", ".udif", ".dmgpart", ".img", ".iso", ".cdr", ".dvdr", ".toast", ".sparseimage", ".asif",
+        # ProfileHelper and System Settings import these.
+        ".mobileconfig", ".configprofile", ".provisionprofile", ".networkconnect", ".internetconnect",
+    },
+    "executable_scripts": {"", ".sh", ".zsh", ".bash", ".csh", ".fish", ".rb", ".pl", ".js"},
 }
 
 
@@ -356,7 +369,7 @@ class FilesBridge:
             ):
                 raise FilesBridgeError(
                     "OPEN_REQUIRES_FULL_ACCESS",
-                    f"Opening {path} requires full access because this kind of file runs when opened.",
+                    f"Opening {path} requires full access because opening this kind of file can run, mount, install or connect to something.",
                     "Use files_reveal_in_finder to show it. " + safety_block_suggestion(SAFETY_ENV_VAR, "full_access"),
                 )
         self._run("open", str(target))

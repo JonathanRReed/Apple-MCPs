@@ -43,7 +43,7 @@ def validate_source(tag: str | None, root: Path = ROOT) -> str:
         dependency_versions = {
             dependency: spec
             for dependency, spec in re.findall(
-                r'^  "(apple-[a-z-]+)(>=[0-9]+\.[0-9]+\.[0-9]+,<[0-9]+)",$',
+                r'^  "(apple-[a-z-]+)(==[0-9]+\.[0-9]+\.[0-9]+)",$',
                 pyproject.read_text(),
                 re.MULTILINE,
             )

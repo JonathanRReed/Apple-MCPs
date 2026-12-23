@@ -96,7 +96,7 @@ jobs:
 
   publish-common:
     name: Publish apple-mcp-common to PyPI
-    needs: build
+    needs: [build, attest-release-assets]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:

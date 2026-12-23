@@ -1,8 +1,10 @@
 import plistlib
 import subprocess
+from datetime import datetime
 
 import pytest
 
+from apple_system_mcp import tools
 from apple_system_mcp.system_bridge import SystemBridge, SystemBridgeError
 
 
@@ -23,3 +25,40 @@ def test_named_preference_domains_and_global_aliases_remain_supported(monkeypatc
         return subprocess.CompletedProcess(command, 0, stdout=plistlib.dumps({"fixture": True}))
     monkeypatch.setattr(subprocess, "run", run)
     assert SystemBridge().read_preference_domain(domain, current_host=True) == {"fixture": True}
+
+
+def _read(monkeypatch, values):
+    monkeypatch.setattr(subprocess, "run", lambda command, **kw: subprocess.CompletedProcess(command, 0, stdout=plistlib.dumps(values)))
+    return tools.system_read_preference_domain("com.example.app")
+
+
+def test_secret_looking_and_binary_values_are_redacted_at_any_depth(monkeypatch):
+    response = _read(monkeypatch, {
+        "accessToken": "fake-secret-1",
+        "accounts": [{"name": "Work", "API_KEY": "fake-secret-2", "login": {"user-password": 987654}}],
+        "SessionCookies": {"site": "fake-secret-3"},
+        "clientsecret": "fake-secret-4",
+        "windowState": b"fake-secret-5",
+        "theme": "dark",
+    })
+
+    assert response.ok is True
+    dumped = response.model_dump_json()
+    assert "fake-secret" not in dumped and b"fake-secret-5".hex() not in dumped and "987654" not in dumped
+    assert response.values["theme"] == "dark"
+    assert response.values["accounts"][0]["name"] == "Work"
+    assert response.values["accessToken"] == "[redacted: the key name looks like a secret]"
+    assert response.values["windowState"] == "[redacted: 13 bytes of binary data]"
+    assert response.redacted_count == 6
+
+
+def test_ordinary_preferences_are_returned_unchanged(monkeypatch):
+    values = {
+        "FXPreferredViewStyle": "Nlsv", "ShowPathbar": True, "AppleKeyboardUIMode": 2, "NSUserKeyEquivalents": {"Zoom": "@z"},
+        "closeViewZoomHotkey": {"keyCode": 28}, "stickyKey": False, "AppleLanguages": ["en-US"], "author": "Example", "tilesize": 48.5,
+        "PrivateBrowsingRequiresPassword": True,
+    }
+    response = _read(monkeypatch, {**values, "lastPasswordWarningUpdate": datetime(2026, 1, 2, 3, 4, 5)})
+
+    assert response.values == {**values, "lastPasswordWarningUpdate": "2026-01-02T03:04:05"}
+    assert response.redacted_count == 0

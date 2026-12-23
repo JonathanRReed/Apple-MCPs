@@ -18,6 +18,12 @@ from apple_mcp_common.safety import how_to_set
 from apple_system_mcp.config import GUI_ALLOWED_APPS_ENV_VAR, GUI_ALLOWED_APPS_TITLE, load_settings
 from apple_system_mcp.models import AppRecord, BatteryStatus, DeviceInfoResponse
 
+# Matched against a key's letters and digits in lower case.
+_SECRET_KEY = re.compile(
+    r"token|secret|passw|passphrase|passcode|pwd|credential|cookie|oauth|bearer|jwt|sessionid"
+    r"|(?:api|access|auth|private|encryption|signing|session|license)key"
+)
+
 
 class SettingMutation(TypedDict):
     """Result of a settings write; validated into models.SettingMutationResponse."""
@@ -980,6 +986,10 @@ class SystemBridge:
         }
 
     def read_preference_domain(self, domain: str, current_host: bool = False) -> dict[str, object]:
+        return self.export_preference_domain(domain, current_host=current_host)[0]
+
+    def export_preference_domain(self, domain: str, current_host: bool = False) -> tuple[dict[str, object], int]:
+        """Return the domain's values and how many of them were redacted."""
         normalized_domain = domain.strip()
         if normalized_domain in {"-g", "-globalDomain"}:
             normalized_domain = "NSGlobalDomain"
@@ -1026,18 +1036,25 @@ class SystemBridge:
                 f"Preference domain '{normalized_domain}' did not export as a dictionary.",
                 "Retry the request or inspect the domain manually.",
             )
-        return {str(key): self._json_safe(item) for key, item in payload.items()}
+        redacted: list[str] = []
 
-    def _json_safe(self, value: object) -> object:
-        if isinstance(value, dict):
-            return {str(key): self._json_safe(item) for key, item in value.items()}
-        if isinstance(value, list):
-            return [self._json_safe(item) for item in value]
-        if isinstance(value, bytes):
-            return value.hex()
-        if isinstance(value, datetime):
-            return value.isoformat()
-        return value
+        def json_safe(value: object, key: str = "") -> object:
+            # A switch or a date under such a key is a setting, not the secret itself.
+            if not isinstance(value, bool | datetime) and _SECRET_KEY.search(re.sub(r"[\W_]", "", key).lower()):
+                redacted.append(key)
+                return "[redacted: the key name looks like a secret]"
+            if isinstance(value, dict):
+                return {str(name): json_safe(item, str(name)) for name, item in value.items()}
+            if isinstance(value, list):
+                return [json_safe(item) for item in value]
+            if isinstance(value, bytes):
+                redacted.append(key)
+                return f"[redacted: {len(value)} bytes of binary data]"
+            if isinstance(value, datetime):
+                return value.isoformat()
+            return value
+
+        return {str(key): json_safe(item, str(key)) for key, item in payload.items()}, len(redacted)
 
 
 def build_bridge() -> SystemBridge:

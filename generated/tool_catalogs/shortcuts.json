@@ -214,8 +214,8 @@
         }
       ],
       "name": "shortcuts_view_shortcut",
-      "read_only": true,
-      "risk_level": "low",
+      "read_only": false,
+      "risk_level": "medium",
       "schema_ref": "shortcuts_view_shortcut",
       "tags": [
         "shortcuts",

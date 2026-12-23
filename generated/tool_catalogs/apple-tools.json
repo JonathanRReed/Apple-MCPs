@@ -4593,8 +4593,8 @@
         }
       ],
       "name": "shortcuts_view_shortcut",
-      "read_only": true,
-      "risk_level": "low",
+      "read_only": false,
+      "risk_level": "medium",
       "schema_ref": "shortcuts_view_shortcut",
       "tags": [
         "shortcuts",
@@ -5369,7 +5369,7 @@
       ],
       "name": "files_open_path",
       "read_only": false,
-      "risk_level": "medium",
+      "risk_level": "high",
       "schema_ref": "files_open_path",
       "tags": [
         "files",

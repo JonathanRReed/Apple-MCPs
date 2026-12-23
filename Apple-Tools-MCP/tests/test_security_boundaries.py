@@ -105,7 +105,8 @@ UNGATED_STATE_WRITERS = {
     "apple_detect_defaults",
     "apple_detect_digest_folder",
 }
-NO_SAFETY_MODE = {"maps_open_directions_in_maps"}
+# These open an app in every mode and change nothing in it.
+NO_SAFETY_MODE = {"maps_open_directions_in_maps", "shortcuts_view_shortcut"}
 
 START, END = "2026-03-02T09:00:00+00:00", "2026-03-02T10:00:00+00:00"
 ARGUMENTS: dict[str, Any] = {

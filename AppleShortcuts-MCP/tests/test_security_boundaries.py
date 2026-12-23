@@ -59,6 +59,10 @@ def isolated(monkeypatch, tmp_path):
     load_settings.cache_clear()
 
 
+# Opens the Shortcuts app in every mode and changes nothing in it.
+OPENS_APP_TOOLS = {"shortcuts_view_shortcut"}
+
+
 def _configure(monkeypatch, mode: str, **env: str) -> None:
     monkeypatch.setenv("APPLE_SHORTCUTS_MCP_SAFETY_MODE", mode)
     for name, value in env.items():
@@ -90,7 +94,9 @@ def _sweep(monkeypatch) -> tuple[RecordingBridge, dict[str, str]]:
 def test_every_registered_tool_is_classified() -> None:
     registered = {tool.name: tool for tool in asyncio.run(tools.mcp.list_tools())}
     for name, tool in registered.items():
-        if _mutating(tool):
+        if name in OPENS_APP_TOOLS:
+            assert _mutating(tool) and name in READ_ACTIONS
+        elif _mutating(tool):
             assert name in MANAGE_ACTIONS, f"{name} runs or writes but is not gated by apple_shortcuts_mcp.permissions"
         else:
             assert name in READ_ACTIONS | UNLISTED_READ_ONLY_TOOLS, f"{name} is registered but not classified"
@@ -100,8 +106,8 @@ def test_every_registered_tool_is_classified() -> None:
 def test_safe_readonly_runs_nothing(monkeypatch) -> None:
     _configure(monkeypatch, "safe_readonly")
     bridge, outcomes = _sweep(monkeypatch)
-    assert set(outcomes) == {"shortcuts_run_shortcut"}
-    assert bridge.calls == []
+    assert set(outcomes) == {"shortcuts_run_shortcut"} | OPENS_APP_TOOLS
+    assert bridge.calls == ["view_shortcut"]
     assert "WRITE_BLOCKED" in outcomes["shortcuts_run_shortcut"] and SAFETY_ENV_VAR in outcomes["shortcuts_run_shortcut"]
 
 
@@ -109,7 +115,7 @@ def test_safe_readonly_runs_nothing(monkeypatch) -> None:
 def test_safe_manage_runs_any_shortcut(monkeypatch, mode) -> None:
     _configure(monkeypatch, mode)
     bridge, _ = _sweep(monkeypatch)
-    assert bridge.calls == ["run_shortcut"]
+    assert bridge.calls == ["view_shortcut", "run_shortcut"]
 
 
 @pytest.fixture

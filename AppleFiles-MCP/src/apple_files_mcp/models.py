@@ -40,6 +40,10 @@ class FileListResponse(BaseModel):
     count: int
 
 
+class DirectoryListResponse(FileListResponse):
+    total: int = Field(description="How many entries the folder holds, including any left out by limit")
+
+
 class SkippedRoot(BaseModel):
     path: str = Field(description="An allowed root that could not be read completely, or a folder inside one that could not be read")
     reason: Literal["timeout", "error"]

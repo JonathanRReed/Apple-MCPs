@@ -106,6 +106,7 @@ class FilesBridge:
     def _entry(self, path: Path) -> FileEntry:
         metadata = path.lstat()
         is_directory = stat.S_ISDIR(metadata.st_mode)
+        is_icloud = self._is_icloud_path(path)
         return FileEntry(
             path=str(path),
             name=path.name or str(path),
@@ -115,8 +116,8 @@ class FilesBridge:
             modified_at=_iso_timestamp(metadata.st_mtime),
             extension=path.suffix.lower() or None,
             tags=self._listed_tags(path),
-            is_icloud=self._is_icloud_path(path),
-            location_kind=self._location_kind(path),
+            is_icloud=is_icloud,
+            location_kind="icloud" if is_icloud else "local",
         )
 
     def _run(self, *command: str) -> str:
@@ -203,12 +204,14 @@ class FilesBridge:
         payload = plistlib.dumps(normalized, fmt=plistlib.FMT_BINARY).hex()
         self._run("xattr", "-wx", "com.apple.metadata:_kMDItemUserTags", payload, str(path))
 
-    def list_directory(self, path: str) -> list[FileEntry]:
+    def list_directory(self, path: str, limit: int | None = None) -> tuple[list[FileEntry], int]:
+        """The first ``limit`` entries, folders first and then by name, and how many the folder holds."""
         directory = self._ensure_allowed(path)
         if not directory.is_dir():
             raise FilesBridgeError("NOT_A_DIRECTORY", f"Path is not a directory: {directory}", "Choose a folder path.")
-        entries = [self._entry(item) for item in directory.iterdir()]
-        return sorted(entries, key=lambda entry: (not entry.is_directory, entry.name.lower()))
+        with os.scandir(directory) as scan:
+            items = sorted(scan, key=lambda item: (not item.is_dir(follow_symlinks=False), item.name.lower()))
+        return [self._entry(directory / item.name) for item in items[: None if limit is None else max(0, limit)]], len(items)
 
     def search_files(self, query: str, base_path: str | None = None, limit: int = 25) -> tuple[list[FileEntry], list[SkippedRoot]]:
         needle = query.strip().lower()

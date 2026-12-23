@@ -453,8 +453,21 @@ def test_listing_order_does_not_depend_on_where_a_link_points(tmp_path) -> None:
     (root / "alpha-link").symlink_to(private)
 
     bridge = FilesBridge((root,))
-    with_target = [entry.name for entry in bridge.list_directory(str(root))]
+    with_target = [entry.name for entry in bridge.list_directory(str(root))[0]]
     private.rmdir()
-    without_target = [entry.name for entry in bridge.list_directory(str(root))]
+    without_target = [entry.name for entry in bridge.list_directory(str(root))[0]]
 
     assert with_target == without_target == ["zeta", "alpha-link", "notes.txt"]
+
+
+@pytest.mark.parametrize(("limit", "names"), [(None, ["b", "a.txt", "C.txt"]), (2, ["b", "a.txt"]), (0, []), (-1, []), (9, ["b", "a.txt", "C.txt"])])
+def test_listing_limit_keeps_the_order_and_reports_the_total(monkeypatch, tmp_path, limit, names) -> None:
+    root = tmp_path.resolve() / "root"
+    (root / "b").mkdir(parents=True)
+    for name in ("C.txt", "a.txt"):
+        (root / name).touch()
+    monkeypatch.setattr(tools, "_bridge", lambda: FilesBridge((root,)))
+
+    result = tools.files_list_directory(str(root), limit=limit)
+
+    assert ([entry.name for entry in result.entries], result.count, result.total) == (names, len(names), 3)

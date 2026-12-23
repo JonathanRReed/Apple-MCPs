@@ -4,6 +4,7 @@ import plistlib
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -56,6 +57,7 @@ def test_recent_files_reports_skipped_roots(monkeypatch, tmp_path, reason) -> No
     file_path.write_text("hello")
 
     bridge = FilesBridge((failed_root, docs_root))
+    monkeypatch.setattr(bridge, "_spotlight_files", lambda _root, _limit: [])
 
     def fake_run(command, capture_output, text, check, timeout):
         assert timeout == 8
@@ -255,6 +257,66 @@ def test_listings_show_finder_tags(monkeypatch, tmp_path) -> None:
         "plain.txt": [],
         "tagged.txt": ["Work", "Été"],
     }
+
+
+@pytest.fixture
+def spotlight(monkeypatch, tmp_path):
+    """A root whose index and walk are both faked, with links and hidden files the index must not leak."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    tmp_path = tmp_path.resolve()
+    root, outside = tmp_path / "allowed", tmp_path / "allowed-not"
+    for folder in (root / ".cache", outside):
+        folder.mkdir(parents=True)
+    (root / "dir-link").symlink_to(outside, target_is_directory=True)
+    for path in (root / "new.txt", root / "old.txt", root / ".cache" / "a.txt", root / ".b.txt", outside / "c.txt"):
+        path.touch()
+    os.utime(root / "old.txt", (1_700_000_000, 1_700_000_000))
+    (root / "file-link").symlink_to(outside / "c.txt")
+    paths = ["old.txt", "new.txt", "file-link", "dir-link", "dir-link/c.txt", ".cache/a.txt", ".b.txt", "deleted.txt", "../allowed-not/c.txt"]
+    state = SimpleNamespace(root=root, indexed=[f"{root}/{name}" for name in paths] + [str(outside / "c.txt")], walk=None, walk_timeouts=[])
+
+    def run(command, **kwargs):
+        if command[0] == "/usr/bin/mdfind":
+            assert command[1:4] == ["-0", "-onlyin", str(root)]
+            return subprocess.CompletedProcess(command, 0, stdout="".join(f"{path}\0" for path in state.indexed).encode())
+        state.walk_timeouts.append(kwargs["timeout"])
+        if state.walk is None:
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(state.walk))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(tools, "_bridge", lambda: FilesBridge((root,)))
+    return state
+
+
+def test_recent_files_uses_spotlight_when_the_walk_is_too_slow(spotlight) -> None:
+    result = tools.files_recent_files(limit=2)
+
+    assert [entry.name for entry in result.entries] == ["new.txt", "old.txt"]
+    assert spotlight.walk_timeouts == [2]
+    # Spotlight may not index every folder, so an unfinished walk is always reported.
+    assert [(item.path, item.reason) for item in result.skipped_roots] == [(str(spotlight.root), "timeout")]
+
+
+def test_recent_files_prefers_a_finished_walk_to_spotlight(spotlight) -> None:
+    unindexed = spotlight.root / "unindexed.txt"
+    unindexed.touch()
+    spotlight.walk = [(1_800_000_000, str(unindexed))]
+
+    result = tools.files_recent_files(limit=2)
+
+    assert [entry.name for entry in result.entries] == ["unindexed.txt"]
+    assert result.skipped_roots == []
+
+
+def test_recent_files_gives_the_walk_its_full_time_without_an_index(spotlight) -> None:
+    spotlight.indexed = []
+
+    result = tools.files_recent_files(limit=2)
+
+    assert result.entries == []
+    assert spotlight.walk_timeouts == [8]
+    assert [(item.path, item.reason) for item in result.skipped_roots] == [(str(spotlight.root), "timeout")]
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can read every folder")

@@ -4,6 +4,8 @@ import subprocess
 import tempfile
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from threading import Barrier
+from types import SimpleNamespace
 from unittest.mock import Mock
 from urllib.parse import quote, unquote
 
@@ -210,6 +212,66 @@ def test_get_event_normalizes_recurrence_and_attendees(monkeypatch) -> None:
     assert event.recurrence_rule.frequency == "weekly"
     assert event.attendees is not None
     assert event.attendees[0].email == "alex@example.com"
+
+
+@pytest.fixture
+def granted(monkeypatch):
+    """A bridge whose grant one earlier call confirmed, and a function that changes the grant."""
+    state = SimpleNamespace(access="full_access", calls=[], together=None)
+    window = ("2026-03-27T00:00:00+00:00", "2026-03-28T00:00:00+00:00")
+
+    def run_helper(self, command, *args):
+        state.calls.append(command)
+        if state.together:
+            state.together.wait()
+        if command == "calendar-access-status":
+            return {"can_read_events": state.access == "full_access"}
+        if state.access == "denied":
+            raise CalendarBridgeError("PERMISSION_DENIED", "macOS denied Calendar access.")
+        if state.access == "write_only":  # EventKit does not fail here.
+            return {"items": []}
+        return {"items": [{"event_id": "native", "calendar_id": "c1", "title": "Native", "start": window[0], "end": window[1]}]}
+
+    monkeypatch.setattr(CalendarBridge, "_run_helper", run_helper)
+    # The tools build a new bridge for every call.
+    state.reads = {
+        "calendars": lambda: [item.name for item in CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper")).list_calendars()],
+        "events": lambda: [item.title for item in CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper")).list_events(*window)],
+    }
+    return state
+
+
+@pytest.mark.parametrize("read", ["calendars", "events"])
+def test_reads_run_with_the_access_check_once_it_has_passed(granted, read) -> None:
+    assert granted.reads[read]() == ["Native"]
+    # The check and the read wait for each other, so running one after another breaks the barrier.
+    granted.together = Barrier(2, timeout=5)
+    assert granted.reads[read]() == ["Native"]
+
+
+@pytest.mark.parametrize("read", ["calendars", "events"])
+@pytest.mark.parametrize("access", ["denied", "write_only"])
+@pytest.mark.parametrize("automation", ["allowed", "denied"])
+def test_a_revoked_grant_never_reads_as_an_empty_calendar(monkeypatch, granted, read, access, automation) -> None:
+    def fallback(self, *args, **kwargs):
+        if automation == "denied":
+            raise CalendarBridgeError("AUTOMATION_PERMISSION_REQUIRED", "Allow Calendar automation.")
+        return {"items": [{"event_id": "jxa", "calendar_id": "c1", "title": "Automation", "start": "2026-03-27T00:00:00+00:00", "end": "2026-03-27T01:00:00+00:00"}]}
+
+    monkeypatch.setattr(CalendarBridge, "_fallback_list_calendars", fallback)
+    monkeypatch.setattr(CalendarBridge, "_fallback_events_payload", fallback)
+    assert granted.reads[read]() == ["Native"]
+
+    granted.access = access
+    for _ in range(2):
+        if automation == "denied":
+            with pytest.raises(CalendarBridgeError) as failure:
+                granted.reads[read]()
+            assert failure.value.error_code == "AUTOMATION_PERMISSION_REQUIRED"
+        else:
+            assert granted.reads[read]() == ["Automation"]
+    # The second call after the change checks first and leaves the helper's data alone.
+    assert granted.calls[-1] == "calendar-access-status"
 
 
 def test_list_calendars_falls_back_when_helper_permissions_fail(monkeypatch) -> None:

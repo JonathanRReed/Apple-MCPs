@@ -36,6 +36,10 @@ def flag_failed_tool_result(result: CallToolResult, *, wrapped: bool) -> CallToo
     return result
 
 
+# n8n adds the first four to every call, and Cursor adds the last to tools without arguments.
+CLIENT_ADDED_ARGUMENTS = {"sessionId", "action", "chatInput", "toolCallId", "random_string"}
+
+
 def _accepted_arguments(tool: Tool) -> list[str] | None:
     """The argument names a tool reads, or None when it takes any name."""
     model = tool.fn_metadata.arg_model
@@ -54,7 +58,7 @@ def _refuse_unknown_arguments(tool: Tool, arguments: dict[str, Any]) -> CallTool
     accepted = _accepted_arguments(tool)
     if accepted is None:
         return None
-    unknown = [name for name in arguments if name not in accepted]
+    unknown = [name for name in arguments if name not in accepted and name not in CLIENT_ADDED_ARGUMENTS]
     if not unknown:
         return None
     hints = [

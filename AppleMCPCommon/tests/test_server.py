@@ -180,6 +180,21 @@ def test_unknown_argument_error_uses_the_shape_the_tool_declares() -> None:
     assert calls == []
 
 
+def test_arguments_that_clients_add_themselves_are_ignored() -> None:
+    calls: list[str] = []
+    n8n = {"sessionId": "s", "action": "sendMessage", "chatInput": "hi", "toolCallId": "t"}
+
+    async def scenario() -> None:
+        async with Client(_strict_server(calls)) as client:
+            assert (await client.call_tool("nested", {"limit": 2, **n8n})).is_error is False
+            assert (await client.call_tool("success_only", {"random_string": "x"})).is_error is False
+            refused = _refused(await client.call_tool("nested", {"zzz": 1, **n8n}))
+            assert refused["error"]["message"].endswith("does not accept: 'zzz'.")
+
+    asyncio.run(scenario())
+    assert calls == ["nested", "success_only"]
+
+
 @pytest.mark.parametrize("mode", ["legacy", "auto"])
 def test_unknown_arguments_are_refused_before_asking_for_confirmation(mode) -> None:
     calls: list[str] = []

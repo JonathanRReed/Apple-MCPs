@@ -13,6 +13,7 @@ from mcp import Client, types
 from apple_agent_mcp import state, tools
 from apple_agent_mcp.config import load_settings
 from apple_agent_mcp.state import StateStoreError, save_action_history
+from apple_calendar_mcp.models import EventListResponse
 from apple_contacts_mcp.models import (
     ContactDetail,
     ContactMethod,
@@ -21,10 +22,11 @@ from apple_contacts_mcp.models import (
     DuplicateEvidence,
     ResolvedRecipientResponse,
 )
-from apple_mail_mcp.models import MoveRecord, SendRecord
-from apple_messages_mcp.models import SendResponse
+from apple_mail_mcp.models import MessageSearchResponse, MoveRecord, SendRecord
+from apple_messages_mcp.models import ConversationListResponse, SendResponse
 from apple_notes_mcp.models import NoteDetail, NoteResponse
-from apple_reminders_mcp.models import ReminderDetail, ReminderResponse
+from apple_reminders_mcp.models import ReminderDetail, ReminderListItemsResponse, ReminderResponse
+from apple_reminders_mcp.models import ToolError as RemindersToolError
 
 
 def test_aio_prompt_list_includes_routing_and_contacts_prompts() -> None:
@@ -1115,6 +1117,96 @@ def test_summarize_mail_results_reports_mail_error(monkeypatch) -> None:
     monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: MailErrorResponse(ok=False, error_code="MAIL_UNAVAILABLE", message="Mail is not running."))
 
     assert tools._summarize_mail_results("*", 5) == [{"error": "Mail is not running."}]
+
+
+@pytest.fixture
+def briefing_sources(monkeypatch):
+    """Working fakes for everything the briefing and triage tools read."""
+    reminders = [
+        ReminderDetail(reminder_id="open", title="Open", list_id="l", list_name="L"),
+        ReminderDetail(reminder_id="done", title="Done", list_id="l", list_name="L", completed=True),
+    ]
+    monkeypatch.setattr(tools, "calendar_list_events", lambda **kwargs: EventListResponse(events=[], count=0))
+    monkeypatch.setattr(tools, "reminders_list_reminders", lambda limit, include_completed=True: ReminderListItemsResponse(
+        reminders=[item for item in reminders if include_completed or not item.completed], count=0,
+    ))
+    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: MessageSearchResponse())
+    monkeypatch.setattr(tools, "messages_list_conversations", lambda limit, offset: ConversationListResponse(conversations=[], count=0))
+    for name in (
+        "system_status_resource", "system_context_resource", "system_settings_resource", "calendar_events_today_resource",
+        "reminders_today_resource", "messages_unread_resource", "notes_recent_resource", "files_recent_resource", "files_recent_locations_resource",
+    ):
+        monkeypatch.setattr(tools, name, lambda: "{}")
+    monkeypatch.setattr(tools, "apple_overview_resource", lambda: json.dumps({"health": {}}))
+
+
+_BRIEFINGS = ["apple_generate_daily_briefing", "apple_generate_weekly_briefing", "apple_triage_communications_task"]
+
+
+@pytest.mark.parametrize("tool_name", _BRIEFINGS)
+def test_briefing_with_every_source_is_not_marked_incomplete(briefing_sources, tool_name) -> None:
+    payload = getattr(tools, tool_name)()
+
+    assert payload["failed_sources"] == []
+    assert "ncomplete" not in payload["summary"]
+
+
+def test_weekly_briefing_leaves_out_completed_reminders(briefing_sources) -> None:
+    payload = tools.apple_generate_weekly_briefing()
+
+    assert [item["reminder_id"] for item in payload["reminders"]] == ["open"]
+
+
+def test_weekly_briefing_names_the_sources_that_failed(monkeypatch, briefing_sources) -> None:
+    def context_unavailable() -> str:
+        raise RuntimeError("no context")
+
+    monkeypatch.setattr(tools, "calendar_list_events", lambda **kwargs: tools.CalendarErrorResponse(
+        error=tools.CalendarToolError(error_code="PERMISSION_DENIED", message="No Calendar access.", suggestion="Allow Calendar."),
+    ))
+    monkeypatch.setattr(tools, "reminders_list_reminders", lambda **kwargs: tools.RemindersErrorResponse(
+        error=RemindersToolError(error_code="HELPER_FAILED", message="No Reminders."),
+    ))
+    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: tools.MailErrorResponse(ok=False, error_code="MAIL_DOWN", message="No Mail."))
+    monkeypatch.setattr(tools, "system_context_resource", context_unavailable)
+
+    payload = tools.apple_generate_weekly_briefing()
+
+    assert payload["failed_sources"] == [
+        {"source": "calendar", "error_code": "PERMISSION_DENIED", "message": "No Calendar access.", "suggestion": "Allow Calendar."},
+        {"source": "reminders", "error_code": "HELPER_FAILED", "message": "No Reminders.", "suggestion": None},
+        {"source": "mail", "error_code": "MAIL_DOWN", "message": "No Mail.", "suggestion": None},
+        {"source": "system", "error_code": "RuntimeError", "message": "no context", "suggestion": None},
+    ]
+    assert "incomplete" in payload["summary"]
+    assert "calendar, reminders, mail, system" in payload["summary"]
+    assert payload["calendar_events"] == payload["reminders"] == []
+
+
+def test_daily_briefing_names_the_sources_that_failed(monkeypatch, briefing_sources) -> None:
+    def no_calendar() -> str:
+        raise RuntimeError("no calendar")
+
+    monkeypatch.setattr(tools, "calendar_events_today_resource", no_calendar)
+    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: tools.MailErrorResponse(ok=False, error_code="MAIL_DOWN", message="No Mail."))
+
+    payload = tools.apple_generate_daily_briefing()
+
+    assert [(item["source"], item["message"]) for item in payload["failed_sources"]] == [("calendar", "no calendar"), ("mail", "No Mail.")]
+    assert "incomplete" in payload["summary"]
+    assert payload["today"]["calendar_today"]["ok"] is False
+
+
+def test_triage_names_the_sources_that_failed(monkeypatch, briefing_sources) -> None:
+    error = {"error_code": "FULL_DISK_ACCESS", "message": "Cannot read chat.db.", "suggestion": "Grant Full Disk Access."}
+    monkeypatch.setattr(tools, "messages_unread_resource", lambda: json.dumps({"ok": False, **error}))
+    monkeypatch.setattr(tools, "messages_list_conversations", lambda limit, offset: tools.MessagesErrorResponse(error=tools.MessagesToolError(**error)))
+
+    payload = tools.apple_triage_communications_task()
+
+    assert payload["failed_sources"] == [{"source": "messages", **error}]
+    assert "incomplete" in payload["summary"]
+    assert payload["recent_conversations"] == []
 
 
 def test_apple_get_prompt_reports_input_required(monkeypatch) -> None:

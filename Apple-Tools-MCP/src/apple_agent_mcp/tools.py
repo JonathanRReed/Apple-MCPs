@@ -3373,9 +3373,25 @@ def _looks_like_message_address(value: str) -> bool:
     return len(digits) >= 7
 
 
-def _summarize_mail_results(query: str, limit: int) -> list[dict[str, Any]]:
+def _add_failed_source(failed_sources: list[dict[str, Any]], source: str, error: Any) -> None:
+    details = _to_jsonable(error)
+    failure = {"source": source, **{key: details.get(key) for key in ("error_code", "message", "suggestion")}}
+    if failure not in failed_sources:
+        failed_sources.append(failure)
+
+
+def _summary_with_failures(summary: str, failed_sources: list[dict[str, Any]]) -> str:
+    if not failed_sources:
+        return summary
+    names = ", ".join(dict.fromkeys(failure["source"] for failure in failed_sources))
+    return f"{summary} This is incomplete. These sources could not be read: {names}. See failed_sources for the reasons."
+
+
+def _summarize_mail_results(query: str, limit: int, failed_sources: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     result = mail_search_messages(query=query, limit=limit)
     if isinstance(result, MailErrorResponse):
+        if failed_sources is not None:
+            _add_failed_source(failed_sources, "mail", result)
         return [{"error": result.message}]
     return [
         {
@@ -3393,11 +3409,16 @@ def _summarize_mail_results(query: str, limit: int) -> list[dict[str, Any]]:
 def _build_daily_briefing_payload(mail_query: str, mail_limit: int) -> dict[str, Any]:
     today = json.loads(apple_today_resource())
     overview = json.loads(apple_overview_resource())
-    mail_highlights = _summarize_mail_results(mail_query, mail_limit)
+    failed_sources: list[dict[str, Any]] = []
+    for section, payload in today.items():
+        if payload.get("ok") is False:
+            _add_failed_source(failed_sources, section.split("_", 1)[0], payload)
+    mail_highlights = _summarize_mail_results(mail_query, mail_limit, failed_sources)
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "kind": "daily_briefing",
-        "summary": "Daily Apple briefing generated from today, overview, and Mail context.",
+        "summary": _summary_with_failures("Daily Apple briefing generated from today, overview, and Mail context.", failed_sources),
+        "failed_sources": failed_sources,
         "today": today,
         "focus": today.get("system_context", {}).get("focus"),
         "mail_highlights": mail_highlights,
@@ -3411,16 +3432,28 @@ def _build_weekly_briefing_payload(days: int, mail_query: str, mail_limit: int) 
         start_iso=start.isoformat(),
         end_iso=(start + timedelta(days=days)).isoformat(),
     )
-    reminders = reminders_list_reminders(limit=25)
-    mail_highlights = _summarize_mail_results(mail_query, mail_limit)
+    reminders = reminders_list_reminders(limit=25, include_completed=False)
+    failed_sources: list[dict[str, Any]] = []
+    calendar_payload: list[dict[str, Any]] = []
+    if isinstance(upcoming, CalendarErrorResponse):
+        _add_failed_source(failed_sources, "calendar", upcoming.error)
+    else:
+        calendar_payload = [event.model_dump(mode="json") for event in upcoming.events]
+    reminders_payload: list[dict[str, Any]] = []
+    if isinstance(reminders, RemindersErrorResponse):
+        _add_failed_source(failed_sources, "reminders", reminders.error)
+    else:
+        reminders_payload = [item.model_dump(mode="json") for item in reminders.reminders]
+    mail_highlights = _summarize_mail_results(mail_query, mail_limit, failed_sources)
     system_context = _safe_resource_call(system_context_resource)
-    calendar_payload = [] if isinstance(upcoming, CalendarErrorResponse) else [event.model_dump(mode="json") for event in upcoming.events]
-    reminders_payload = [] if isinstance(reminders, RemindersErrorResponse) else [item.model_dump(mode="json") for item in reminders.reminders]
+    if system_context.get("ok") is False:
+        _add_failed_source(failed_sources, "system", system_context)
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "kind": "weekly_briefing",
         "days": days,
-        "summary": f"Weekly Apple briefing generated for the next {days} days.",
+        "summary": _summary_with_failures(f"Weekly Apple briefing generated for the next {days} days.", failed_sources),
+        "failed_sources": failed_sources,
         "calendar_events": calendar_payload,
         "reminders": reminders_payload,
         "focus": system_context.get("focus"),
@@ -3430,13 +3463,21 @@ def _build_weekly_briefing_payload(days: int, mail_query: str, mail_limit: int) 
 
 def _build_triage_payload(mail_query: str, mail_limit: int, conversation_limit: int) -> dict[str, Any]:
     unread_messages = json.loads(messages_unread_resource())
-    mail_hits = _summarize_mail_results(mail_query, mail_limit)
+    failed_sources: list[dict[str, Any]] = []
+    if unread_messages.get("ok") is False:
+        _add_failed_source(failed_sources, "messages", unread_messages)
+    mail_hits = _summarize_mail_results(mail_query, mail_limit, failed_sources)
     conversations = messages_list_conversations(limit=conversation_limit, offset=0)
-    conversations_payload = [] if isinstance(conversations, MessagesErrorResponse) else [item.model_dump(mode="json") for item in conversations.conversations]
+    conversations_payload: list[dict[str, Any]] = []
+    if isinstance(conversations, MessagesErrorResponse):
+        _add_failed_source(failed_sources, "messages", conversations.error)
+    else:
+        conversations_payload = [item.model_dump(mode="json") for item in conversations.conversations]
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "kind": "communications_triage",
-        "summary": "Unread Messages and Mail search results prepared for triage.",
+        "summary": _summary_with_failures("Unread Messages and Mail search results prepared for triage.", failed_sources),
+        "failed_sources": failed_sources,
         "mail": mail_hits,
         "messages_unread": unread_messages,
         "recent_conversations": conversations_payload,

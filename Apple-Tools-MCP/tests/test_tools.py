@@ -824,6 +824,61 @@ def test_explicit_archive_pair_records_non_undoable_move(monkeypatch, workflow_s
     assert (state_file.read_bytes() if state_file.exists() else None) == before
 
 
+@pytest.mark.parametrize("move_fails", [False, True])
+def test_archive_without_a_saved_default_stays_in_the_message_account(monkeypatch, workflow_services, move_fails) -> None:
+    state_file, _ = workflow_services
+    captured = []
+
+    def move_message(message_id, target_mailbox, target_account=None):
+        captured.append((target_mailbox, target_account))
+        if move_fails:
+            return tools.MailErrorResponse(ok=False, error_code="MOVE_FAILED", message="No.")
+        return MoveRecord(message_id=message_id, moved=True, target_mailbox=target_mailbox)
+
+    monkeypatch.setattr(tools, "mail_move_message", move_message)
+
+    preview = tools.apple_preview_archive_message("msg-1")
+    tools.apple_archive_message("msg-1")
+
+    assert preview.summary == "Move 'Project update' from Inbox to B / Archived Mail."
+    assert captured == [("Archived Mail", "B")]
+    assert not state_file.exists()
+
+
+@pytest.mark.parametrize("preview", [False, True])
+def test_archive_never_falls_back_to_another_account(workflow_services, preview) -> None:
+    _, responses = workflow_services
+    responses["mail_list_mailboxes"].mailboxes = [SimpleNamespace(account="A", name="Archive")]
+    tool = tools.apple_preview_archive_message if preview else tools.apple_archive_message
+
+    result = tool("msg-1")
+
+    assert result.ok is False
+    assert result.error.error_code == "ARCHIVE_MAILBOX_NOT_FOUND"
+
+
+@pytest.mark.parametrize(("saved", "expected"), [
+    ({"default_archive_mailbox": "Archive", "default_archive_account": "A"}, ("Archive", "A")),
+    ({"default_archive_mailbox": "Old Mail"}, ("Old Mail", None)),
+    ({"default_archive_account": "A"}, ("Archive", "A")),
+])
+def test_archive_uses_the_default_the_user_saved(monkeypatch, workflow_services, saved, expected) -> None:
+    state_file, _ = workflow_services
+    tools.apple_update_preferences(**saved)
+    before = state_file.read_bytes()
+    captured = []
+
+    def move_message(message_id, target_mailbox, target_account=None):
+        captured.append((target_mailbox, target_account))
+        return MoveRecord(message_id=message_id, moved=True, target_mailbox=target_mailbox)
+
+    monkeypatch.setattr(tools, "mail_move_message", move_message)
+
+    assert tools.apple_archive_message("msg-1").moved is True
+    assert captured == [expected]
+    assert state_file.read_bytes() == before
+
+
 def test_saved_archive_account_scopes_default_detection(workflow_services) -> None:
     state_file, _ = workflow_services
     tools.apple_update_preferences(default_archive_account="B")
@@ -973,7 +1028,7 @@ def test_apple_archive_message_uses_detected_archive(monkeypatch, tmp_path) -> N
     assert result.moved is True
     assert result.target_mailbox == "Archive"
     preferences = tools.apple_get_preferences().preferences
-    assert (preferences.default_archive_mailbox, preferences.default_archive_account) == ("Archive", "iCloud")
+    assert (preferences.default_archive_mailbox, preferences.default_archive_account) == (None, None)
 
 
 def test_apple_event_collaboration_summary_counts_attendees(monkeypatch) -> None:

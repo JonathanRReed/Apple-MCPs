@@ -429,8 +429,8 @@ _SUBJECT_DESCRIPTION = "Email subject; used only when the communication routes t
 _ATTACHMENTS_DESCRIPTION = "Absolute local file paths to attach. Messages accepts one regular file per send from APPLE_MESSAGES_MCP_ALLOWED_ROOTS and disables attachments when unset; Mail accepts several from APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT."
 _FROM_ACCOUNT_DESCRIPTION = "Mail account to send from when routed through Mail. Omit to use the saved default Mail account."
 _MAIL_MESSAGE_ID_DESCRIPTION = "Mail message_id returned by mail_search_messages, mail_get_message, or mail_get_thread."
-_ARCHIVE_MAILBOX_DESCRIPTION = "Mailbox to archive into. Omit to use the saved default archive mailbox, or auto-detect one (detected defaults are saved)."
-_ARCHIVE_ACCOUNT_DESCRIPTION = "Mail account that holds the archive mailbox. Omit to use the saved default archive account."
+_ARCHIVE_MAILBOX_DESCRIPTION = "Mailbox to archive into. Omit to use the saved default archive mailbox, or the archive mailbox of the message's own account when no default is saved."
+_ARCHIVE_ACCOUNT_DESCRIPTION = "Mail account that holds the archive mailbox. Omit to use the saved default archive account, or the message's own account when no default is saved."
 _REMINDER_TITLE_DESCRIPTION = "Reminder title."
 _DUE_DATE_DESCRIPTION = "Optional due date as an ISO 8601 date or datetime, for example 2026-04-07 or 2026-04-07T17:00:00-05:00."
 _REMINDER_NOTES_DESCRIPTION = "Optional notes stored on the reminder."
@@ -904,41 +904,27 @@ def _pick_message_target_from_contact(contact: Any, preferences: AssistantPrefer
 
 def _resolve_archive_target(
     preferences: AssistantPreferences,
+    message_account: str | None,
     archive_mailbox: str | None = None,
     archive_account: str | None = None,
-    *,
-    persist: bool = True,
-) -> tuple[tuple[str, str | None, AssistantPreferences], AppleErrorResponse | None]:
+) -> tuple[tuple[str, str | None], AppleErrorResponse | None]:
     # A saved mailbox belongs to its saved account, not to an account override.
     use_default_mailbox = archive_account is None or archive_account == preferences.default_archive_account
     target_mailbox = archive_mailbox or (preferences.default_archive_mailbox if use_default_mailbox else None)
     target_account = archive_account or preferences.default_archive_account
-    updated_preferences = preferences
     if not target_mailbox:
-        detected_mailbox, detected_account = _pick_archive_mailbox(account=target_account)
-        if detected_mailbox:
-            target_mailbox = detected_mailbox
-            target_account = target_account or detected_account
-            # Explicit destinations do not replace the user's saved defaults.
-            if archive_account is None:
-                updated_preferences = preferences.model_copy(
-                    update={
-                        "default_archive_mailbox": detected_mailbox,
-                        "default_archive_account": detected_account,
-                    }
-                )
-                if persist:
-                    updated_preferences = _save_preferences(updated_preferences)
+        # Not saved as a default: it is right for this message's account only.
+        target_mailbox, target_account = _pick_archive_mailbox(account=target_account or message_account)
     if not target_mailbox:
         return (
-            ("", target_account, updated_preferences),
+            ("", target_account),
             _apple_error_response(
                 "ARCHIVE_MAILBOX_NOT_FOUND",
                 "Could not determine an Archive mailbox.",
                 "Set default_archive_mailbox or pass archive_mailbox explicitly.",
             ),
-    )
-    return (target_mailbox, target_account, updated_preferences), None
+        )
+    return (target_mailbox, target_account), None
 
 
 def _resolve_reminder_target(
@@ -1890,10 +1876,10 @@ def apple_preview_archive_message(
         if isinstance(message, MailErrorResponse):
             return _apple_error_response(message.error_code, message.message, message.suggestion)
         preferences = _get_preferences()
-        resolved, error = _resolve_archive_target(preferences, archive_mailbox=archive_mailbox, archive_account=archive_account, persist=False)
+        resolved, error = _resolve_archive_target(preferences, message.account, archive_mailbox=archive_mailbox, archive_account=archive_account)
         if error is not None:
             return error
-        target_mailbox, target_account, _ = resolved
+        target_mailbox, target_account = resolved
         account_label = f"{target_account} / " if target_account else ""
         return ActionPreviewResponse(
             action_type="archive_message",
@@ -2157,10 +2143,10 @@ def apple_archive_message(
         message = mail_get_message(message_id)
         if isinstance(message, MailErrorResponse):
             return _apple_error_response(message.error_code, message.message, message.suggestion)
-        resolved, error = _resolve_archive_target(preferences, archive_mailbox=archive_mailbox, archive_account=archive_account)
+        resolved, error = _resolve_archive_target(preferences, message.account, archive_mailbox=archive_mailbox, archive_account=archive_account)
         if error is not None:
             return error
-        target_mailbox, target_account, _ = resolved
+        target_mailbox, target_account = resolved
         result = mail_move_message(message_id=message_id, target_mailbox=target_mailbox, target_account=target_account)
         if isinstance(result, MailErrorResponse):
             return _apple_error_response(result.error_code, result.message, result.suggestion)

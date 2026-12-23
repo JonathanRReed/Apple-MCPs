@@ -111,6 +111,36 @@ def test_list_conversations_pages_over_unread_chats(tmp_path) -> None:
     assert [chat.chat_id for chat in bridge.list_conversations(limit=2, offset=2, unread_only=True)] == ["chat-guid-1"]
 
 
+@pytest.mark.parametrize(
+    ("join_dates", "uses_join_date"),
+    [(None, False), ("UPDATE chat_message_join SET message_date = message_id * 10 WHERE chat_id != 3", False), ("UPDATE chat_message_join SET message_date = message_id * 10", True)],
+    ids=["older database", "one date unset", "all dates set"],
+)
+def test_list_conversations_orders_by_newest_message_with_or_without_join_dates(tmp_path, join_dates, uses_join_date) -> None:
+    db_path = tmp_path / "chat.db"
+    _build_fixture(db_path)
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.executemany("INSERT INTO chat VALUES (?, ?, NULL, NULL, 'iMessage')", [(2, "empty"), (3, "newest"), (4, "middle")])
+        conn.executemany("INSERT INTO message VALUES (?, ?, 1, ?, NULL, 'iMessage', 0, 0, ?, 0)", [(3, "m3", "middle", 1), (4, "m4", "old", 0), (5, "m5", "latest", 0)])
+        conn.execute("UPDATE message SET date = ROWID * 10")
+        conn.executemany("INSERT INTO chat_message_join VALUES (?, ?)", [(4, 3), (3, 5), (3, 4)])
+        if join_dates:
+            conn.execute("ALTER TABLE chat_message_join ADD COLUMN message_date INTEGER DEFAULT 0")
+            conn.execute(join_dates)
+    bridge = MessagesDBBridge(db_path)
+
+    conversations = bridge.list_conversations()
+
+    assert [(chat.chat_id, chat.last_message_preview, chat.unread_count) for chat in conversations] == [
+        ("newest", "latest", 2),
+        ("middle", "middle", 0),
+        ("chat-guid-1", "hi back", 1),
+        ("empty", None, 0),
+    ]
+    with closing(sqlite3.connect(db_path)) as conn:
+        assert (bridge._message_date(conn) == "cmj.message_date") is uses_join_date
+
+
 def test_get_message_and_attachments(tmp_path) -> None:
     db_path = tmp_path / "chat.db"
     _build_fixture(db_path)

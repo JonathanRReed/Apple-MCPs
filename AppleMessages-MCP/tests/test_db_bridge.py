@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from apple_messages_mcp.messages_db_bridge import MessagesDBBridge, decode_attributed_body
+from apple_messages_mcp.messages_db_bridge import MessagesDBBridge, MessagesDBBridgeError, decode_attributed_body
 
 
 def _attributed_body(text: str) -> bytes:
@@ -342,3 +342,63 @@ def test_latest_service_for_chat_skips_failed_sends(tmp_path) -> None:
     conn.close()
 
     assert MessagesDBBridge(db_path).latest_service_for_chat("chat-guid-1") == "SMS"
+
+
+def test_one_chat_or_message_is_read_without_scanning_the_whole_table(tmp_path) -> None:
+    """Opening a chat or a message must not cost more on a long history. The indexes are the ones Messages creates."""
+    db_path = tmp_path / "chat.db"
+    _build_fixture(db_path)
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.executescript(
+            """
+            ALTER TABLE chat_message_join ADD COLUMN message_date INTEGER DEFAULT 0;
+            CREATE UNIQUE INDEX chat_guid ON chat (guid);
+            CREATE UNIQUE INDEX message_guid ON message (guid);
+            CREATE INDEX message_idx_is_read ON message (is_read, is_from_me);
+            CREATE INDEX join_date ON chat_message_join (chat_id, message_date, message_id);
+            CREATE UNIQUE INDEX join_key ON chat_message_join (chat_id, message_id);
+            CREATE INDEX join_message ON chat_message_join (message_id);
+            CREATE INDEX attachment_message ON message_attachment_join (message_id);
+            INSERT INTO chat VALUES (2, 'chat-guid-2', 'chat-2', 'Bob', 'iMessage');
+            """
+        )
+        conn.executemany("INSERT INTO message VALUES (?, ?, 1, 'filler', NULL, 'iMessage', ?, ?, ?, 0)", [(i, f"m{i}", i, i % 2, (i + 1) % 2) for i in range(3, 20_000)])
+        conn.executemany("INSERT INTO chat_message_join VALUES (?, ?, 0)", [(1 + i % 2, i) for i in range(3, 20_000)])
+        conn.execute("UPDATE chat_message_join SET message_date = message_id")
+    bridge = MessagesDBBridge(db_path)
+    connect = bridge._connect
+    steps = 0
+
+    def counting_connect() -> sqlite3.Connection:
+        def count() -> int:
+            nonlocal steps
+            steps += 100
+            return 0
+
+        conn = connect()
+        conn.set_progress_handler(count, 100)
+        return conn
+
+    bridge._connect = counting_connect
+    assert [message.message_id for message in bridge.get_conversation("chat-guid-1", limit=2).messages] == ["m19996", "m19998"]
+    assert bridge.get_conversation("chat-guid-1", limit=2).unread_count == 1
+    assert bridge.get_message("m15000").message_id == "m15000"
+    assert bridge.get_message("15000").message_id == "m15000"
+    assert [item.attachment_id for item in bridge.list_attachments(message_id="msg-2")] == ["att-1"]
+    assert [message.message_id for message in bridge.search_messages(query="filler", chat_id="2", limit=1)] == ["m19999"]
+    assert steps < 10_000
+
+
+@pytest.mark.parametrize("missing", ["nope", "01", "99", "9" * 40])
+def test_unknown_chat_and_message_ids_match_nothing(tmp_path, missing) -> None:
+    db_path = tmp_path / "chat.db"
+    _build_fixture(db_path)
+    bridge = MessagesDBBridge(db_path)
+
+    assert bridge.search_messages(query="hello", chat_id=missing) == []
+    assert bridge.list_attachments(chat_id=missing) == bridge.list_attachments(message_id=missing) == []
+    assert bridge.latest_service_for_chat(missing) is None
+    with pytest.raises(MessagesDBBridgeError, match="No chat matched"):
+        bridge.get_conversation(missing)
+    with pytest.raises(MessagesDBBridgeError, match="No message matched"):
+        bridge.get_message(missing)

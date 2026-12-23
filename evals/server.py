@@ -28,4 +28,6 @@ if __name__ == "__main__":
     assert Path(tools.__file__).is_relative_to(REPO), f"{tools.__file__} is not the version under test"
     if os.environ.get("EVAL_INSTRUCTIONS") == "off":
         tools.mcp._lowlevel_server.instructions = None
+    if os.environ.get("EVAL_SETTLED"):
+        tools.contacts_search_contacts("nobody")  # Messages shows names only once a Contacts tool has built its helper.
     tools.main()

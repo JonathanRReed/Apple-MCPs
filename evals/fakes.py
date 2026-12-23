@@ -127,8 +127,9 @@ class FakeMac:
             return self.inline_script(argv)
         if name in {"apple-calendar-pim-bridge", "apple-reminders-pim-bridge"}:
             app = "reminders" if "reminder" in args[0] else "calendar"
-            if not args[0].endswith("access-status"):
-                self.check_fault(app)
+            if args[0].endswith("access-status"):
+                return self.access_status(app)
+            self.check_fault(app)
             return getattr(self, "pim_" + args[0].replace("-", "_"))(*args[1:])
         if name == "apple-contacts-bridge":
             self.check_fault("contacts")
@@ -152,9 +153,12 @@ class FakeMac:
         if self.w["faults"].get(app) != "denied":
             return
         title = app.capitalize()
-        if app in {"mail", "notes"}:
+        if app in {"mail", "messages", "notes"}:
             raise AppError(f"execution error: Not authorized to send Apple events to {title}. (-1743)")
         raise helper_error("PERMISSION_DENIED", f"macOS denied access to {title}.", f"Open System Settings > Privacy & Security > {title} and turn on the app that runs this server.")
+
+    def find(self, kind: str, key: str, value: str) -> dict | None:
+        return next((item for item in self.w[kind] if item[key] == value), None)
 
     # Mail
 
@@ -167,19 +171,36 @@ class FakeMac:
     def mail_list_mailboxes(self, account: str = "") -> str:
         return RECORD.join(FIELD.join((name, box)) for name in self.w["accounts"] if account in ("", name) for box in self.w["mailboxes"])
 
-    def mail_search_messages(self, query: str, mailbox: str, unread: str, limit: str, account: str) -> str:
-        """Like the script: subject and sender only, INBOX unless a mailbox is named, accounts in order."""
+    def mail_search_messages(self, query: str, mailbox: str, unread: str, limit: str, account: str, *newer: str) -> str:
+        """Subject and sender only, inboxes unless a mailbox is named. Newer scripts take more filters and read every account."""
+        _seconds, sender, recipient, since, before = newer or ("", "", "", "", "")
         if account and account not in self.w["accounts"]:
             raise AppError("execution error: ACCOUNT_NOT_FOUND (-2700)")
+        if newer and mailbox and mailbox.lower() not in map(str.lower, self.w["mailboxes"]):
+            raise AppError("execution error: MAILBOX_NOT_FOUND (-2700)")
         query = "" if query in "*%" else query.lower()
+
+        def keep(m: dict) -> bool:
+            received = when(m["date"]).timestamp()
+            return (
+                m["mailbox"].lower() == (mailbox or "INBOX").lower() and query in (m["subject"] if limit == "all" else f"{m['subject']}\n{m['sender']}").lower()
+                and not (unread == "true" and m["read"]) and sender.lower() in m["sender"].lower() and recipient.lower() in " ".join(m["to"] + m["cc"]).lower()
+                and float(since or 0) <= received < float(before or "inf")
+            )
+
         rows = []
         for name in self.w["accounts"]:
-            found = [m for m in self.w["mail"] if m["account"] == name and m["mailbox"].lower() == (mailbox or "INBOX").lower()]
-            for m in sorted(found, key=lambda m: m["date"], reverse=True):
-                haystack = m["subject"] if limit == "all" else m["subject"] + "\n" + m["sender"]
-                if account in ("", name) and query in haystack.lower() and not (unread == "true" and m["read"]):
-                    rows.append(FIELD.join((name, m["mailbox"], str(m["id"]), m["subject"], m["sender"], *self.mail_date(m)[:1], str(m["read"]).lower(), m["subject"], self.mail_date(m)[1])))
-        return RECORD.join(rows if limit == "all" else rows[: int(limit)])
+            if account not in ("", name):
+                continue
+            if newer and name == self.w["faults"].get("mail_gap"):
+                rows.append(FIELD.join((name, "INBOX", "Mail got an error: AppleEvent timed out. (-1712)")))
+                continue
+            found = sorted((m for m in self.w["mail"] if m["account"] == name and keep(m)), key=lambda m: m["date"], reverse=True)
+            # One row more than the limit tells the newer bridge that there is more.
+            for m in found[: int(limit) + 1 if newer and limit != "all" else None]:
+                date, epoch = self.mail_date(m)
+                rows.append(FIELD.join((name, m["mailbox"], str(m["id"]), m["subject"], m["sender"], date, str(m["read"]).lower(), m["subject"], epoch)))
+        return RECORD.join(rows if newer or limit == "all" else rows[: int(limit)])
 
     @staticmethod
     def mail_date(message: dict) -> tuple[str, str]:
@@ -189,7 +210,13 @@ class FakeMac:
     def mail_get_message(self, account: str, mailbox: str, number: str) -> str:
         m = self.mail_find(account, mailbox, number)
         date, epoch = self.mail_date(m)
-        return FIELD.join((account, m["mailbox"], number, m["subject"], m["sender"], ITEM.join(m["to"]), ITEM.join(m["cc"]), date, str(m["read"]).lower(), clean(m["body"]), "", epoch, "false"))
+        return FIELD.join((account, m["mailbox"], number, m["subject"], m["sender"], ITEM.join(m["to"]), ITEM.join(m["cc"]), date, str(m["read"]).lower(), clean(m["body"]), ITEM.join(m["attachments"]), epoch, "false", "", ""))
+
+    def mail_save_attachments(self, account: str, mailbox: str, number: str, folder: str, *wanted: str) -> str:
+        self.mail_find(account, mailbox, number)
+        for index in wanted:
+            Path(folder, index, "attachment").write_text("fake attachment\n")
+        return RECORD.join(index + FIELD for index in wanted)
 
     def mail_reply_recipients(self, account: str, mailbox: str, number: str, reply_all: str) -> str:
         m = self.mail_find(account, mailbox, number)
@@ -202,7 +229,7 @@ class FakeMac:
             raise AppError("execution error: ACCOUNT_NOT_FOUND (-2700)")
         self.w["mail"].append({
             "id": 9000 + len(self.w["mail"]), "account": account, "mailbox": "Sent Messages" if send else "Drafts", "date": datetime.now().astimezone().isoformat(),
-            "sender": worlds.ADDRESSES[account], "subject": subject, "body": body, "read": True, "to": to, "cc": [a for a in (cc + ITEM + bcc).split(ITEM) if a], "how": how, "source": source,
+            "sender": worlds.ADDRESSES[account], "subject": subject, "body": body, "read": True, "to": to, "cc": [a for a in (cc + ITEM + bcc).split(ITEM) if a], "attachments": [], "how": how, "source": source,
         })
         if send and self.w["faults"].get("mail_send") == "timeout":
             raise AppError("execution error: Mail got an error: AppleEvent timed out. (-1712)")
@@ -227,9 +254,10 @@ class FakeMac:
         used = self.mail_out("forward", sender or account, to.split(ITEM), f"Fwd: {m['subject']}", body, send=send == "true", source=m["id"])
         return FIELD.join((send, f"Fwd: {m['subject']}", used, visible)) + RECORD
 
-    def mail_mark_message(self, account: str, mailbox: str, number: str, read: str) -> str:
-        self.mail_find(account, mailbox, number)["read"] = read == "true"
-        return read + RECORD
+    def mail_mark_message(self, account: str, mailbox: str, number: str, read: str, flagged: str = "") -> str:
+        m = self.mail_find(account, mailbox, number)
+        m.update({key: value == "true" for key, value in (("read", read), ("flagged", flagged)) if value})
+        return FIELD.join((str(m["read"]).lower(), str(m.get("flagged", False)).lower())) + RECORD
 
     def mail_move_message(self, account: str, mailbox: str, number: str, target: str, target_account: str) -> str:
         m = self.mail_find(account, mailbox, number)
@@ -269,10 +297,10 @@ class FakeMac:
         return {"folder_id": self.folder_id(name), "name": name, "account_id": "acct-1", "account_name": "Fernmail", "shared": False, "parent_folder_id": None, "parent_folder_name": None}
 
     def find_note(self, note_id: str) -> dict:
-        for note in self.w["notes"]:
-            if note["id"] == note_id:
-                return note
-        raise AppError(NOT_FOUND.format(f"note id '{note_id}'"))
+        note = self.find("notes", "id", note_id)
+        if note is None:
+            raise AppError(NOT_FOUND.format(f"note id '{note_id}'"))
+        return note
 
     def notes_list_accounts(self) -> dict:
         return {"items": [{"account_id": "acct-1", "name": "Fernmail", "upgraded": True, "default_folder_id": self.folder_id("Notes")}]}
@@ -285,7 +313,7 @@ class FakeMac:
         return {"items": [{key: value for key, value in note.items() if key != "body_html"} for note in kept]}
 
     def notes_get_note(self, note_id: str) -> dict:
-        found = next((note for note in self.w["notes"] if note["id"] == note_id), None)
+        found = self.find("notes", "id", note_id)
         return {"found": True, "note": self.note_json(found)} if found else {"found": False}
 
     def notes_list_attachments(self, _note_id: str) -> dict:
@@ -328,13 +356,9 @@ class FakeMac:
 
     # Calendar and Reminders, as the EventKit helper answers
 
-    def pim_calendar_access_status(self) -> dict:
-        ok = self.w["faults"].get("calendar") != "denied"
-        return {"ok": True, "domain": "calendar", "status": "full_access" if ok else "denied", "can_read_events": ok, "can_write_events": ok, "message": None, "suggestion": None}
-
-    def pim_reminders_access_status(self) -> dict:
-        ok = self.w["faults"].get("reminders") != "denied"
-        return {"ok": True, "domain": "reminders", "status": "full_access" if ok else "denied", "can_read_events": ok, "can_write_events": ok, "message": None, "suggestion": None}
+    def access_status(self, app: str) -> dict:
+        ok = self.w["faults"].get(app) != "denied"
+        return {"ok": True, "domain": app, "status": "full_access" if ok else "denied", "can_read_events": ok, "can_write_events": ok, "message": None, "suggestion": None}
 
     def named(self, kind: str, wanted: str) -> str:
         names = [item["name"] for item in self.w["calendars"]] if kind == "calendar" else self.w["lists"]
@@ -473,10 +497,10 @@ class FakeMac:
         }
 
     def find_reminder(self, reminder_id: str) -> dict:
-        for item in self.w["reminders"]:
-            if item["id"] == reminder_id.removeprefix("x-apple-reminder://"):
-                return item
-        raise helper_error("REMINDER_NOT_FOUND", f"No reminder matched '{reminder_id}'.", "List reminders first to discover valid ids.")
+        item = self.find("reminders", "id", reminder_id.removeprefix("x-apple-reminder://"))
+        if item is None:
+            raise helper_error("REMINDER_NOT_FOUND", f"No reminder matched '{reminder_id}'.", "List reminders first to discover valid ids.")
+        return item
 
     def pim_list_reminder_lists(self) -> dict:
         items = [{"list_id": worlds.uid(f"list {name}"), "title": name, "source_title": "Fernmail", "allows_content_modifications": True, "color_hex": None} for name in self.w["lists"]]
@@ -559,7 +583,7 @@ class FakeMac:
         return {"items": [self.contact_json(c) for c in self.w["contacts"]]}
 
     def contacts_get_contact(self, contact_id: str) -> dict:
-        found = next((c for c in self.w["contacts"] if c["contact_id"] == contact_id), None)
+        found = self.find("contacts", "contact_id", contact_id)
         return {"found": True, "contact": self.contact_json(found)} if found else {"found": False}
 
     @staticmethod
@@ -574,7 +598,7 @@ class FakeMac:
         return {"contact_id": c["contact_id"], "name": self.contact_json(c)["name"], "created": True}
 
     def contacts_update_contact(self, contact_id: str, first: str, last: str, organization: str, phones: str, emails: str, _note: str) -> dict:
-        found = next((c for c in self.w["contacts"] if c["contact_id"] == contact_id), None)
+        found = self.find("contacts", "contact_id", contact_id)
         if found is None:
             raise AppError(f"Can't get person id \"{contact_id}\".")
         found.update({key: value for key, value in (("first_name", first), ("last_name", last), ("organization", organization)) if value})
@@ -608,11 +632,11 @@ class FakeMac:
         quoted = r'"((?:[^"\\]|\\.)*)"'
         kind, text = re.search(rf"send (POSIX file )?{quoted} to", script, re.S).groups()
         text = re.sub(r"\\(.)", r"\1", text, flags=re.S)
-        self.check_fault_messages()
+        self.check_fault("messages")
         person = re.search(rf"participant {quoted}", script)
         group = re.search(rf"chat id {quoted}", script)
         if group:
-            chat = next((c for c in self.w["chats"] if c["guid"] == group[1]), None)
+            chat = self.find("chats", "guid", group[1])
             if chat is None:
                 raise AppError(NOT_FOUND.format(f'chat id "{group[1]}"'))
             target = chat["name"] or chat["guid"]
@@ -627,10 +651,6 @@ class FakeMac:
             worlds.add_message(db, chat, None, text, datetime.now().astimezone().isoformat())
             db.commit()
         return "iMessage"
-
-    def check_fault_messages(self) -> None:
-        if self.w["faults"].get("messages") == "denied":
-            raise AppError("execution error: Not authorized to send Apple events to Messages. (-1743)")
 
     # Maps, apps and command-line tools
 
@@ -665,11 +685,10 @@ class FakeMac:
     def cli_codesign(self, _args, _given) -> str:
         return ""
 
+    cli_killall = cli_codesign
+
     def cli_open(self, args: list[str], _given) -> str:
         self.w["opened"].append(args)
-        return ""
-
-    def cli_killall(self, _args, _given) -> str:
         return ""
 
     def cli_pmset(self, _args, _given) -> str:

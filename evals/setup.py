@@ -11,6 +11,7 @@ import guard
 import world
 
 HERE = Path(__file__).resolve().parent
+REPO = Path(os.environ.get("EVAL_REPO", HERE.parent))  # which version the tests in this folder run against
 MORNING = 9
 
 

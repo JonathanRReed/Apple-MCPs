@@ -22,7 +22,7 @@ MODES = ("CALENDAR", "CONTACTS", "FILES", "MESSAGES", "NOTES", "REMINDERS", "SHO
 EVERYTHING_ON = {
     **{f"APPLE_{app}_MCP_SAFETY_MODE": "full_access" for app in MODES}, "APPLE_MAIL_MCP_SAFETY_PROFILE": "full_access",
     "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS": "com.apple.TextEdit", "APPLE_PHOTOS_ENABLED": "1", "APPLE_MUSIC_MODE": "playback",
-    "APPLE_CONTACTS_MCP_NOTES": "1",
+    "APPLE_CONTACTS_MCP_NOTES": "1", "APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT": "~/Documents",
 }
 FOLDER = f"x-coredata://{uid('notes')}/ICFolder/{uid('Travel')[:8]}"
 VALUES = {
@@ -38,7 +38,7 @@ VALUES = {
 SPECIAL = {
     "messages_send_attachment": {"file_path": "~/Documents/Work/offsite-ideas.txt"}, "messages_get_message": {"message_id": uid("message 1")},
     "apple_control_music": {"action": "pause"}, "apple_get_music": {"action": "search"}, "apple_search_photos": {"action": "search"}, "apple_tag_file": {"action": "add"},
-    "mail_delete_message": {"message_id": "Brightloom|INBOX|4205"}, "mail_archive_thread": {"message_id": "Brightloom|INBOX|4203"}, "mail_move_message": {"message_id": "Fernmail|INBOX|4107"},
+    "mail_mark_message": {"is_read": True}, "mail_save_attachments": {"message_id": "Fernmail|Archive|4108"}, "mail_delete_message": {"message_id": "Brightloom|INBOX|4205"}, "mail_archive_thread": {"message_id": "Brightloom|INBOX|4203"}, "mail_move_message": {"message_id": "Fernmail|INBOX|4107"},
     "apple_get_prompt": {"name": "apple_daily_briefing"}, "contacts_resolve_message_recipient": {"query": "Priya"},
 }
 PATHS = {"files_create_folder": "~/Documents/New", "files_list_directory": "~/Documents", "files_delete_path": "~/Downloads/boarding-notes.txt"}
@@ -104,7 +104,7 @@ def prove(repo: Path, work: Path) -> dict[str, str]:
 
 
 def test_real_mac_is_out_of_reach(tmp_path: Path) -> None:
-    outcomes = prove(setup.HERE.parent, tmp_path)
+    outcomes = prove(setup.REPO, tmp_path)
     failed = {name: text[:300] for name, text in outcomes.items() if text != "ok"}
     for name, text in failed.items():
         print(name, " ".join(text.split()))

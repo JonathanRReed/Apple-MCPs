@@ -79,7 +79,7 @@ def run_task(version: dict, task: Task, model: str, root: Path) -> dict:
     zone, now = setup.morning()
     before = setup.fresh_mac(root, now, task.faults)
     files = file_texts(root / "home")
-    command = setup.server_command(root, Path(version["repo"]), zone, {**version["env"], **task.env})
+    command = setup.server_command(root, Path(version["repo"]), zone, {"EVAL_SETTLED": "1", **version["env"], **task.env})
     (root / "mcp.json").write_text(json.dumps({"mcpServers": {"apple": {"command": command[0], "args": command[1:]}}}))
     (root / "cwd").mkdir()
     builtin = ",".join(name for name, wanted in (("ToolSearch", version["search"]), ("Skill", version["skills"])) if wanted)

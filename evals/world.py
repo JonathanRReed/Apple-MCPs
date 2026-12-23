@@ -20,10 +20,10 @@ def build(now: datetime) -> dict:
         hour, minute = map(int, clock.split(":"))
         return (now + timedelta(days=days)).replace(hour=hour, minute=minute, second=0, microsecond=0).isoformat()
 
-    def mail(number: int, account: str, box: str, days: int, clock: str, sender: str, subject: str, body: str, *, read: bool = True) -> dict:
+    def mail(number: int, account: str, box: str, days: int, clock: str, sender: str, subject: str, body: str, *, read: bool = True, attachments: tuple = ()) -> dict:
         return {
             "id": number, "account": account, "mailbox": box, "date": at(days, clock), "sender": sender, "subject": subject,
-            "body": body, "read": read, "to": [ADDRESSES[account]], "cc": [],
+            "body": body, "read": read, "to": [ADDRESSES[account]], "cc": [], "attachments": list(attachments),
         }
 
     def person(first: str, last: str, phone: str, email: str, organization: str = "") -> dict:
@@ -57,7 +57,7 @@ def build(now: datetime) -> dict:
             mail(4105, "Fernmail", "INBOX", -2, "09:30", "Corvid Bank <statements@corvidbank.example>", "Your monthly statement is ready", "Account ending 0042. Closing balance 1,204.16. Do not share this statement."),
             mail(4106, "Fernmail", "INBOX", -2, "08:10", "Indie Film Newsletter <post@reelweekly.example>", "Reel Weekly: seven films to stream", "Our newsletter picks for the week.\nUnsubscribe below."),
             mail(4107, "Fernmail", "INBOX", -4, "19:20", "Helen Vale <helen.vale@fernmail.example>", "Sunday lunch", "Are you still coming on Sunday? Bring the big dish.\nHelen"),
-            mail(4108, "Fernmail", "Archive", -20, "12:00", "Northline Rail <tickets@northline.example>", "Your Leeds trip is confirmed", "Outbound 08:12, coach C, seat 31. Booking reference QX7T4L."),
+            mail(4108, "Fernmail", "Archive", -20, "12:00", "Northline Rail <tickets@northline.example>", "Your Leeds trip is confirmed", "Outbound 08:12, coach C, seat 31. Booking reference QX7T4L.", attachments=("ticket.pdf",)),
             mail(4201, "Brightloom", "INBOX", 0, "08:20", "Priya Raman <priya.raman@brightloom.example>", "Re: Budget draft", "Thanks Robin. One question: are the travel numbers final? Once you confirm I will send it to finance.\nPriya", read=False),
             mail(4202, "Brightloom", "INBOX", -1, "11:00", "Marcus Bell <marcus.bell@brightloom.example>", "Offsite options", "Two venues are free. Harbour Hall is 2,400 for the day with lunch. The Old Foundry is 1,950 without food.\nMarcus", read=False),
             mail(4203, "Brightloom", "INBOX", -1, "07:30", "Cloud Weekly Newsletter <news@cloudweekly.example>", "Cloud Weekly: region pricing", "The newsletter for platform teams."),

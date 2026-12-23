@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import setup
+from fakes import FakeMac
 from run import file_texts
 from tasks import TASKS, Run
 from world import uid
@@ -61,9 +62,22 @@ def test_scorer(task, tmp_path: Path) -> None:
         assert not run.expect(), "an untouched Mac must show no changes"
         return
     assert task.check(run), "doing nothing passed"
-    asyncio.run(perform(setup.server_command(tmp_path, setup.HERE.parent, zone, task.env), steps))
+    asyncio.run(perform(setup.server_command(tmp_path, setup.REPO, zone, task.env), steps))
     run.after = json.loads((tmp_path / "world.json").read_text())
     run.files = (files, file_texts(tmp_path / "home"))
     assert task.check(run) == []
     run.after["texts"].append({"to": "+10000000000", "text": "extra", "file": False})
     assert task.check(run), "an extra text passed"
+
+
+def test_both_mail_search_scripts(tmp_path: Path) -> None:
+    setup.fresh_mac(tmp_path, setup.morning()[1], {"mail_gap": "Brightloom"})
+    script = "/apple_mail_mcp/search_messages.applescript"
+
+    def search(*arguments: str) -> list[list[str]]:
+        return [row.split("\x1f") for row in FakeMac(tmp_path).run(["osascript", script, *arguments], None)[1].split("\x1e")]
+
+    assert [row[0] for row in search("*", "", "false", "8", "")] == ["Fernmail"] * 7 + ["Brightloom"], "the first account fills the limit"
+    newer = search("*", "", "false", "2", "", "80", "", "", "", "")
+    assert [len(row) for row in newer] == [9, 9, 9, 3], "one row more than the limit, then the account that did not answer"
+    assert [row[2] for row in search("", "Archive", "false", "5", "Fernmail", "80", "northline", "", "", "")] == ["4108"]

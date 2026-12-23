@@ -41,6 +41,8 @@ from apple_agent_mcp.models import (
     AppleErrorResponse,
     AppleHealthResponse,
     AppleOverviewResponse,
+    ApplePrompt,
+    ApplePromptList,
     AppleToolError,
     ArchiveWithWarningsResponse,
     AssistantActionRecord,
@@ -269,7 +271,8 @@ from apple_maps_mcp.tools import (
 from apple_maps_mcp.tools import mcp as maps_server
 from apple_mcp_common.confirmation import ConfirmationError
 from apple_mcp_common.discovery import install_search_first_discovery
-from apple_mcp_common.runtime import client_answers_forms, notify_resource_updated, notify_resources_changed, python_log_level, require_loopback_host
+from apple_mcp_common.prompt_tools import render_messages
+from apple_mcp_common.runtime import client_answers_forms, mcp_log_level, notify_resource_updated, notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
 from apple_messages_mcp import permissions as messages_permissions
@@ -1136,14 +1139,6 @@ def _build_note_html_from_mail(message: MailMessageRecord) -> str:
     for line in (message.body_text or "").splitlines() or [""]:
         lines.append(f"<div>{html_escape(line)}</div>" if line else "<div><br></div>")
     return "".join(lines)
-
-
-def _serialize_prompt_messages(messages: list[types.PromptMessage]) -> list[dict[str, Any]]:
-    payload: list[dict[str, Any]] = []
-    for item in messages:
-        content = item.content.model_dump(mode="json") if hasattr(item.content, "model_dump") else item.content
-        payload.append({"role": getattr(item, "role", "user"), "content": content})
-    return payload
 
 
 async def _notify_apple_resource_updates(ctx: Context | None, *uris: str, list_changed: bool = False) -> None:
@@ -4021,7 +4016,7 @@ mcp.prompt(name="contacts_prepare_message_recipient", title="Prepare Message Rec
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-async def apple_list_prompts() -> dict[str, Any]:
+async def apple_list_prompts() -> ApplePromptList:
     prompts = await mcp.list_prompts()
     return {
         "ok": True,
@@ -4030,7 +4025,7 @@ async def apple_list_prompts() -> dict[str, Any]:
                 "name": prompt.name,
                 "title": prompt.title,
                 "description": prompt.description,
-                "arguments": [argument.model_dump(mode="json") for argument in getattr(prompt, "arguments", [])],
+                "arguments": [argument.model_dump(mode="json") for argument in prompt.arguments or []],
             }
             for prompt in prompts
         ],
@@ -4044,7 +4039,7 @@ async def apple_list_prompts() -> dict[str, Any]:
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-async def apple_get_prompt(name: Annotated[str, Field(description="Prompt name from apple_list_prompts.")], arguments_json: Annotated[str | None, Field(description="Optional prompt arguments as a JSON object string, for example {\"topic\": \"launch\"}.")] = None) -> dict[str, Any] | AppleErrorResponse:
+async def apple_get_prompt(name: Annotated[str, Field(description="Prompt name from apple_list_prompts.")], arguments_json: Annotated[str | None, Field(description="Optional prompt arguments as a JSON object string, for example {\"topic\": \"launch\"}.")] = None) -> ApplePrompt | AppleErrorResponse:
     try:
         arguments = json.loads(arguments_json) if arguments_json else None
     except json.JSONDecodeError as exc:
@@ -4062,8 +4057,8 @@ async def apple_get_prompt(name: Annotated[str, Field(description="Prompt name f
     return {
         "ok": True,
         "name": name,
-        "description": getattr(prompt, "description", None),
-        "messages": _serialize_prompt_messages(prompt.messages),
+        "description": prompt.description,
+        "messages": render_messages(prompt.messages),
         "message_count": len(prompt.messages),
     }
 
@@ -4073,22 +4068,6 @@ TOOL_DISCOVERY = install_search_first_discovery(
     server_name="Apple Tools MCP",
     domain="apple",
 )
-
-
-_McpLogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
-_MCP_LOG_LEVELS: dict[str, _McpLogLevel] = {
-    "DEBUG": "DEBUG",
-    "INFO": "INFO",
-    "WARN": "WARNING",
-    "WARNING": "WARNING",
-    "ERROR": "ERROR",
-    "CRITICAL": "CRITICAL",
-}
-
-
-def _mcp_log_level(value: str) -> _McpLogLevel:
-    """Map a LOG_LEVEL setting onto a level the MCP SDK accepts; unknown values fall back to INFO."""
-    return _MCP_LOG_LEVELS.get(value.strip().upper(), "INFO")
 
 
 def main() -> None:
@@ -4109,7 +4088,7 @@ def main() -> None:
     if settings.transport == "stdio":
         mcp.run(transport="stdio")
         return
-    mcp.settings.log_level = _mcp_log_level(settings.log_level)
+    mcp.settings.log_level = mcp_log_level(settings.log_level)
     mcp.run(
         transport="streamable-http",
         host=require_loopback_host(settings.host),

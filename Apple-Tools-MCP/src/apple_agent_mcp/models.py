@@ -3,6 +3,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
 
+from apple_mcp_common.prompt_tools import PromptInfo, RenderedMessage
 from apple_notes_mcp.models import NoteResponse
 from apple_reminders_mcp.models import ReminderResponse
 
@@ -86,6 +87,24 @@ class CommunicationsTriage(TypedDict):
     mail: list[MailHighlight]
     messages_unread: dict[str, Any]
     recent_conversations: list[dict[str, Any]]
+
+
+class ApplePromptInfo(PromptInfo):
+    arguments: list[dict[str, Any]]
+
+
+class ApplePromptList(TypedDict):
+    ok: Literal[True]
+    prompts: list[ApplePromptInfo]
+    count: int
+
+
+class ApplePrompt(TypedDict):
+    ok: Literal[True]
+    name: str
+    description: str | None
+    messages: list[RenderedMessage]
+    message_count: int
 
 
 class AppleToolError(BaseModel):

@@ -416,12 +416,9 @@ def enable_conformance_mode(mcp: MCPServer) -> None:
     # The conformance runner reads the first listed resource while testing
     # resources/read caching. Keep its synthetic resource ahead of resources
     # backed by local Apple applications, which may be unavailable in CI.
-    resources = mcp._resource_manager._resources
-    synthetic_resources = {
-        uri: resource for uri, resource in resources.items() if uri.startswith("test://")
-    }
-    if synthetic_resources:
-        mcp._resource_manager._resources = {
-            **synthetic_resources,
-            **{uri: resource for uri, resource in resources.items() if uri not in synthetic_resources},
-        }
+    list_resources = mcp.list_resources
+
+    async def list_fixtures_first() -> list[types.Resource]:
+        return sorted(await list_resources(), key=lambda resource: not str(resource.uri).startswith("test://"))
+
+    mcp.list_resources = list_fixtures_first

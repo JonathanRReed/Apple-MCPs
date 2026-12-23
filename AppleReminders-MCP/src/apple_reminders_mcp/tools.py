@@ -6,11 +6,12 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context
-from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
+from mcp.types import Annotations, ToolAnnotations
 from pydantic import Field
 
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.privacy import helper_permission_guide
+from apple_mcp_common.prompt_tools import install_prompt_tools
 from apple_mcp_common.runtime import notify_resources_changed, require_loopback_host
 from apple_mcp_common.safety import safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
@@ -48,8 +49,6 @@ _PRIORITY_DESCRIPTION = "Apple Reminders priority: 0 none, 1 high, 5 medium, 9 l
 _TAGS_DESCRIPTION = "Tags appended to the notes as #hashtags (leading # optional)."
 _PARENT_DESCRIPTION = "Not supported: subtasks are unavailable through public APIs, so any value returns SUBTASKS_UNSUPPORTED. Omit it."
 _OMIT_UNCHANGED = "Omit to leave unchanged."
-_PROMPT_NAME_DESCRIPTION = "Prompt name from reminders_list_prompts."
-_PROMPT_ARGUMENTS_DESCRIPTION = "Prompt arguments as a JSON object string; omit when the prompt takes none."
 
 mcp = AppleMCPServer(
     "Apple Reminders MCP",
@@ -535,48 +534,7 @@ def reminders_delete_reminder(reminder_id: Annotated[str, Field(description=_REM
         return _error_response(exc.error_code, exc.message, exc.suggestion)
 
 
-def _serialize_prompt_messages(messages: list[PromptMessage]) -> list[dict[str, object]]:
-    return [
-        {
-            "role": getattr(message, "role", "user"),
-            "content": message.content.model_dump(mode="json") if hasattr(message.content, "model_dump") else message.content,
-        }
-        for message in messages
-    ]
-
-
-@mcp.tool(
-    title="Reminders List Prompts",
-    description="Fallback prompt discovery tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def reminders_list_prompts() -> dict[str, object]:
-    prompts = await mcp.list_prompts()
-    return {
-        "ok": True,
-        "prompts": [{"name": prompt.name, "title": prompt.title, "description": prompt.description} for prompt in prompts],
-        "count": len(prompts),
-    }
-
-
-@mcp.tool(
-    title="Reminders Get Prompt",
-    description="Fallback prompt rendering tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def reminders_get_prompt(
-    name: Annotated[str, Field(description=_PROMPT_NAME_DESCRIPTION)],
-    arguments_json: Annotated[str | None, Field(description=_PROMPT_ARGUMENTS_DESCRIPTION)] = None,
-) -> dict[str, object]:
-    arguments = json.loads(arguments_json) if arguments_json else None
-    prompt = await mcp.get_prompt(name, arguments)
-    if isinstance(prompt, InputRequiredResult):
-        return {"ok": False, "name": name, "error": {"error_code": "PROMPT_INPUT_REQUIRED", "message": f"Prompt '{name}' needs client input before it can render."}}
-    return {"ok": True, "name": name, "messages": _serialize_prompt_messages(prompt.messages), "message_count": len(prompt.messages)}
-
-
+install_prompt_tools(mcp, domain="reminders")
 TOOL_DISCOVERY = install_search_first_discovery(
     mcp,
     server_name="Apple Reminders MCP",

@@ -2,16 +2,17 @@ from __future__ import annotations
 
 import json
 import subprocess
-from typing import Annotated, Literal
+from typing import Annotated
 
-from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
+from mcp.types import Annotations, ToolAnnotations
 from pydantic import Field
 
 from apple_maps_mcp.config import load_settings
 from apple_maps_mcp.maps_bridge import AppleMapsBridge, MapsBridgeError, build_bridge
 from apple_maps_mcp.models import DirectionsResponse, ErrorResponse, HealthResponse, MapsLinkResponse, OpenMapsResponse, PlaceRecord, PlaceSearchResponse, ToolError
 from apple_mcp_common.discovery import install_search_first_discovery
-from apple_mcp_common.runtime import require_loopback_host
+from apple_mcp_common.prompt_tools import install_prompt_tools
+from apple_mcp_common.runtime import mcp_log_level, require_loopback_host
 from apple_mcp_common.server import AppleMCPServer
 
 SERVER_INSTRUCTIONS = (
@@ -24,8 +25,6 @@ _PLACE_DESCRIPTION = "Place name, address or point of interest, as you would typ
 _LINK_ORIGIN_DESCRIPTION = "Optional starting place name or address. Omit to start from the user's current location in Maps."
 # `open` hands the URL to Maps and returns at once; this only bounds a stalled launch.
 _OPEN_TIMEOUT_SECONDS = 15
-_PROMPT_NAME_DESCRIPTION = "Prompt name from maps_list_prompts."
-_PROMPT_ARGUMENTS_DESCRIPTION = "Optional JSON object string of prompt arguments, for example '{\"destination\": \"SFO\"}'."
 
 mcp = AppleMCPServer(
     "Apple Maps MCP",
@@ -211,49 +210,7 @@ def maps_open_directions_in_maps(
         return _error_response("OPEN_UNAVAILABLE", "Could not run the 'open' command.", "This server requires macOS with the 'open' command available.")
 
 
-def _serialize_prompt_messages(messages: list[PromptMessage]) -> list[dict[str, object]]:
-    return [
-        {
-            "role": getattr(message, "role", "user"),
-            "content": message.content.model_dump(mode="json") if hasattr(message.content, "model_dump") else message.content,
-        }
-        for message in messages
-    ]
-
-
-@mcp.tool(
-    title="Maps List Prompts",
-    description="Fallback prompt discovery tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def maps_list_prompts() -> dict[str, object]:
-    prompts = await mcp.list_prompts()
-    return {
-        "ok": True,
-        "prompts": [{"name": prompt.name, "title": prompt.title, "description": prompt.description} for prompt in prompts],
-        "count": len(prompts),
-    }
-
-
-@mcp.tool(
-    name="maps_get_prompt",
-    title="Maps Get Prompt",
-    description="Fallback prompt rendering tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def maps_get_prompt_prompt(
-    name: Annotated[str, Field(description=_PROMPT_NAME_DESCRIPTION)],
-    arguments_json: Annotated[str | None, Field(description=_PROMPT_ARGUMENTS_DESCRIPTION)] = None,
-) -> dict[str, object]:
-    arguments = json.loads(arguments_json) if arguments_json else None
-    prompt = await mcp.get_prompt(name, arguments)
-    if isinstance(prompt, InputRequiredResult):
-        return {"ok": False, "name": name, "error": {"error_code": "PROMPT_INPUT_REQUIRED", "message": f"Prompt '{name}' needs client input before it can render."}}
-    return {"ok": True, "name": name, "messages": _serialize_prompt_messages(prompt.messages), "message_count": len(prompt.messages)}
-
-
+install_prompt_tools(mcp, domain="maps")
 TOOL_DISCOVERY = install_search_first_discovery(
     mcp,
     server_name="Apple Maps MCP",
@@ -261,28 +218,12 @@ TOOL_DISCOVERY = install_search_first_discovery(
 )
 
 
-_McpLogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
-_MCP_LOG_LEVELS: dict[str, _McpLogLevel] = {
-    "DEBUG": "DEBUG",
-    "INFO": "INFO",
-    "WARN": "WARNING",
-    "WARNING": "WARNING",
-    "ERROR": "ERROR",
-    "CRITICAL": "CRITICAL",
-}
-
-
-def _mcp_log_level(value: str) -> _McpLogLevel:
-    """Map a LOG_LEVEL setting onto a level the MCP SDK accepts; unknown values fall back to INFO."""
-    return _MCP_LOG_LEVELS.get(value.strip().upper(), "INFO")
-
-
 def main() -> None:
     settings = load_settings()
     if settings.transport == "stdio":
         mcp.run(transport="stdio")
         return
-    mcp.settings.log_level = _mcp_log_level(settings.log_level)
+    mcp.settings.log_level = mcp_log_level(settings.log_level)
     mcp.run(
         transport="streamable-http",
         host=require_loopback_host(settings.host),

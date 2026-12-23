@@ -169,3 +169,10 @@ def test_python_log_level_only_accepts_real_level_names() -> None:
     assert python_log_level("verbose") == logging.INFO
     assert python_log_level(None) == logging.INFO
     logging.basicConfig(level=python_log_level("BASIC_FORMAT"))
+
+
+def test_mcp_log_level_falls_back_to_info() -> None:
+    from apple_mcp_common.runtime import mcp_log_level
+
+    assert mcp_log_level(" warn ") == "WARNING"
+    assert mcp_log_level("verbose") == "INFO"

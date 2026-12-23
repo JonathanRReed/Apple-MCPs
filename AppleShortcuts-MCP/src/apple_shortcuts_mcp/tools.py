@@ -5,10 +5,11 @@ import logging
 from typing import Annotated
 
 from mcp.server.mcpserver import Context
-from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
+from mcp.types import Annotations, ToolAnnotations
 from pydantic import Field
 
 from apple_mcp_common.discovery import install_search_first_discovery
+from apple_mcp_common.prompt_tools import install_prompt_tools
 from apple_mcp_common.runtime import notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
@@ -30,8 +31,6 @@ _SHORTCUT_DESCRIPTION = (
     "Use the identifier when several shortcuts share a name."
 )
 _FOLDER_NAME_DESCRIPTION = "Optional Shortcuts folder name from shortcuts_list_folders. Omit to list every shortcut."
-_PROMPT_NAME_DESCRIPTION = "Prompt name from shortcuts_list_prompts."
-_PROMPT_ARGUMENTS_DESCRIPTION = "Optional JSON object string of prompt arguments, for example '{\"topic\": \"work\"}'."
 
 mcp = AppleMCPServer(
     "Apple Shortcuts MCP",
@@ -293,49 +292,7 @@ def shortcuts_run_shortcut(
         return _error_response(exc.error_code, exc.message, exc.suggestion)
 
 
-def _serialize_prompt_messages(messages: list[PromptMessage]) -> list[dict[str, object]]:
-    return [
-        {
-            "role": getattr(message, "role", "user"),
-            "content": message.content.model_dump(mode="json") if hasattr(message.content, "model_dump") else message.content,
-        }
-        for message in messages
-    ]
-
-
-@mcp.tool(
-    title="Shortcuts List Prompts",
-    description="Fallback prompt discovery tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def shortcuts_list_prompts() -> dict[str, object]:
-    prompts = await mcp.list_prompts()
-    return {
-        "ok": True,
-        "prompts": [{"name": prompt.name, "title": prompt.title, "description": prompt.description} for prompt in prompts],
-        "count": len(prompts),
-    }
-
-
-@mcp.tool(
-    name="shortcuts_get_prompt",
-    title="Shortcuts Get Prompt",
-    description="Fallback prompt rendering tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def shortcuts_get_prompt_prompt(
-    name: Annotated[str, Field(description=_PROMPT_NAME_DESCRIPTION)],
-    arguments_json: Annotated[str | None, Field(description=_PROMPT_ARGUMENTS_DESCRIPTION)] = None,
-) -> dict[str, object]:
-    arguments = json.loads(arguments_json) if arguments_json else None
-    prompt = await mcp.get_prompt(name, arguments)
-    if isinstance(prompt, InputRequiredResult):
-        return {"ok": False, "name": name, "error": {"error_code": "PROMPT_INPUT_REQUIRED", "message": f"Prompt '{name}' needs client input before it can render."}}
-    return {"ok": True, "name": name, "messages": _serialize_prompt_messages(prompt.messages), "message_count": len(prompt.messages)}
-
-
+install_prompt_tools(mcp, domain="shortcuts")
 TOOL_DISCOVERY = install_search_first_discovery(
     mcp,
     server_name="Apple Shortcuts MCP",

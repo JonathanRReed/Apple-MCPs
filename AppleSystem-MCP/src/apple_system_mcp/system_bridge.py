@@ -7,6 +7,7 @@ import platform
 import plistlib
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -669,12 +670,15 @@ class SystemBridge:
         }
 
     def settings_snapshot(self) -> dict[str, dict[str, object]]:
-        return {
-            "appearance": self.appearance_settings(),
-            "accessibility": self.accessibility_settings(),
-            "dock": self.dock_settings(),
-            "finder": self.finder_settings(),
+        readers = {
+            "appearance": self.appearance_settings,
+            "accessibility": self.accessibility_settings,
+            "dock": self.dock_settings,
+            "finder": self.finder_settings,
         }
+        with ThreadPoolExecutor(max_workers=len(readers)) as pool:
+            pending = {name: pool.submit(reader) for name, reader in readers.items()}
+        return {name: result.result() for name, result in pending.items()}
 
     def set_appearance_mode(self, mode: str) -> SettingMutation:
         normalized_mode = mode.strip().lower()
@@ -958,19 +962,25 @@ class SystemBridge:
         frontmost_app = None
         running_apps_count = None
 
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            battery = pool.submit(self.battery)
+            frontmost = pool.submit(self.frontmost_application)
+            running = pool.submit(self.running_apps)
+            focus = pool.submit(self.focus_status)
+
         try:
-            battery_payload = self.battery().model_dump()
+            battery_payload = battery.result().model_dump()
         except SystemBridgeError as exc:
             notification_notes.append(f"Battery status unavailable: {exc.error_code}.")
 
         try:
-            frontmost_application = self.frontmost_application()
+            frontmost_application = frontmost.result()
             frontmost_app = frontmost_application.name
         except SystemBridgeError as exc:
             notification_notes.append(f"Frontmost application unavailable: {exc.error_code}.")
 
         try:
-            running_apps_count = len(self.running_apps())
+            running_apps_count = len(running.result())
         except SystemBridgeError as exc:
             notification_notes.append(f"Running application count unavailable: {exc.error_code}.")
 
@@ -980,7 +990,7 @@ class SystemBridge:
             "frontmost_app": frontmost_app,
             "frontmost_application": None if frontmost_application is None else frontmost_application.model_dump(),
             "running_apps_count": running_apps_count,
-            "focus": self.focus_status(),
+            "focus": focus.result(),
             "notification_history_supported": False,
             "notification_history_notes": notification_notes,
         }

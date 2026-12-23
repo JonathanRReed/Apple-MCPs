@@ -398,7 +398,7 @@ def test_recent_files_checks_scope_before_reading_candidate_metadata(monkeypatch
     bridge = tools._bridge()
     inside = root / "inside.txt"
 
-    def scan(_root):
+    def scan(_root, _timeout):
         return [(2, OUTSIDE[spelling](root, private)), (1, str(inside))]
 
     entry = bridge._entry
@@ -407,6 +407,7 @@ def test_recent_files_checks_scope_before_reading_candidate_metadata(monkeypatch
         assert path == inside
         return entry(path)
 
+    monkeypatch.setattr(bridge, "_spotlight_files", lambda _root, _limit: [])
     monkeypatch.setattr(bridge, "_recent_files_for_root", scan)
     monkeypatch.setattr(bridge, "_entry", checked_entry)
     monkeypatch.setattr(tools, "_bridge", lambda: bridge)

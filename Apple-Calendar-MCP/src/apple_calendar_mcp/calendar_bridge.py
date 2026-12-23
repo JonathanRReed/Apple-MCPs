@@ -2,9 +2,10 @@ import json
 import re
 import subprocess
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, ClassVar, NamedTuple
 from urllib.parse import unquote
 
 from apple_calendar_mcp.alarm_validation import validate_alarms
@@ -131,6 +132,8 @@ LIST_PAGE_WINDOW_DAYS = 31
 class CalendarBridge:
     _HELPER_TIMEOUT_SECONDS = 90
     _JXA_TIMEOUT_SECONDS = 30
+    # Helpers whose last access check allowed reading. The tools build a new bridge for every call.
+    _readable_helpers: ClassVar[set[Path]] = set()
 
     def __init__(self, helper_source: Path, helper_build_dir: Path) -> None:
         self.helper_source = helper_source
@@ -144,15 +147,9 @@ class CalendarBridge:
         return source_available, source_available and helper_bundle_executable(self.helper_source, self.helper_build_dir, CALENDAR_HELPER_BUNDLE).is_file()
 
     def list_calendars(self) -> list[CalendarInfo]:
-        if self._helper_read_blocked():
+        payload = self._checked_helper_read("list-calendar-calendars")
+        if payload is None:
             payload = self._fallback_list_calendars()
-        else:
-            try:
-                payload = self._run_helper("list-calendar-calendars")
-            except CalendarBridgeError as exc:
-                if not self._should_use_read_fallback(exc):
-                    raise
-                payload = self._fallback_list_calendars()
         return self._calendar_infos(payload)
 
     def _calendar_infos(self, payload: dict[str, object]) -> list[CalendarInfo]:
@@ -207,29 +204,26 @@ class CalendarBridge:
                 cursor = page_end
 
         self.unread_calendars = []
-        use_fallback = self._helper_read_blocked()
+        use_fallback = False
         collected: list[dict[str, object]] = []
-        for page_start, page_end in windows:
+        for page, (page_start, page_end) in enumerate(windows):
             remaining = limit - len(collected)
             if remaining <= 0:
                 break
             request_limit = limit if len(windows) > 1 else remaining
-            if use_fallback:
-                payload = self._fallback_events_payload(page_start, page_end, calendar_id=calendar_id, limit=request_limit)
-            else:
+            payload = None
+            if not use_fallback:
                 request = {
                     "start": page_start,
                     "end": page_end,
                     "calendar_id": calendar_id,
                     "limit": request_limit,
                 }
-                try:
-                    payload = self._run_helper("list-calendar-events", json.dumps(request))
-                except CalendarBridgeError as exc:
-                    if not self._should_use_read_fallback(exc):
-                        raise
-                    use_fallback = True
-                    payload = self._fallback_events_payload(page_start, page_end, calendar_id=calendar_id, limit=request_limit)
+                read = self._checked_helper_read if page == 0 else self._helper_read
+                payload = read("list-calendar-events", json.dumps(request))
+            if payload is None:
+                use_fallback = True
+                payload = self._fallback_events_payload(page_start, page_end, calendar_id=calendar_id, limit=request_limit)
             raw_items = payload.get("items", [])
             if isinstance(raw_items, list):
                 collected = self._dedupe_event_items([*collected, *raw_items], limit=limit)
@@ -722,7 +716,34 @@ class CalendarBridge:
             payload = self.calendar_access_status()
         except CalendarBridgeError:
             return False
-        return not bool(payload.get("can_read_events", False))
+        if payload.get("can_read_events", False):
+            self._readable_helpers.add(self.helper_source)
+            return False
+        self._readable_helpers.discard(self.helper_source)
+        return True
+
+    def _helper_read(self, *command: str) -> dict[str, Any] | None:
+        """Run a read command, or return None when Calendar automation must answer instead."""
+        try:
+            return self._run_helper(*command)
+        except CalendarBridgeError as exc:
+            if not self._should_use_read_fallback(exc):
+                raise
+            return None
+
+    def _checked_helper_read(self, *command: str) -> dict[str, Any] | None:
+        """Like _helper_read, but also None when the helper has no read access.
+
+        The check costs about as much as a read, so once it has passed the two run together.
+        The check cannot be skipped: with write-only access EventKit answers a read with an
+        empty list, not an error.
+        """
+        if self.helper_source not in self._readable_helpers:
+            return None if self._helper_read_blocked() else self._helper_read(*command)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            read = pool.submit(self._helper_read, *command)
+            blocked = self._helper_read_blocked()
+        return None if blocked else read.result()
 
     def _fallback_list_calendars(self) -> dict[str, Any]:
         script = """

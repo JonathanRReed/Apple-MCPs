@@ -82,6 +82,7 @@ class MessagesDBBridge:
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self._has_attributed_body: bool | None = None
+        self._join_date: bool | None = None
 
     def _body_column(self, conn: sqlite3.Connection) -> str:
         """SQL for the attributedBody column, or NULL on databases without it."""
@@ -89,6 +90,17 @@ class MessagesDBBridge:
             columns = {row[1] for row in conn.execute("PRAGMA table_info(message)").fetchall()}
             self._has_attributed_body = "attributedBody" in columns
         return "m.attributedBody" if self._has_attributed_body else "NULL"
+
+    def _message_date(self, conn: sqlite3.Connection) -> str:
+        """SQL for a joined message's date, from the join table's indexed copy when every row has one.
+
+        Older databases lack the column. It defaults to 0, so a row can also exist without its date.
+        """
+        if self._join_date is None:
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_message_join)").fetchall()}
+            unset = "SELECT EXISTS (SELECT 1 FROM chat_message_join WHERE message_date IS NULL OR message_date = 0)"
+            self._join_date = "message_date" in columns and not conn.execute(unset).fetchone()[0]
+        return "cmj.message_date" if self._join_date else "(SELECT date FROM message WHERE ROWID = cmj.message_id)"
 
     def history_access_diagnostic(self) -> tuple[bool, MessagesDBBridgeError | None]:
         try:
@@ -102,22 +114,28 @@ class MessagesDBBridge:
 
     def list_conversations(self, limit: int = 25, offset: int = 0, unread_only: bool = False) -> list[ConversationSummary]:
         with self._connect() as conn:
+            unread = dict(
+                conn.execute(
+                    """
+                    SELECT cmj.chat_id, COUNT(*)
+                    FROM message m
+                    JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+                    WHERE m.is_read = 0 AND (m.is_from_me = 0 OR m.is_from_me IS NULL)
+                    GROUP BY cmj.chat_id
+                    """
+                ).fetchall()
+            )
             rows = conn.execute(
-                """
+                f"""
                 SELECT c.ROWID AS rowid, c.guid, c.chat_identifier, c.display_name, c.service_name,
-                       MAX(m.date) AS last_date
+                       (SELECT MAX({self._message_date(conn)}) FROM chat_message_join cmj WHERE cmj.chat_id = c.ROWID) AS last_date
                 FROM chat c
-                LEFT JOIN chat_message_join cmj ON cmj.chat_id = c.ROWID
-                LEFT JOIN message m ON m.ROWID = cmj.message_id
-                GROUP BY c.ROWID
-                HAVING NOT ? OR COUNT(CASE WHEN COALESCE(m.is_from_me, 0) = 0 AND COALESCE(m.is_read, 1) = 0 THEN 1 END) > 0
                 ORDER BY last_date IS NULL, last_date DESC
-                LIMIT ? OFFSET ?
-                """,
-                (unread_only, limit, offset),
+                """
             ).fetchall()
-
-            return [self._conversation_summary(conn, row) for row in rows]
+            if unread_only:
+                rows = [row for row in rows if unread.get(row["rowid"])]
+            return [self._conversation_summary(conn, row, unread.get(row["rowid"], 0)) for row in rows[offset:][:limit]]
 
     def get_conversation(self, chat_id: str, limit: int = 50, offset: int = 0) -> ConversationRecord:
         with self._connect() as conn:
@@ -336,7 +354,7 @@ class MessagesDBBridge:
             )
         return MessagesDBBridgeError("DB_OPEN_FAILED", message, "Inspect the Messages database path and retry.")
 
-    def _conversation_summary(self, conn: sqlite3.Connection, row: sqlite3.Row) -> ConversationSummary:
+    def _conversation_summary(self, conn: sqlite3.Connection, row: sqlite3.Row, unread_count: int | None = None) -> ConversationSummary:
         chat_rowid = int(row["rowid"])
         participants = conn.execute(
             """
@@ -358,15 +376,16 @@ class MessagesDBBridge:
             for item in participants
             if item["id"]
         ]
-        unread_count = conn.execute(
-            """
-            SELECT COUNT(*)
-            FROM chat_message_join cmj
-            JOIN message m ON m.ROWID = cmj.message_id
-            WHERE cmj.chat_id = ? AND COALESCE(m.is_from_me, 0) = 0 AND COALESCE(m.is_read, 1) = 0
-            """,
-            (chat_rowid,),
-        ).fetchone()[0]
+        if unread_count is None:
+            unread_count = conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM chat_message_join cmj
+                JOIN message m ON m.ROWID = cmj.message_id
+                WHERE cmj.chat_id = ? AND COALESCE(m.is_from_me, 0) = 0 AND COALESCE(m.is_read, 1) = 0
+                """,
+                (chat_rowid,),
+            ).fetchone()[0]
         body_col = self._body_column(conn)
         last_message_row = conn.execute(
             f"""
@@ -374,7 +393,7 @@ class MessagesDBBridge:
             FROM chat_message_join cmj
             JOIN message m ON m.ROWID = cmj.message_id
             WHERE cmj.chat_id = ?
-            ORDER BY m.date DESC
+            ORDER BY {self._message_date(conn)} DESC
             LIMIT 1
             """,
             (chat_rowid,),

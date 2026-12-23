@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -310,15 +311,11 @@ class FilesBridge:
             return [], []
         newest_by_path: dict[str, int] = {}
         skipped_roots: list[SkippedRoot] = []
-        for root in self.allowed_roots:
-            try:
-                candidates = self._recent_files_for_root(root)
-            except FilesBridgeError as exc:
-                if exc.error_code in {"COMMAND_TIMEOUT", "COMMAND_FAILED"}:
-                    reason = "timeout" if exc.error_code == "COMMAND_TIMEOUT" else "error"
-                    skipped_roots.append(SkippedRoot(path=str(root), reason=reason))
-                    continue
-                raise
+        with ThreadPoolExecutor(max_workers=max(1, len(self.allowed_roots))) as pool:
+            results = list(pool.map(lambda root: self._recent_candidates(root, limit), self.allowed_roots))
+        for root, (candidates, skip_reason) in zip(self.allowed_roots, results, strict=True):
+            if skip_reason:
+                skipped_roots.append(SkippedRoot(path=str(root), reason=skip_reason))
             for modified_ts, path_text in candidates:
                 if modified_ts is None:
                     skipped_roots.append(SkippedRoot(path=path_text, reason="error"))
@@ -333,7 +330,46 @@ class FilesBridge:
                 continue
         return entries, skipped_roots
 
-    def _recent_files_for_root(self, root: Path) -> list[tuple[int | None, str]]:
+    def _recent_candidates(self, root: Path, limit: int) -> tuple[list[tuple[int | None, str]], Literal["timeout", "error"] | None]:
+        """Recent files under ``root``, and why the walk that checks them did not finish, if it did not.
+
+        A walk of a large folder outlives any useful timeout, so Spotlight answers for it.
+        Spotlight says nothing about folders it does not index, so only a finished walk
+        proves that no file is missing. The walk gets its full time when Spotlight finds
+        too little, as it does on a volume or folder that is not indexed.
+        """
+        indexed = self._spotlight_files(root, limit)
+        try:
+            return self._recent_files_for_root(root, 2 if len(indexed) >= limit else 8), None
+        except FilesBridgeError as exc:
+            if exc.error_code not in {"COMMAND_TIMEOUT", "COMMAND_FAILED"}:
+                raise
+            return [*indexed], "timeout" if exc.error_code == "COMMAND_TIMEOUT" else "error"
+
+    def _spotlight_files(self, root: Path, limit: int) -> list[tuple[int, str]]:
+        files: list[tuple[int, str]] = []
+        for days in (1, 7, 30, 365):
+            query = f"kMDItemFSContentChangeDate >= $time.now(-{days * 86400})"
+            try:
+                completed = subprocess.run(["/usr/bin/mdfind", "-0", "-onlyin", str(root), query], capture_output=True, check=True, timeout=3)
+            except (OSError, subprocess.SubprocessError):
+                return files
+            files = []
+            for raw in completed.stdout.split(b"\0"):
+                path = os.fsdecode(raw)
+                if not path.startswith(f"{root}/") or "/." in path[len(str(root)) :]:
+                    continue
+                try:
+                    metadata = self._ensure_allowed(path, follow_leaf=False).lstat()
+                except (FilesBridgeError, OSError):
+                    continue
+                if stat.S_ISREG(metadata.st_mode):
+                    files.append((metadata.st_mtime_ns // 1_000_000_000, path))
+            if len(files) >= limit:
+                break
+        return files
+
+    def _recent_files_for_root(self, root: Path, timeout: int) -> list[tuple[int | None, str]]:
         scanner = Path(__file__).with_name("_recent_files_scan.py")
         try:
             completed = subprocess.run(
@@ -341,7 +377,7 @@ class FilesBridge:
                 capture_output=True,
                 text=True,
                 check=True,
-                timeout=8,
+                timeout=timeout,
             )
         except FileNotFoundError as exc:
             raise FilesBridgeError("COMMAND_NOT_FOUND", "Missing Python executable.", "Check the server installation.") from exc

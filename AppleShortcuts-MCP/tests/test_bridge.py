@@ -1,6 +1,7 @@
 import os
 import subprocess
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -41,6 +42,22 @@ def test_parse_shortcuts_and_folders(monkeypatch) -> None:
     assert shortcuts[0].identifier == "9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D"
     assert folders[0].folder_name == "Home"
     assert folders[0].shortcut_count == 1
+
+
+def test_list_folders_counts_folders_at_the_same_time_and_in_order(monkeypatch) -> None:
+    bridge = ShortcutsBridge(shortcuts_command="shortcuts", timeout_seconds=5)
+    # Each count waits for the other two, so counting one after another breaks the barrier.
+    together = Barrier(3, timeout=5)
+
+    def fake_run_cli(args):
+        if args == ["list", "--folders"]:
+            return Completed(0, "One\nTwo\nNone\n")
+        together.wait()
+        return Completed(0, {"One": "a\n", "Two": "a\nb\n", "None": ""}[args[-1].removeprefix("--folder-name=")])
+
+    monkeypatch.setattr(bridge, "_run_cli", fake_run_cli)
+
+    assert [(item.folder_name, item.shortcut_count) for item in bridge.list_folders()] == [("One", 1), ("Two", 2), ("None", 0)]
 
 
 def test_run_shortcut_maps_failure(monkeypatch, tmp_path) -> None:

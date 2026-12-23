@@ -119,3 +119,19 @@ def test_every_tool_refuses_an_unknown_argument_in_a_shape_its_schema_allows(mon
                 jsonschema.validate(result.structured_content, tool.output_schema)
 
     asyncio.run(refuse_all())
+
+
+@pytest.mark.parametrize(("query", "right_tools", "within"), [
+    ("text someone", {"messages_send_message", "apple_send_message_interactive", "apple_send_communication"}, 3),
+    ("meeting tomorrow", {"calendar_list_events", "calendar_create_event"}, 3),
+    ("remind me", {"reminders_create_reminder", "apple_create_reminder_with_defaults"}, 3),
+    ("read my email", {"mail_search_messages", "mail_get_message"}, 3),
+    # Second place is where this ranked before domains came from tool names.
+    ("what's on my calendar", {"calendar_list_events"}, 2),
+])
+def test_everyday_requests_find_a_right_tool(query, right_tools, within) -> None:
+    result = asyncio.run(unified.mcp.call_tool("search_tools", {"query": query, "limit": within}))
+
+    assert isinstance(result, types.CallToolResult) and result.structured_content is not None
+    names = [item["name"] for item in result.structured_content["results"]]
+    assert right_tools.intersection(names), names

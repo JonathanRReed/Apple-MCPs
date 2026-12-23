@@ -220,10 +220,15 @@ def open_calls(monkeypatch):
     ("suffix", "directory", "mode"),
     [
         (suffix, True, 0o755)
-        for suffix in (".APP", ".workflow", ".action", ".pkg", ".mpkg", ".osax", ".prefpane", ".scptd")
+        for suffix in (".APP", ".workflow", ".action", ".pkg", ".mpkg", ".osax", ".prefpane", ".scptd",
+                       ".saver", ".sysprefex", ".sparsebundle", ".backupbundle")
     ] + [
         (suffix, False, 0o644)
-        for suffix in (".command", ".tool", ".terminal", ".jar", ".inetloc", ".fileloc", ".shortcut", ".scpt", ".applescript")
+        for suffix in (".command", ".tool", ".terminal", ".jar", ".inetloc", ".fileloc", ".shortcut", ".scpt", ".applescript",
+                       ".wflow", ".jnlp", ".py", ".PYW", ".pyc", ".pyo",
+                       ".webloc", ".url", ".ftploc", ".afploc", ".atloc", ".nslloc", ".vncloc", ".mailloc", ".newsloc",
+                       ".dmg", ".udif", ".dmgpart", ".img", ".iso", ".cdr", ".dvdr", ".toast", ".sparseimage", ".asif",
+                       ".mobileconfig", ".configprofile", ".provisionprofile", ".networkconnect", ".internetconnect")
     ] + [
         (suffix, False, mode)
         for suffix, mode in (("", 0o100), (".sh", 0o010), (".zsh", 0o001), (".bash", 0o100), (".csh", 0o100),
@@ -242,7 +247,7 @@ def test_open_launchable_path_requires_full_access(monkeypatch, layout, open_cal
     denied = tools.files_open_path(str(path))
     assert denied.ok is False and denied.error.error_code == "OPEN_REQUIRES_FULL_ACCESS"
     assert str(path) in denied.error.message
-    assert "runs when opened" in denied.error.message
+    assert "can run, mount, install or connect to something" in denied.error.message
     assert "files_reveal_in_finder" in denied.error.suggestion
     assert f"{SAFETY_ENV_VAR}=full_access" in denied.error.suggestion
     assert open_calls == []
@@ -269,7 +274,10 @@ def test_open_checks_the_resolved_symlink_target(monkeypatch, layout, open_calls
     assert open_calls == [("open", str(target))]
 
 
-@pytest.mark.parametrize(("name", "directory"), [("inside.txt", False), ("script.sh", False), ("folder", True), ("folder.command", True)])
+@pytest.mark.parametrize(("name", "directory"), [
+    ("inside.txt", False), ("page.html", False), ("report.pdf", False), ("letter.docx", False), ("photo.png", False), ("invite.ics", False),
+    ("card.vcf", False), ("archive.zip", False), ("script.sh", False), ("folder", True), ("folder.command", True), ("folder.py", True),
+])
 def test_open_ordinary_paths_in_safe_manage(monkeypatch, layout, open_calls, name, directory) -> None:
     _configure(monkeypatch, "safe_manage")
     path = layout["root"] / name

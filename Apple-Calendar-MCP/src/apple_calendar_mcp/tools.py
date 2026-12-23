@@ -500,7 +500,7 @@ def calendar_create_event(
 @mcp.tool(
     title="Update Event",
     description="Update one or more fields on an existing calendar event. For full alarm edits, list events using a native calendar_id and pass the returned native event_id. Existing applescript:: IDs continue to use automation after access changes. Optional alarms: list of {minutes_before: N} or {absolute_iso: ISO datetime}; pass [] to clear alarms, omit to leave unchanged. Replacing or clearing existing alarms, or combining explicit alarms with other field edits, requires native EventKit access. Automation rejects combined requests before any mutation, including [] or unchanged field values. Omit alarms for ordinary field edits; alarm-only initial alerts or [] no-ops require all alert collections verified empty. " + _RECURRING_SCOPE_NOTE,
-    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
+    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def calendar_update_event(
@@ -560,7 +560,7 @@ def calendar_update_event(
 @mcp.tool(
     title="Delete Event",
     description=f"Delete a calendar event by event_id. {_RECURRING_SCOPE_NOTE}",
-    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
+    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def calendar_delete_event(

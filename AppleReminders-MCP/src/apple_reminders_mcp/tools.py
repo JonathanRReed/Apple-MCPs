@@ -482,7 +482,7 @@ def reminders_update_reminder(
 @mcp.tool(
     title="Complete Reminder",
     description="Mark a reminder as completed.",
-    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=False),
+    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def reminders_complete_reminder(reminder_id: Annotated[str, Field(description=_REMINDER_ID_DESCRIPTION)]) -> ReminderResponse | ErrorResponse:

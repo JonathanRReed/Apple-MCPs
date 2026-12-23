@@ -1656,7 +1656,7 @@ def apple_set_digest_folder(folder_id: Annotated[str, Field(description="Notes f
 @mcp.tool(
     title="Apple Ensure Digest Folder",
     description="Ensure a dedicated Notes folder exists for daily and weekly digests, creating it when necessary and persisting the preference.",
-    annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
+    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def apple_ensure_digest_folder(folder_name: Annotated[str, Field(description="Name of the digest folder to find or create.")] = "Digests", account_name: Annotated[str | None, Field(description="Notes account to create the folder in. Omit to use the existing digest folder's account or the default notes account.")] = None) -> DigestFolderResponse | AppleErrorResponse:
@@ -2726,7 +2726,7 @@ def apple_get_system_context() -> SystemContextResponse | AppleErrorResponse:
 @mcp.tool(
     title="Apple Open File Path",
     description="Open a file or folder through Apple Files and return iCloud-aware path metadata.",
-    annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=True),
+    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def apple_open_file_path(path: Annotated[str, Field(description=_FILE_PATH_DESCRIPTION)]) -> FileActionResponse | AppleErrorResponse:

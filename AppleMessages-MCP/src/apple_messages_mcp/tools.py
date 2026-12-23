@@ -546,7 +546,7 @@ def _checked_conversation_name(name: str) -> str:
         "marked_read is false when Messages still shows unread messages, usually because conversation_name "
         "didn't match the name Messages shows. Asks first when APPLE_MESSAGES_MCP_CONFIRM_SENDS is on."
     ),
-    annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False),
+    annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=True),
     structured_output=True,
 )
 def messages_mark_conversation_read(

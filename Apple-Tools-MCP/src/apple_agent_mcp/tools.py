@@ -190,6 +190,13 @@ from apple_mail_mcp.models import (
 from apple_mail_mcp.models import (
     ThreadRecord as MailThreadRecord,
 )
+from apple_mail_mcp.tools import (
+    _ensure_not_outbox,
+    _move_needs_approval,
+    mail_draft_reply_prompt_text,
+    mail_inbox_triage_prompt_text,
+    mailboxes_resource_tool,
+)
 from apple_mail_mcp.tools import create_server as create_mail_server
 from apple_mail_mcp.tools import (
     mail_archive_thread as _mail_archive_thread,
@@ -199,11 +206,6 @@ from apple_mail_mcp.tools import (
 )
 from apple_mail_mcp.tools import (
     mail_delete_message as _mail_delete_message,
-)
-from apple_mail_mcp.tools import (
-    mail_draft_reply_prompt_text,
-    mail_inbox_triage_prompt_text,
-    mailboxes_resource_tool,
 )
 from apple_mail_mcp.tools import (
     mail_forward_message as _mail_forward_message,
@@ -253,6 +255,7 @@ from apple_maps_mcp.tools import (
     maps_permission_guide as standalone_maps_permission_guide,
 )
 from apple_maps_mcp.tools import mcp as maps_server
+from apple_mcp_common.confirmation import ConfirmationError
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.runtime import client_answers_forms, notify_resource_updated, notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import untrusted_content_note
@@ -300,6 +303,7 @@ from apple_notes_mcp import config as notes_config
 from apple_notes_mcp import permissions as notes_permissions
 from apple_notes_mcp.models import ErrorResponse as NotesErrorResponse
 from apple_notes_mcp.models import NoteResponse as NotesNoteResponse
+from apple_notes_mcp.models import ToolError as NotesToolError
 from apple_notes_mcp.tools import mcp as notes_server
 from apple_notes_mcp.tools import (
     notes_append_to_note as _notes_append_to_note,
@@ -332,6 +336,7 @@ from apple_reminders_mcp import permissions as reminders_permissions
 from apple_reminders_mcp.models import DeleteReminderListResponse, ReminderListMutationResponse
 from apple_reminders_mcp.models import ErrorResponse as RemindersErrorResponse
 from apple_reminders_mcp.models import ReminderResponse as RemindersReminderResponse
+from apple_reminders_mcp.models import ToolError as RemindersToolError
 from apple_reminders_mcp.tools import mcp as reminders_server
 from apple_reminders_mcp.tools import (
     reminders_complete_reminder,
@@ -427,8 +432,8 @@ _SUBJECT_DESCRIPTION = "Email subject; used only when the communication routes t
 _ATTACHMENTS_DESCRIPTION = "Absolute local file paths to attach. Messages accepts one regular file per send from APPLE_MESSAGES_MCP_ALLOWED_ROOTS and disables attachments when unset; Mail accepts several from APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT."
 _FROM_ACCOUNT_DESCRIPTION = "Mail account to send from when routed through Mail. Omit to use the saved default Mail account."
 _MAIL_MESSAGE_ID_DESCRIPTION = "Mail message_id returned by mail_search_messages, mail_get_message, or mail_get_thread."
-_ARCHIVE_MAILBOX_DESCRIPTION = "Mailbox to archive into. Omit to use the saved default archive mailbox, or auto-detect one (detected defaults are saved)."
-_ARCHIVE_ACCOUNT_DESCRIPTION = "Mail account that holds the archive mailbox. Omit to use the saved default archive account."
+_ARCHIVE_MAILBOX_DESCRIPTION = "Mailbox to archive into. Omit to use the saved default archive mailbox, or the archive mailbox of the message's own account when no default is saved."
+_ARCHIVE_ACCOUNT_DESCRIPTION = "Mail account that holds the archive mailbox. Omit to use the saved default archive account, or the message's own account when no default is saved."
 _REMINDER_TITLE_DESCRIPTION = "Reminder title."
 _DUE_DATE_DESCRIPTION = "Optional due date as an ISO 8601 date or datetime, for example 2026-04-07 or 2026-04-07T17:00:00-05:00."
 _REMINDER_NOTES_DESCRIPTION = "Optional notes stored on the reminder."
@@ -902,41 +907,51 @@ def _pick_message_target_from_contact(contact: Any, preferences: AssistantPrefer
 
 def _resolve_archive_target(
     preferences: AssistantPreferences,
+    message_account: str | None,
     archive_mailbox: str | None = None,
     archive_account: str | None = None,
-    *,
-    persist: bool = True,
-) -> tuple[tuple[str, str | None, AssistantPreferences], AppleErrorResponse | None]:
+) -> tuple[tuple[str, str | None], AppleErrorResponse | None]:
     # A saved mailbox belongs to its saved account, not to an account override.
     use_default_mailbox = archive_account is None or archive_account == preferences.default_archive_account
     target_mailbox = archive_mailbox or (preferences.default_archive_mailbox if use_default_mailbox else None)
     target_account = archive_account or preferences.default_archive_account
-    updated_preferences = preferences
     if not target_mailbox:
-        detected_mailbox, detected_account = _pick_archive_mailbox(account=target_account)
-        if detected_mailbox:
-            target_mailbox = detected_mailbox
-            target_account = target_account or detected_account
-            # Explicit destinations do not replace the user's saved defaults.
-            if archive_account is None:
-                updated_preferences = preferences.model_copy(
-                    update={
-                        "default_archive_mailbox": detected_mailbox,
-                        "default_archive_account": detected_account,
-                    }
-                )
-                if persist:
-                    updated_preferences = _save_preferences(updated_preferences)
+        # Not saved as a default: it is right for this message's account only.
+        target_mailbox, target_account = _pick_archive_mailbox(account=target_account or message_account)
     if not target_mailbox:
         return (
-            ("", target_account, updated_preferences),
+            ("", target_account),
             _apple_error_response(
                 "ARCHIVE_MAILBOX_NOT_FOUND",
                 "Could not determine an Archive mailbox.",
                 "Set default_archive_mailbox or pass archive_mailbox explicitly.",
             ),
-    )
-    return (target_mailbox, target_account, updated_preferences), None
+        )
+    return (target_mailbox, target_account), None
+
+
+def _plan_archive(
+    message_id: str, archive_mailbox: str | None, archive_account: str | None,
+) -> tuple[MailMessageRecord, str, str | None] | AppleErrorResponse:
+    """The message and destination of an archive, or the error the move would give, for the preview and the archive alike."""
+    preferences = _get_preferences()
+    message = mail_get_message(message_id)
+    if isinstance(message, MailErrorResponse):
+        return _apple_error_response(message.error_code, message.message, message.suggestion)
+    resolved, error = _resolve_archive_target(preferences, message.account, archive_mailbox=archive_mailbox, archive_account=archive_account)
+    if error is not None:
+        return error
+    target_mailbox, target_account = resolved
+    settings = mail_config.load_settings()
+    try:
+        mail_permissions.ensure_tool_allowed(settings.safety_profile, "mail_move_message")
+        _ensure_not_outbox(settings, target_mailbox)
+        _move_needs_approval(settings, target_mailbox)  # raises when this client cannot show the form
+    except mail_permissions.SafetyPolicyError as exc:
+        return _apple_error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
+    except ConfirmationError as exc:
+        return _apple_error_response(exc.code, str(exc), exc.suggestion)
+    return message, target_mailbox, target_account
 
 
 def _resolve_reminder_target(
@@ -1025,6 +1040,28 @@ def _matching_duplicate_groups(query: str, contact_ids: set[str] | None = None, 
     return DuplicateContactListResponse(groups=groups, count=len(groups))
 
 
+def _blocking_duplicate_groups(query: str, contacts: list[Any]) -> list[Any]:
+    """Duplicate groups that leave more than one plausible person for the query.
+
+    Contacts that only share a name word, like two people called John, block
+    when the query fits more than one of them. merge_recommended is not enough
+    here: it is false for John Smith and John Smith Jr.
+    """
+    response = _matching_duplicate_groups(query, {contact.contact_id for contact in contacts})
+    if isinstance(response, ContactsErrorResponse):
+        return []
+
+    def words(name: str) -> set[str]:
+        return set(re.findall(r"\w+", name.casefold()))
+
+    return [
+        group
+        for group in response.groups
+        if any(evidence.kind != "nickname" for evidence in group.evidence)
+        or sum(words(query) <= words(contact.name) for contact in group.contacts) > 1
+    ]
+
+
 def _resolve_contact_for_communication(recipient: str) -> tuple[Any | None, AppleErrorResponse | None]:
     if _looks_like_message_address(recipient):
         return None, None
@@ -1041,8 +1078,7 @@ def _resolve_contact_for_communication(recipient: str) -> tuple[Any | None, Appl
             f"No contact matched '{recipient}'.",
             "Search contacts first or provide a direct email address or phone number.",
         )
-    duplicate_groups = _matching_duplicate_groups(recipient, {contact.contact_id for contact in search_result.contacts})
-    if not isinstance(duplicate_groups, ContactsErrorResponse) and duplicate_groups.count > 0:
+    if _blocking_duplicate_groups(recipient, search_result.contacts):
         return None, _apple_error_response(
             "AMBIGUOUS_CONTACT",
             f"Likely duplicate contacts matched '{recipient}'.",
@@ -1884,14 +1920,10 @@ def apple_preview_archive_message(
     archive_account: Annotated[str | None, Field(description=_ARCHIVE_ACCOUNT_DESCRIPTION)] = None,
 ) -> ActionPreviewResponse | AppleErrorResponse:
     try:
-        message = mail_get_message(message_id)
-        if isinstance(message, MailErrorResponse):
-            return _apple_error_response(message.error_code, message.message, message.suggestion)
-        preferences = _get_preferences()
-        resolved, error = _resolve_archive_target(preferences, archive_mailbox=archive_mailbox, archive_account=archive_account, persist=False)
-        if error is not None:
-            return error
-        target_mailbox, target_account, _ = resolved
+        plan = _plan_archive(message_id, archive_mailbox, archive_account)
+        if isinstance(plan, AppleErrorResponse):
+            return plan
+        message, target_mailbox, target_account = plan
         account_label = f"{target_account} / " if target_account else ""
         return ActionPreviewResponse(
             action_type="archive_message",
@@ -2151,14 +2183,10 @@ def apple_archive_message(
     archive_account: Annotated[str | None, Field(description=_ARCHIVE_ACCOUNT_DESCRIPTION)] = None,
 ) -> ArchiveWithWarningsResponse | MailMoveRecord | AppleErrorResponse:
     try:
-        preferences = _get_preferences()
-        message = mail_get_message(message_id)
-        if isinstance(message, MailErrorResponse):
-            return _apple_error_response(message.error_code, message.message, message.suggestion)
-        resolved, error = _resolve_archive_target(preferences, archive_mailbox=archive_mailbox, archive_account=archive_account)
-        if error is not None:
-            return error
-        target_mailbox, target_account, _ = resolved
+        plan = _plan_archive(message_id, archive_mailbox, archive_account)
+        if isinstance(plan, AppleErrorResponse):
+            return plan
+        message, target_mailbox, target_account = plan
         result = mail_move_message(message_id=message_id, target_mailbox=target_mailbox, target_account=target_account)
         if isinstance(result, MailErrorResponse):
             return _apple_error_response(result.error_code, result.message, result.suggestion)
@@ -2380,6 +2408,8 @@ def apple_capture_follow_up_from_mail(
     create_reminder: Annotated[bool, Field(description=_CREATE_REMINDER_DESCRIPTION)] = True,
     create_note: Annotated[bool, Field(description=_CREATE_NOTE_DESCRIPTION)] = True,
 ) -> MailFollowupResponse | AppleErrorResponse:
+    if not create_reminder and not create_note:
+        return _apple_error_response("INVALID_INPUT", "Nothing was saved because no item was requested.", "Set create_reminder or create_note to true.")
     try:
         message = mail_get_message(message_id)
         if isinstance(message, MailErrorResponse):
@@ -2388,6 +2418,7 @@ def apple_capture_follow_up_from_mail(
         reminder_payload: dict[str, Any] | None = None
         note_payload: dict[str, Any] | None = None
         warnings: list[str] = []
+        failures: dict[str, AppleToolError | RemindersToolError | NotesToolError] = {}
 
         if create_reminder:
             resolved_reminder_title = reminder_title or f"Follow up: {message.subject or message.sender}"
@@ -2397,7 +2428,7 @@ def apple_capture_follow_up_from_mail(
                 notes=f"From: {message.sender}\nSubject: {message.subject}\nReceived: {message.date_received}",
             )
             if isinstance(reminder_result, (AppleErrorResponse, RemindersErrorResponse)):
-                warnings.append(reminder_result.error.message)
+                failures["reminder"] = reminder_result.error
             else:
                 reminder_payload = _to_jsonable(reminder_result)
                 if isinstance(reminder_result, ReminderWithWarningsResponse):
@@ -2410,16 +2441,26 @@ def apple_capture_follow_up_from_mail(
                 body_html=_build_note_html_from_mail(message),
             )
             if isinstance(note_result, (AppleErrorResponse, NotesErrorResponse)):
-                warnings.append(note_result.error.message)
+                failures["note"] = note_result.error
             else:
                 note_payload = _to_jsonable(note_result)
                 if isinstance(note_result, NoteWithWarningsResponse):
                     warnings.extend(note_result.warnings)
 
+        problems = [f"The {item} was not saved: {error.message}" for item, error in failures.items()]
+        steps = list(dict.fromkeys(error.suggestion for error in failures.values() if error.suggestion))
+        if reminder_payload is None and note_payload is None:
+            return _apple_error_response("FOLLOW_UP_NOT_SAVED", " ".join(problems), " ".join(steps) or "Fix the problem above, then try again.")
+        if failures:
+            saved = "note" if reminder_payload is None else "reminder"
+            retry = f"The {saved} was saved. To retry without saving it twice, call this tool again with create_{saved}=false."
+            warnings.append(" ".join([*problems, *steps, retry]))
+
         return MailFollowupResponse(
             message_id=message_id,
             reminder=reminder_payload,
             note=note_payload,
+            partial=bool(failures),
             warnings=warnings,
         )
     except StateStoreError as exc:
@@ -2513,9 +2554,9 @@ def apple_prepare_unique_contact(query: Annotated[str, Field(description="Contac
         return _apple_error_response(search_result.error.error_code, search_result.error.message, search_result.error.suggestion)
     if search_result.count == 0:
         return _apple_error_response("CONTACT_NOT_FOUND", f"No contact matched '{query}'.", "Search contacts first or refine the contact name.")
-    duplicates = _matching_duplicate_groups(query, {contact.contact_id for contact in search_result.contacts})
-    if not isinstance(duplicates, ContactsErrorResponse) and duplicates.count > 0:
-        return duplicates
+    duplicates = _blocking_duplicate_groups(query, search_result.contacts)
+    if duplicates:
+        return DuplicateContactListResponse(groups=duplicates, count=len(duplicates))
     if search_result.count > 1:
         return _apple_error_response("AMBIGUOUS_CONTACT", f"Multiple contacts matched '{query}'.", "Refine the contact name or contact_id.")
     detail = contacts_get_contact(search_result.contacts[0].contact_id, include_note=False)
@@ -3373,9 +3414,34 @@ def _looks_like_message_address(value: str) -> bool:
     return len(digits) >= 7
 
 
-def _summarize_mail_results(query: str, limit: int) -> list[dict[str, Any]]:
+def _add_failed_source(failed_sources: list[dict[str, Any]], source: str, error: Any) -> None:
+    details = _to_jsonable(error)
+    failure = {"source": source, **{key: details.get(key) for key in ("error_code", "message", "suggestion")}}
+    if failure not in failed_sources:
+        failed_sources.append(failure)
+
+
+def _add_unread_calendars(failed_sources: list[dict[str, Any]], names: list[str] | None) -> None:
+    if names:
+        _add_failed_source(failed_sources, "calendar", {
+            "error_code": "CALENDARS_UNREAD",
+            "message": f"Events are missing from these calendars: {', '.join(names)}.",
+            "suggestion": "Call calendar_health to check Calendar access, then try again.",
+        })
+
+
+def _summary_with_failures(summary: str, failed_sources: list[dict[str, Any]]) -> str:
+    if not failed_sources:
+        return summary
+    names = ", ".join(dict.fromkeys(failure["source"] for failure in failed_sources))
+    return f"{summary} This is incomplete. These sources could not be fully read: {names}. See failed_sources for the reasons."
+
+
+def _summarize_mail_results(query: str, limit: int, failed_sources: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     result = mail_search_messages(query=query, limit=limit)
     if isinstance(result, MailErrorResponse):
+        if failed_sources is not None:
+            _add_failed_source(failed_sources, "mail", result)
         return [{"error": result.message}]
     return [
         {
@@ -3393,11 +3459,17 @@ def _summarize_mail_results(query: str, limit: int) -> list[dict[str, Any]]:
 def _build_daily_briefing_payload(mail_query: str, mail_limit: int) -> dict[str, Any]:
     today = json.loads(apple_today_resource())
     overview = json.loads(apple_overview_resource())
-    mail_highlights = _summarize_mail_results(mail_query, mail_limit)
+    failed_sources: list[dict[str, Any]] = []
+    for section, payload in today.items():
+        if payload.get("ok") is False:
+            _add_failed_source(failed_sources, section.split("_", 1)[0], payload)
+    _add_unread_calendars(failed_sources, today["calendar_today"].get("unread_calendars"))
+    mail_highlights = _summarize_mail_results(mail_query, mail_limit, failed_sources)
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "kind": "daily_briefing",
-        "summary": "Daily Apple briefing generated from today, overview, and Mail context.",
+        "summary": _summary_with_failures("Daily Apple briefing generated from today, overview, and Mail context.", failed_sources),
+        "failed_sources": failed_sources,
         "today": today,
         "focus": today.get("system_context", {}).get("focus"),
         "mail_highlights": mail_highlights,
@@ -3411,16 +3483,30 @@ def _build_weekly_briefing_payload(days: int, mail_query: str, mail_limit: int) 
         start_iso=start.isoformat(),
         end_iso=(start + timedelta(days=days)).isoformat(),
     )
-    reminders = reminders_list_reminders(limit=25)
-    mail_highlights = _summarize_mail_results(mail_query, mail_limit)
+    reminders = reminders_list_reminders(limit=25, include_completed=False)
+    failed_sources: list[dict[str, Any]] = []
+    calendar_payload: list[dict[str, Any]] = []
+    if isinstance(upcoming, CalendarErrorResponse):
+        _add_failed_source(failed_sources, "calendar", upcoming.error)
+    else:
+        calendar_payload = [event.model_dump(mode="json") for event in upcoming.events]
+        # Older Apple-Calendar-MCP versions do not report this.
+        _add_unread_calendars(failed_sources, getattr(upcoming, "unread_calendars", None))
+    reminders_payload: list[dict[str, Any]] = []
+    if isinstance(reminders, RemindersErrorResponse):
+        _add_failed_source(failed_sources, "reminders", reminders.error)
+    else:
+        reminders_payload = [item.model_dump(mode="json") for item in reminders.reminders]
+    mail_highlights = _summarize_mail_results(mail_query, mail_limit, failed_sources)
     system_context = _safe_resource_call(system_context_resource)
-    calendar_payload = [] if isinstance(upcoming, CalendarErrorResponse) else [event.model_dump(mode="json") for event in upcoming.events]
-    reminders_payload = [] if isinstance(reminders, RemindersErrorResponse) else [item.model_dump(mode="json") for item in reminders.reminders]
+    if system_context.get("ok") is False:
+        _add_failed_source(failed_sources, "system", system_context)
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "kind": "weekly_briefing",
         "days": days,
-        "summary": f"Weekly Apple briefing generated for the next {days} days.",
+        "summary": _summary_with_failures(f"Weekly Apple briefing generated for the next {days} days.", failed_sources),
+        "failed_sources": failed_sources,
         "calendar_events": calendar_payload,
         "reminders": reminders_payload,
         "focus": system_context.get("focus"),
@@ -3430,13 +3516,21 @@ def _build_weekly_briefing_payload(days: int, mail_query: str, mail_limit: int) 
 
 def _build_triage_payload(mail_query: str, mail_limit: int, conversation_limit: int) -> dict[str, Any]:
     unread_messages = json.loads(messages_unread_resource())
-    mail_hits = _summarize_mail_results(mail_query, mail_limit)
+    failed_sources: list[dict[str, Any]] = []
+    if unread_messages.get("ok") is False:
+        _add_failed_source(failed_sources, "messages", unread_messages)
+    mail_hits = _summarize_mail_results(mail_query, mail_limit, failed_sources)
     conversations = messages_list_conversations(limit=conversation_limit, offset=0)
-    conversations_payload = [] if isinstance(conversations, MessagesErrorResponse) else [item.model_dump(mode="json") for item in conversations.conversations]
+    conversations_payload: list[dict[str, Any]] = []
+    if isinstance(conversations, MessagesErrorResponse):
+        _add_failed_source(failed_sources, "messages", conversations.error)
+    else:
+        conversations_payload = [item.model_dump(mode="json") for item in conversations.conversations]
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "kind": "communications_triage",
-        "summary": "Unread Messages and Mail search results prepared for triage.",
+        "summary": _summary_with_failures("Unread Messages and Mail search results prepared for triage.", failed_sources),
+        "failed_sources": failed_sources,
         "mail": mail_hits,
         "messages_unread": unread_messages,
         "recent_conversations": conversations_payload,

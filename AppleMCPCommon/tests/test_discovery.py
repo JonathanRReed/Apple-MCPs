@@ -82,3 +82,53 @@ def test_search_tools_prefers_exact_domain_primitive() -> None:
 
     assert payload["ok"] is True
     assert payload["results"][0]["name"] == "mail_list_mailboxes"
+
+
+def test_unified_catalog_takes_each_domain_from_the_tool_name() -> None:
+    mcp = MCPServer("Test")
+
+    @mcp.tool(structured_output=True)
+    def mail_get_message() -> dict[str, bool]:
+        return {"ok": True}
+
+    @mcp.tool(structured_output=True)
+    def apple_overview() -> dict[str, bool]:
+        return {"ok": True}
+
+    discovery = install_search_first_discovery(mcp, server_name="Test", domain="apple")
+    catalog = asyncio.run(discovery.catalog_entries())
+    domains = {entry["name"]: entry["domain"] for entry in catalog}
+
+    assert domains["mail_get_message"] == "mail"
+    assert domains["apple_overview"] == "apple"
+
+    def names(domain_tag: str) -> set[str]:
+        return {item["name"] for item in discovery.search_catalog(query="", catalog=catalog, limit=10, domain_tags=[domain_tag], mode="compact")}
+
+    assert names("mail") == {"mail_get_message"}
+    # The server's own domain still covers every tool, as it did before.
+    assert names("apple") == {"mail_get_message", "apple_overview"}
+
+
+def test_search_ignores_filler_words_unless_nothing_else_is_left() -> None:
+    mcp = MCPServer("Test")
+
+    @mcp.tool(structured_output=True)
+    def files_rename_item(name: str) -> dict[str, bool]:
+        """Rename one item in some folder."""
+        return {"ok": True}
+
+    @mcp.tool(structured_output=True)
+    def files_someone_me_my() -> dict[str, bool]:
+        return {"ok": True}
+
+    discovery = install_search_first_discovery(mcp, server_name="Test", domain="files")
+    catalog = asyncio.run(discovery.catalog_entries())
+
+    def scores(query: str) -> dict[str, float]:
+        results = discovery.search_catalog(query=query, catalog=catalog, limit=5, domain_tags=None, mode="compact")
+        return {item["name"]: item["score"] for item in results}
+
+    assert scores("someone rename it for me")["files_rename_item"] == scores("for me, rename")["files_rename_item"]
+    assert "files_someone_me_my" not in scores("rename for me")
+    assert "files_someone_me_my" in scores("someone")

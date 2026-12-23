@@ -2930,15 +2930,17 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "health",
         "mail health"
       ],
       "argument_summary": [],
       "description": "Report the active Apple Mail MCP configuration.",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {},
@@ -2950,10 +2952,11 @@
       "risk_level": "low",
       "schema_ref": "mail_health",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
         "health",
         "report",
         "active",
@@ -2965,17 +2968,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "list mailboxes",
         "mail list mailboxes"
       ],
       "argument_summary": [
         "account: string (optional)"
       ],
       "description": "List Apple Mail mailboxes, optionally filtered by account.",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -2989,10 +2994,11 @@
       "risk_level": "low",
       "schema_ref": "mail_list_mailboxes",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
         "mailboxes",
         "mailbox",
         "optionally",
@@ -3004,10 +3010,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "search messages",
         "mail search messages"
       ],
       "argument_summary": [
@@ -3018,7 +3026,7 @@
         "account: string (optional)"
       ],
       "description": "Search Apple Mail messages by query with optional account, mailbox and unread filters. Omit mailbox to search inboxes. Without account, accounts are searched in Mail's order and the limit can be filled by the first one; pass account (as returned by mail_list_mailboxes) to search a specific account.",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3033,10 +3041,11 @@
       "risk_level": "low",
       "schema_ref": "mail_search_messages",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
         "search",
         "messages",
         "messag",
@@ -3049,7 +3058,6 @@
         "filter",
         "omit",
         "inboxes",
-        "inbox",
         "without",
         "accounts",
         "are"
@@ -3059,17 +3067,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "get message",
         "mail get message"
       ],
       "argument_summary": [
         "message_id: string (required)"
       ],
       "description": "Fetch a single Apple Mail message by message_id.",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3083,12 +3093,12 @@
       "risk_level": "low",
       "schema_ref": "mail_get_message",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
-        "message",
         "email",
+        "emails",
+        "inbox",
+        "thread",
+        "message",
         "fetch",
         "single"
       ],
@@ -3097,10 +3107,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "get thread",
         "mail get thread"
       ],
       "argument_summary": [
@@ -3108,7 +3120,7 @@
         "limit: integer (optional)"
       ],
       "description": "Find related messages in the same mailbox thread by normalized subject, anchored on a message_id.",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3123,10 +3135,10 @@
       "risk_level": "low",
       "schema_ref": "mail_get_thread",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
         "thread",
         "find",
         "related",
@@ -3144,10 +3156,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "compose draft",
         "mail compose draft"
       ],
       "argument_summary": [
@@ -3160,7 +3174,7 @@
         "from_account: string (optional)"
       ],
       "description": "Create a draft message in Apple Mail without sending it. Optionally specify from_account as an email address or account name to set the sender.",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3175,10 +3189,11 @@
       "risk_level": "medium",
       "schema_ref": "mail_compose_draft",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
         "compose",
         "draft",
         "create",
@@ -3188,7 +3203,6 @@
         "optionally",
         "specify",
         "account",
-        "email",
         "address",
         "addres",
         "name",
@@ -3200,10 +3214,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "reply message",
         "mail reply message"
       ],
       "argument_summary": [
@@ -3213,7 +3229,7 @@
         "from_account: string (optional)"
       ],
       "description": "Reply to an existing email message. Provide a message_id and body text. Set reply_all=true to reply to all recipients. Optionally specify from_account. In full_access, a true `sent` means Mail accepted the reply for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3228,14 +3244,14 @@
       "risk_level": "high",
       "schema_ref": "mail_reply_message",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
         "reply",
         "message",
         "existing",
-        "email",
         "provide",
         "body",
         "text",
@@ -3254,10 +3270,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "reply latest in thread",
         "mail reply latest in thread"
       ],
       "argument_summary": [
@@ -3268,7 +3286,7 @@
         "limit: integer (optional)"
       ],
       "description": "Find the latest related message in the same mailbox thread and reply to that message. In full_access, a true `sent` means Mail accepted the reply for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3283,13 +3301,13 @@
       "risk_level": "high",
       "schema_ref": "mail_reply_latest_in_thread",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
         "reply",
         "latest",
-        "thread",
         "find",
         "related",
         "message",
@@ -3309,10 +3327,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "forward message",
         "mail forward message"
       ],
       "argument_summary": [
@@ -3322,7 +3342,7 @@
         "from_account: string (optional)"
       ],
       "description": "Forward an existing email message to new recipients. Provide a message_id and the to list. Optionally prepend body text and specify from_account. In full_access, a true `sent` means Mail accepted the forward for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3337,14 +3357,14 @@
       "risk_level": "high",
       "schema_ref": "mail_forward_message",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
         "forward",
         "message",
         "existing",
-        "email",
         "new",
         "recipients",
         "recipient",
@@ -3363,10 +3383,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "mark message",
         "mail mark message"
       ],
       "argument_summary": [
@@ -3374,7 +3396,7 @@
         "is_read: boolean (required)"
       ],
       "description": "Set the read status of an email message. Pass is_read=true to mark as read, is_read=false to mark as unread.",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3389,17 +3411,17 @@
       "risk_level": "high",
       "schema_ref": "mail_mark_message",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
         "mark",
         "message",
         "unread",
         "set",
         "status",
         "statu",
-        "email",
         "pass",
         "pas",
         "true",
@@ -3410,10 +3432,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "move message",
         "mail move message"
       ],
       "argument_summary": [
@@ -3422,7 +3446,7 @@
         "target_account: string (optional)"
       ],
       "description": "Move an email message to a different mailbox. Optionally specify target_account if the mailbox is in a different account.",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3437,13 +3461,13 @@
       "risk_level": "high",
       "schema_ref": "mail_move_message",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
         "move",
         "message",
-        "email",
         "different",
         "mailbox",
         "optionally",
@@ -3456,10 +3480,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "archive thread",
         "mail archive thread"
       ],
       "argument_summary": [
@@ -3469,7 +3495,7 @@
         "limit: integer (optional)"
       ],
       "description": "Move related messages in the same mailbox thread to the target archive mailbox.",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3484,12 +3510,12 @@
       "risk_level": "high",
       "schema_ref": "mail_archive_thread",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
-        "archive",
+        "email",
+        "emails",
+        "inbox",
         "thread",
+        "archive",
         "move",
         "related",
         "messages",
@@ -3503,17 +3529,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "delete message",
         "mail delete message"
       ],
       "argument_summary": [
         "message_id: string (required)"
       ],
       "description": "Delete (trash) an email message by its message_id.",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3527,14 +3555,14 @@
       "risk_level": "high",
       "schema_ref": "mail_delete_message",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
         "delete",
         "message",
         "trash",
-        "email",
         "its"
       ],
       "title": "Delete Message",
@@ -3542,10 +3570,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "send message",
         "mail send message"
       ],
       "argument_summary": [
@@ -3558,7 +3588,7 @@
         "from_account: string (optional)"
       ],
       "description": "Send an email immediately via Apple Mail. Optionally specify from_account as an email address or account name to set the sender. A true `sent` means Mail accepted the message for sending without confirming delivery.",
-      "domain": "apple",
+      "domain": "mail",
       "example_calls": [
         {
           "arguments": {
@@ -3573,13 +3603,13 @@
       "risk_level": "high",
       "schema_ref": "mail_send_message",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
         "send",
         "message",
-        "email",
         "immediately",
         "via",
         "optionally",
@@ -3599,15 +3629,18 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "calendar",
+        "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
+        "health",
         "calendar health"
       ],
       "argument_summary": [],
       "description": "Report the active Apple Calendar server configuration.",
-      "domain": "apple",
+      "domain": "calendar",
       "example_calls": [
         {
           "arguments": {},
@@ -3619,10 +3652,12 @@
       "risk_level": "low",
       "schema_ref": "calendar_health",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "calendar",
+        "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
         "health",
         "report",
         "active",
@@ -3634,15 +3669,18 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "calendar",
+        "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
+        "list calendars",
         "calendar list calendars"
       ],
       "argument_summary": [],
       "description": "List available Apple Calendar calendars. Select by name and source, then pass the returned calendar_id unchanged. Re-list after Calendar access changes to refresh identifiers.",
-      "domain": "apple",
+      "domain": "calendar",
       "example_calls": [
         {
           "arguments": {},
@@ -3654,10 +3692,12 @@
       "risk_level": "low",
       "schema_ref": "calendar_list_calendars",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "calendar",
+        "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
         "calendars",
         "available",
         "select",
@@ -3671,19 +3711,20 @@
         "after",
         "access",
         "acces",
-        "changes",
-        "chang",
-        "refresh"
+        "changes"
       ],
       "title": "List Calendars",
       "usage_intent": "List available Apple Calendar calendars. Select by name and source, then pass the returned calendar_id unchanged. Re-list after Calendar access changes to refresh identifiers."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "calendar",
+        "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
+        "list events",
         "calendar list events"
       ],
       "argument_summary": [
@@ -3693,7 +3734,7 @@
         "limit: integer (optional)"
       ],
       "description": "List calendar events in a time window, optionally filtered to one calendar. Use calendar_id from calendar_list_calendars. Listing through native EventKit returns native event IDs for full alarm edits.",
-      "domain": "apple",
+      "domain": "calendar",
       "example_calls": [
         {
           "arguments": {
@@ -3708,12 +3749,12 @@
       "risk_level": "low",
       "schema_ref": "calendar_list_events",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "calendar",
-        "events",
         "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
         "time",
         "window",
         "optionally",
@@ -3734,17 +3775,20 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "calendar",
+        "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
+        "get event",
         "calendar get event"
       ],
       "argument_summary": [
         "event_id: string (required)"
       ],
       "description": "Fetch full details for a calendar event by event_id.",
-      "domain": "apple",
+      "domain": "calendar",
       "example_calls": [
         {
           "arguments": {
@@ -3758,11 +3802,12 @@
       "risk_level": "low",
       "schema_ref": "calendar_get_event",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "calendar",
         "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
         "fetch",
         "full",
         "details",
@@ -3773,10 +3818,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "calendar",
+        "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
+        "create event",
         "calendar create event"
       ],
       "argument_summary": [
@@ -3790,7 +3838,7 @@
         "recurrence: object (optional)"
       ],
       "description": "Create a new event in a specific Apple Calendar calendar. Use the exact calendar_id returned by calendar_list_calendars. With native access, a unique calendar name resolves to its native calendar; duplicate names return AMBIGUOUS_CALENDAR. Optional alarms: list of {minutes_before: N} or {absolute_iso: ISO datetime}. Automation can add initial display alerts only when no inherited alerts need removal; full alarm editing requires native EventKit access.",
-      "domain": "apple",
+      "domain": "calendar",
       "example_calls": [
         {
           "arguments": {
@@ -3807,12 +3855,13 @@
       "risk_level": "medium",
       "schema_ref": "calendar_create_event",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "calendar",
-        "create",
         "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
+        "create",
         "new",
         "specific",
         "exact",
@@ -3825,18 +3874,20 @@
         "name",
         "resolves",
         "resolv",
-        "its",
-        "duplicate"
+        "its"
       ],
       "title": "Create Event",
       "usage_intent": "Create a new event in a specific Apple Calendar calendar. Use the exact calendar_id returned by calendar_list_calendars. With native access, a unique calendar name resolves to its native calendar; duplicate names return AMBIGUOUS_CALENDAR. Optional alarms: list of {minutes_before: N} or {absolute_iso: ISO datetime}. Automation can add initial display alerts only when no inherited alerts need removal; full alarm editing requires native EventKit access."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "calendar",
+        "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
+        "update event",
         "calendar update event"
       ],
       "argument_summary": [
@@ -3850,7 +3901,7 @@
         "all_day: boolean (optional)"
       ],
       "description": "Update one or more fields on an existing calendar event. For full alarm edits, list events using a native calendar_id and pass the returned native event_id. Existing applescript:: IDs continue to use automation after access changes. Optional alarms: list of {minutes_before: N} or {absolute_iso: ISO datetime}; pass [] to clear alarms, omit to leave unchanged. Replacing or clearing existing alarms, or combining explicit alarms with other field edits, requires native EventKit access. Automation rejects combined requests before any mutation, including [] or unchanged field values. Omit alarms for ordinary field edits; alarm-only initial alerts or [] no-ops require all alert collections verified empty. For a repeating event, pass scope. A native occurrence ID already selects the date. With an older series ID, also pass occurrence_start_iso for one occurrence or those following it. Without scope, the server asks the user when possible or returns RECURRING_EVENT_SCOPE_REQUIRED.",
-      "domain": "apple",
+      "domain": "calendar",
       "example_calls": [
         {
           "arguments": {
@@ -3865,12 +3916,13 @@
       "risk_level": "high",
       "schema_ref": "calendar_update_event",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "calendar",
-        "update",
         "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
+        "update",
         "one",
         "more",
         "fields",
@@ -3880,7 +3932,6 @@
         "alarm",
         "edits",
         "edit",
-        "events",
         "using",
         "native",
         "pass",
@@ -3891,10 +3942,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "calendar",
+        "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
+        "delete event",
         "calendar delete event"
       ],
       "argument_summary": [
@@ -3903,7 +3957,7 @@
         "occurrence_start_iso: string (optional)"
       ],
       "description": "Delete a calendar event by event_id. For a repeating event, pass scope. A native occurrence ID already selects the date. With an older series ID, also pass occurrence_start_iso for one occurrence or those following it. Without scope, the server asks the user when possible or returns RECURRING_EVENT_SCOPE_REQUIRED.",
-      "domain": "apple",
+      "domain": "calendar",
       "example_calls": [
         {
           "arguments": {
@@ -3918,12 +3972,13 @@
       "risk_level": "high",
       "schema_ref": "calendar_delete_event",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "calendar",
-        "delete",
         "event",
+        "events",
+        "meeting",
+        "meetings",
+        "schedule",
+        "delete",
         "repeating",
         "pass",
         "pas",
@@ -3936,23 +3991,24 @@
         "date",
         "older",
         "series",
-        "sery",
-        "also"
+        "sery"
       ],
       "title": "Delete Event",
       "usage_intent": "Delete a calendar event by event_id. For a repeating event, pass scope. A native occurrence ID already selects the date. With an older series ID, also pass occurrence_start_iso for one occurrence or those following it. Without scope, the server asks the user when possible or returns RECURRING_EVENT_SCOPE_REQUIRED."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "reminder",
+        "reminders",
+        "task",
+        "tasks",
+        "todo",
+        "health",
         "reminders health"
       ],
       "argument_summary": [],
       "description": "Report the active Apple Reminders MCP server configuration.",
-      "domain": "apple",
+      "domain": "reminders",
       "example_calls": [
         {
           "arguments": {},
@@ -3964,11 +4020,11 @@
       "risk_level": "low",
       "schema_ref": "reminders_health",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "reminders",
         "reminder",
+        "task",
+        "tasks",
+        "todo",
         "health",
         "report",
         "active",
@@ -3981,15 +4037,17 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "reminder",
+        "reminders",
+        "task",
+        "tasks",
+        "todo",
+        "list lists",
         "reminders list lists"
       ],
       "argument_summary": [],
       "description": "List available Apple Reminders lists.",
-      "domain": "apple",
+      "domain": "reminders",
       "example_calls": [
         {
           "arguments": {},
@@ -4001,11 +4059,11 @@
       "risk_level": "low",
       "schema_ref": "reminders_list_lists",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "reminders",
         "reminder",
+        "task",
+        "tasks",
+        "todo",
         "lists",
         "available"
       ],
@@ -4014,17 +4072,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "reminder",
+        "reminders",
+        "task",
+        "tasks",
+        "todo",
+        "create list",
         "reminders create list"
       ],
       "argument_summary": [
         "title: string (required)"
       ],
       "description": "Create a new Apple Reminders list.",
-      "domain": "apple",
+      "domain": "reminders",
       "example_calls": [
         {
           "arguments": {
@@ -4038,11 +4098,11 @@
       "risk_level": "medium",
       "schema_ref": "reminders_create_list",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "reminders",
         "reminder",
+        "task",
+        "tasks",
+        "todo",
         "create",
         "new"
       ],
@@ -4051,17 +4111,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "reminder",
+        "reminders",
+        "task",
+        "tasks",
+        "todo",
+        "delete list",
         "reminders delete list"
       ],
       "argument_summary": [
         "list_id: string (required)"
       ],
       "description": "Delete a reminder list entirely. Requires full_access safety mode.",
-      "domain": "apple",
+      "domain": "reminders",
       "example_calls": [
         {
           "arguments": {
@@ -4075,11 +4137,11 @@
       "risk_level": "high",
       "schema_ref": "reminders_delete_list",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "reminders",
         "reminder",
+        "task",
+        "tasks",
+        "todo",
         "delete",
         "entirely",
         "requires",
@@ -4095,10 +4157,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "reminder",
+        "reminders",
+        "task",
+        "tasks",
+        "todo",
+        "list reminders",
         "reminders list reminders"
       ],
       "argument_summary": [
@@ -4110,7 +4174,7 @@
         "due_before: string (optional)"
       ],
       "description": "List reminders with optional list and due-date filters.",
-      "domain": "apple",
+      "domain": "reminders",
       "example_calls": [
         {
           "arguments": {
@@ -4125,11 +4189,11 @@
       "risk_level": "low",
       "schema_ref": "reminders_list_reminders",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "reminders",
         "reminder",
+        "task",
+        "tasks",
+        "todo",
         "optional",
         "due",
         "date",
@@ -4141,17 +4205,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "reminder",
+        "reminders",
+        "task",
+        "tasks",
+        "todo",
+        "get reminder",
         "reminders get reminder"
       ],
       "argument_summary": [
         "reminder_id: string (required)"
       ],
       "description": "Fetch full details for a reminder by reminder_id.",
-      "domain": "apple",
+      "domain": "reminders",
       "example_calls": [
         {
           "arguments": {
@@ -4165,11 +4231,11 @@
       "risk_level": "low",
       "schema_ref": "reminders_get_reminder",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "reminders",
         "reminder",
+        "task",
+        "tasks",
+        "todo",
         "fetch",
         "full",
         "details",
@@ -4180,10 +4246,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "reminder",
+        "reminders",
+        "task",
+        "tasks",
+        "todo",
+        "create reminder",
         "reminders create reminder"
       ],
       "argument_summary": [
@@ -4197,7 +4265,7 @@
         "parent_reminder_id: string (optional)"
       ],
       "description": "Create a new reminder in a specific Apple Reminders list.",
-      "domain": "apple",
+      "domain": "reminders",
       "example_calls": [
         {
           "arguments": {
@@ -4212,11 +4280,11 @@
       "risk_level": "medium",
       "schema_ref": "reminders_create_reminder",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "reminders",
         "reminder",
+        "task",
+        "tasks",
+        "todo",
         "create",
         "new",
         "specific"
@@ -4226,10 +4294,12 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "reminder",
+        "reminders",
+        "task",
+        "tasks",
+        "todo",
+        "update reminder",
         "reminders update reminder"
       ],
       "argument_summary": [
@@ -4243,7 +4313,7 @@
         "priority: integer (optional)"
       ],
       "description": "Update one or more fields on an existing reminder.",
-      "domain": "apple",
+      "domain": "reminders",
       "example_calls": [
         {
           "arguments": {
@@ -4258,11 +4328,11 @@
       "risk_level": "high",
       "schema_ref": "reminders_update_reminder",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "reminders",
         "reminder",
+        "task",
+        "tasks",
+        "todo",
         "update",
         "one",
         "more",
@@ -4275,17 +4345,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "reminder",
+        "reminders",
+        "task",
+        "tasks",
+        "todo",
+        "complete reminder",
         "reminders complete reminder"
       ],
       "argument_summary": [
         "reminder_id: string (required)"
       ],
       "description": "Mark a reminder as completed.",
-      "domain": "apple",
+      "domain": "reminders",
       "example_calls": [
         {
           "arguments": {
@@ -4299,11 +4371,11 @@
       "risk_level": "high",
       "schema_ref": "reminders_complete_reminder",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "reminders",
         "reminder",
+        "task",
+        "tasks",
+        "todo",
         "complete",
         "mark",
         "completed"
@@ -4313,17 +4385,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "reminder",
+        "reminders",
+        "task",
+        "tasks",
+        "todo",
+        "uncomplete reminder",
         "reminders uncomplete reminder"
       ],
       "argument_summary": [
         "reminder_id: string (required)"
       ],
       "description": "Mark a reminder as not completed.",
-      "domain": "apple",
+      "domain": "reminders",
       "example_calls": [
         {
           "arguments": {
@@ -4337,11 +4411,11 @@
       "risk_level": "high",
       "schema_ref": "reminders_uncomplete_reminder",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "reminders",
         "reminder",
+        "task",
+        "tasks",
+        "todo",
         "uncomplete",
         "mark",
         "not",
@@ -4352,17 +4426,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "reminder",
+        "reminders",
+        "task",
+        "tasks",
+        "todo",
+        "delete reminder",
         "reminders delete reminder"
       ],
       "argument_summary": [
         "reminder_id: string (required)"
       ],
       "description": "Delete a reminder by reminder_id.",
-      "domain": "apple",
+      "domain": "reminders",
       "example_calls": [
         {
           "arguments": {
@@ -4376,11 +4452,11 @@
       "risk_level": "high",
       "schema_ref": "reminders_delete_reminder",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "reminders",
         "reminder",
+        "task",
+        "tasks",
+        "todo",
         "delete"
       ],
       "title": "Delete Reminder",
@@ -4388,15 +4464,16 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "shortcut",
+        "shortcuts",
+        "automation",
+        "workflow",
+        "health",
         "shortcuts health"
       ],
       "argument_summary": [],
       "description": "Report the active Apple Shortcuts MCP configuration.",
-      "domain": "apple",
+      "domain": "shortcuts",
       "example_calls": [
         {
           "arguments": {},
@@ -4408,11 +4485,10 @@
       "risk_level": "low",
       "schema_ref": "shortcuts_health",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "shortcuts",
         "shortcut",
+        "automation",
+        "workflow",
         "health",
         "report",
         "active",
@@ -4424,17 +4500,18 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "shortcut",
+        "shortcuts",
+        "automation",
+        "workflow",
+        "list shortcuts",
         "shortcuts list shortcuts"
       ],
       "argument_summary": [
         "folder_name: string (optional)"
       ],
       "description": "List Apple Shortcuts, optionally restricted to one folder.",
-      "domain": "apple",
+      "domain": "shortcuts",
       "example_calls": [
         {
           "arguments": {
@@ -4448,11 +4525,10 @@
       "risk_level": "low",
       "schema_ref": "shortcuts_list_shortcuts",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "shortcuts",
         "shortcut",
+        "automation",
+        "workflow",
         "optionally",
         "restricted",
         "one",
@@ -4463,15 +4539,16 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "shortcut",
+        "shortcuts",
+        "automation",
+        "workflow",
+        "list folders",
         "shortcuts list folders"
       ],
       "argument_summary": [],
       "description": "List Apple Shortcuts folders.",
-      "domain": "apple",
+      "domain": "shortcuts",
       "example_calls": [
         {
           "arguments": {},
@@ -4483,11 +4560,10 @@
       "risk_level": "low",
       "schema_ref": "shortcuts_list_folders",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "shortcuts",
         "shortcut",
+        "automation",
+        "workflow",
         "folders",
         "folder"
       ],
@@ -4496,17 +4572,18 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "shortcut",
+        "shortcuts",
+        "automation",
+        "workflow",
+        "view shortcut",
         "shortcuts view shortcut"
       ],
       "argument_summary": [
         "shortcut_name_or_identifier: string (required)"
       ],
       "description": "Open a shortcut in the Shortcuts app by name or identifier and return its metadata.",
-      "domain": "apple",
+      "domain": "shortcuts",
       "example_calls": [
         {
           "arguments": {
@@ -4520,11 +4597,10 @@
       "risk_level": "low",
       "schema_ref": "shortcuts_view_shortcut",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "shortcuts",
         "shortcut",
+        "automation",
+        "workflow",
         "view",
         "open",
         "name",
@@ -4537,10 +4613,11 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "shortcut",
+        "shortcuts",
+        "automation",
+        "workflow",
+        "run shortcut",
         "shortcuts run shortcut"
       ],
       "argument_summary": [
@@ -4551,7 +4628,7 @@
         "input_text: string (optional)"
       ],
       "description": "Run a shortcut by name or identifier with optional input and output arguments.",
-      "domain": "apple",
+      "domain": "shortcuts",
       "example_calls": [
         {
           "arguments": {
@@ -4566,11 +4643,10 @@
       "risk_level": "high",
       "schema_ref": "shortcuts_run_shortcut",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "shortcuts",
         "shortcut",
+        "automation",
+        "workflow",
         "run",
         "name",
         "identifier",
@@ -4585,15 +4661,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "health",
         "files health"
       ],
       "argument_summary": [],
       "description": "Report the active Apple Files MCP configuration.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {},
@@ -4605,10 +4687,15 @@
       "risk_level": "low",
       "schema_ref": "files_health",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "health",
         "report",
@@ -4621,15 +4708,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "list allowed roots",
         "files list allowed roots"
       ],
       "argument_summary": [],
       "description": "List the file system roots the server may access.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {},
@@ -4641,15 +4734,19 @@
       "risk_level": "low",
       "schema_ref": "files_list_allowed_roots",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "allowed",
         "roots",
         "root",
-        "file",
         "system",
         "server",
         "may",
@@ -4661,17 +4758,23 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "list directory",
         "files list directory"
       ],
       "argument_summary": [
         "path: string (required)"
       ],
       "description": "List files and folders inside an allowed directory path.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -4685,14 +4788,17 @@
       "risk_level": "low",
       "schema_ref": "files_list_directory",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "directory",
-        "folders",
-        "folder",
         "allowed",
         "path"
       ],
@@ -4701,10 +4807,16 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "search files",
         "files search files"
       ],
       "argument_summary": [
@@ -4713,7 +4825,7 @@
         "limit: integer (optional)"
       ],
       "description": "Search file and folder names inside the allowed roots.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -4728,14 +4840,17 @@
       "risk_level": "low",
       "schema_ref": "files_search_files",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
-        "fil",
-        "search",
         "file",
         "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "fil",
+        "search",
         "names",
         "nam",
         "allowed",
@@ -4747,17 +4862,23 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "get file info",
         "files get file info"
       ],
       "argument_summary": [
         "path: string (required)"
       ],
       "description": "Get metadata for a file or folder inside the allowed roots.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -4771,15 +4892,18 @@
       "risk_level": "low",
       "schema_ref": "files_get_file_info",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
-        "fil",
         "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "fil",
         "info",
         "metadata",
-        "folder",
         "allowed",
         "roots",
         "root"
@@ -4789,10 +4913,16 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "read text file",
         "files read text file"
       ],
       "argument_summary": [
@@ -4800,7 +4930,7 @@
         "max_bytes: integer (optional)"
       ],
       "description": "Read a UTF-8 text file inside the allowed roots.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -4815,13 +4945,17 @@
       "risk_level": "low",
       "schema_ref": "files_read_text_file",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "text",
-        "file",
         "utf",
         "allowed",
         "roots",
@@ -4832,17 +4966,23 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "recent files",
         "files recent files"
       ],
       "argument_summary": [
         "limit: integer (optional)"
       ],
       "description": "List recently modified files inside the allowed roots.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -4856,10 +4996,15 @@
       "risk_level": "low",
       "schema_ref": "files_recent_files",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "recent",
         "recently",
@@ -4873,17 +5018,23 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "get tags",
         "files get tags"
       ],
       "argument_summary": [
         "path: string (required)"
       ],
       "description": "Read Finder tags for a file or folder inside the allowed roots.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -4897,16 +5048,18 @@
       "risk_level": "low",
       "schema_ref": "files_get_tags",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "tags",
         "tag",
-        "finder",
-        "file",
-        "folder",
         "allowed",
         "roots",
         "root"
@@ -4916,17 +5069,23 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "list recent locations",
         "files list recent locations"
       ],
       "argument_summary": [
         "limit: integer (optional)"
       ],
       "description": "List recently active parent folders across the allowed roots, including iCloud-aware metadata.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -4940,10 +5099,15 @@
       "risk_level": "low",
       "schema_ref": "files_list_recent_locations",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "recent",
         "locations",
@@ -4951,30 +5115,31 @@
         "recently",
         "active",
         "parent",
-        "folders",
-        "folder",
         "across",
         "acros",
         "allowed",
-        "roots",
-        "root",
-        "including",
-        "icloud"
+        "roots"
       ],
       "title": "List Recent Locations",
       "usage_intent": "List recently active parent folders across the allowed roots, including iCloud-aware metadata."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "get icloud status",
         "files get icloud status"
       ],
       "argument_summary": [],
       "description": "Report whether local iCloud Drive is available and whether it is part of the current allowed roots.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {},
@@ -4986,12 +5151,16 @@
       "risk_level": "low",
       "schema_ref": "files_get_icloud_status",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
-        "fil",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
         "icloud",
+        "downloads",
+        "fil",
         "status",
         "statu",
         "report",
@@ -5001,25 +5170,30 @@
         "part",
         "current",
         "allowed",
-        "roots",
-        "root"
+        "roots"
       ],
       "title": "Get iCloud Status",
       "usage_intent": "Report whether local iCloud Drive is available and whether it is part of the current allowed roots."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "create folder",
         "files create folder"
       ],
       "argument_summary": [
         "path: string (required)"
       ],
       "description": "Create a folder inside the allowed roots.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -5033,13 +5207,17 @@
       "risk_level": "medium",
       "schema_ref": "files_create_folder",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "create",
-        "folder",
         "allowed",
         "roots",
         "root"
@@ -5049,10 +5227,16 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "replace text",
         "files replace text"
       ],
       "argument_summary": [
@@ -5062,7 +5246,7 @@
         "replace_all: boolean (optional)"
       ],
       "description": "Replace exact text in a UTF-8 file under an allowed root. Requires full_access. The file must be at most 10 MiB before and after editing. Use a unique match or set replace_all.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -5078,14 +5262,18 @@
       "risk_level": "high",
       "schema_ref": "files_replace_text",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "replace",
         "text",
-        "file",
         "exact",
         "utf",
         "under",
@@ -5093,21 +5281,23 @@
         "root",
         "requires",
         "requir",
-        "full",
-        "access",
-        "acces",
-        "must",
-        "most"
+        "full"
       ],
       "title": "Replace Text In File",
       "usage_intent": "Replace exact text in a UTF-8 file under an allowed root. Requires full_access. The file must be at most 10 MiB before and after editing. Use a unique match or set replace_all."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "move path",
         "files move path"
       ],
       "argument_summary": [
@@ -5115,7 +5305,7 @@
         "destination: string (required)"
       ],
       "description": "Move or rename a file or folder inside the allowed roots.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -5130,16 +5320,19 @@
       "risk_level": "high",
       "schema_ref": "files_move_path",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "move",
         "path",
         "rename",
-        "file",
-        "folder",
         "allowed",
         "roots",
         "root"
@@ -5149,17 +5342,23 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "open path",
         "files open path"
       ],
       "argument_summary": [
         "path: string (required)"
       ],
       "description": "Open a file or folder in the default app. Requires safe_manage or full_access. Opening launchable files requires full_access.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -5173,15 +5372,18 @@
       "risk_level": "medium",
       "schema_ref": "files_open_path",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "open",
         "path",
-        "file",
-        "folder",
         "default",
         "requires",
         "requir",
@@ -5189,26 +5391,30 @@
         "manage",
         "full",
         "access",
-        "acces",
-        "opening",
-        "launchable"
+        "acces"
       ],
       "title": "Open Path",
       "usage_intent": "Open a file or folder in the default app. Requires safe_manage or full_access. Opening launchable files requires full_access."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "reveal in finder",
         "files reveal in finder"
       ],
       "argument_summary": [
         "path: string (required)"
       ],
       "description": "Reveal a file or folder in Finder. Requires safe_manage or full_access safety mode.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -5222,15 +5428,17 @@
       "risk_level": "medium",
       "schema_ref": "files_reveal_in_finder",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
-        "fil",
-        "reveal",
-        "finder",
         "file",
         "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "fil",
+        "reveal",
         "requires",
         "requir",
         "safe",
@@ -5246,10 +5454,16 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "set tags",
         "files set tags"
       ],
       "argument_summary": [
@@ -5257,7 +5471,7 @@
         "tags: array (required)"
       ],
       "description": "Replace Finder tags for a file or folder. Requires safe_manage or full_access safety mode.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -5272,36 +5486,42 @@
       "risk_level": "high",
       "schema_ref": "files_set_tags",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "set",
         "tags",
         "tag",
         "replace",
-        "finder",
-        "file",
-        "folder",
         "requires",
         "requir",
         "safe",
         "manage",
         "full",
-        "access",
-        "acces",
-        "safety"
+        "access"
       ],
       "title": "Set Tags",
       "usage_intent": "Replace Finder tags for a file or folder. Requires safe_manage or full_access safety mode."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "add tags",
         "files add tags"
       ],
       "argument_summary": [
@@ -5309,7 +5529,7 @@
         "tags: array (required)"
       ],
       "description": "Add Finder tags to a file or folder. Requires safe_manage or full_access safety mode.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -5324,36 +5544,42 @@
       "risk_level": "medium",
       "schema_ref": "files_add_tags",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "add",
         "tags",
         "tag",
-        "finder",
-        "file",
-        "folder",
         "requires",
         "requir",
         "safe",
         "manage",
         "full",
         "access",
-        "acces",
-        "safety",
-        "mode"
+        "acces"
       ],
       "title": "Add Tags",
       "usage_intent": "Add Finder tags to a file or folder. Requires safe_manage or full_access safety mode."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "remove tags",
         "files remove tags"
       ],
       "argument_summary": [
@@ -5361,7 +5587,7 @@
         "tags: array (required)"
       ],
       "description": "Remove Finder tags from a file or folder. Requires safe_manage or full_access safety mode.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -5376,43 +5602,49 @@
       "risk_level": "high",
       "schema_ref": "files_remove_tags",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "remove",
         "tags",
         "tag",
-        "finder",
-        "file",
-        "folder",
         "requires",
         "requir",
         "safe",
         "manage",
         "full",
         "access",
-        "acces",
-        "safety",
-        "mode"
+        "acces"
       ],
       "title": "Remove Tags",
       "usage_intent": "Remove Finder tags from a file or folder. Requires safe_manage or full_access safety mode."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
+        "delete path",
         "files delete path"
       ],
       "argument_summary": [
         "path: string (required)"
       ],
       "description": "Delete a file or empty folder inside the allowed roots. Requires full_access safety mode.",
-      "domain": "apple",
+      "domain": "files",
       "example_calls": [
         {
           "arguments": {
@@ -5426,41 +5658,45 @@
       "risk_level": "high",
       "schema_ref": "files_delete_path",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "files",
+        "file",
+        "folder",
+        "folders",
+        "document",
+        "documents",
+        "finder",
+        "icloud",
+        "downloads",
         "fil",
         "delete",
         "path",
-        "file",
         "empty",
-        "folder",
         "allowed",
         "roots",
         "root",
         "requires",
         "requir",
         "full",
-        "access",
-        "acces",
-        "safety",
-        "mode"
+        "access"
       ],
       "title": "Delete Path",
       "usage_intent": "Delete a file or empty folder inside the allowed roots. Requires full_access safety mode."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "health",
         "system health"
       ],
       "argument_summary": [],
       "description": "Report the active Apple System MCP configuration.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5472,10 +5708,13 @@
       "risk_level": "low",
       "schema_ref": "system_health",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "health",
         "report",
         "active",
@@ -5487,15 +5726,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "status",
         "system status"
       ],
       "argument_summary": [],
       "description": "Return current battery, frontmost app, and running app count.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5507,14 +5750,16 @@
       "risk_level": "low",
       "schema_ref": "system_status",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "status",
         "statu",
         "current",
-        "battery",
         "frontmost",
         "running",
         "count"
@@ -5524,17 +5769,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get device info",
         "system get device info"
       ],
       "argument_summary": [
         "serial_number: string (optional)"
       ],
       "description": "Read this Mac's model, chip, memory and macOS version. A serial number searches the configured local Apple device inventory and this Mac only. No online lookup.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5546,16 +5795,18 @@
       "risk_level": "low",
       "schema_ref": "system_get_device_info",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "device",
         "info",
         "about",
         "this",
         "thi",
-        "mac",
         "lookup",
         "model",
         "chip",
@@ -5563,24 +5814,26 @@
         "maco",
         "version",
         "serial",
-        "number",
-        "searches",
-        "search"
+        "number"
       ],
       "title": "About This Mac and device lookup",
       "usage_intent": "Read this Mac's model, chip, memory and macOS version. A serial number searches the configured local Apple device inventory and this Mac only. No online lookup."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get battery",
         "system get battery"
       ],
       "argument_summary": [],
       "description": "Get the current battery state from macOS.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5592,11 +5845,13 @@
       "risk_level": "low",
       "schema_ref": "system_get_battery",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
         "battery",
+        "focus",
+        "settings",
         "current",
         "state",
         "maco"
@@ -5606,15 +5861,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get frontmost app",
         "system get frontmost app"
       ],
       "argument_summary": [],
       "description": "Get the name of the current frontmost application.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5626,10 +5885,13 @@
       "risk_level": "low",
       "schema_ref": "system_get_frontmost_app",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "frontmost",
         "name",
         "current",
@@ -5640,15 +5902,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "list running apps",
         "system list running apps"
       ],
       "argument_summary": [],
       "description": "List currently running foreground applications.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5660,10 +5926,13 @@
       "risk_level": "low",
       "schema_ref": "system_list_running_apps",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "running",
         "apps",
         "currently",
@@ -5676,15 +5945,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get clipboard",
         "system get clipboard"
       ],
       "argument_summary": [],
       "description": "Read the current text clipboard contents.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5696,11 +5969,13 @@
       "risk_level": "low",
       "schema_ref": "system_get_clipboard",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
         "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "current",
         "text",
         "contents",
@@ -5711,15 +5986,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "list settings domains",
         "system list settings domains"
       ],
       "argument_summary": [],
       "description": "List the common macOS preference domains exposed by Apple System MCP.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5731,10 +6010,12 @@
       "risk_level": "low",
       "schema_ref": "system_list_settings_domains",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
         "settings",
         "setting",
         "domains",
@@ -5750,15 +6031,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get appearance settings",
         "system get appearance settings"
       ],
       "argument_summary": [],
       "description": "Read current macOS appearance settings such as light or dark mode and accent color.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5770,12 +6055,14 @@
       "risk_level": "low",
       "schema_ref": "system_get_appearance_settings",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
-        "appearance",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
         "settings",
+        "appearance",
         "setting",
         "current",
         "maco",
@@ -5791,15 +6078,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get accessibility settings",
         "system get accessibility settings"
       ],
       "argument_summary": [],
       "description": "Read common macOS accessibility settings such as reduce motion and increase contrast.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5811,12 +6102,14 @@
       "risk_level": "low",
       "schema_ref": "system_get_accessibility_settings",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
-        "accessibility",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
         "settings",
+        "accessibility",
         "setting",
         "common",
         "maco",
@@ -5831,15 +6124,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get dock settings",
         "system get dock settings"
       ],
       "argument_summary": [],
       "description": "Read common macOS Dock settings such as autohide, magnification, and orientation.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5851,12 +6148,14 @@
       "risk_level": "low",
       "schema_ref": "system_get_dock_settings",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
-        "dock",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
         "settings",
+        "dock",
         "setting",
         "common",
         "maco",
@@ -5870,15 +6169,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get finder settings",
         "system get finder settings"
       ],
       "argument_summary": [],
       "description": "Read common macOS Finder settings such as path bar, status bar, and preferred view style.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5890,12 +6193,14 @@
       "risk_level": "low",
       "schema_ref": "system_get_finder_settings",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
-        "finder",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
         "settings",
+        "finder",
         "setting",
         "common",
         "maco",
@@ -5913,15 +6218,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get settings snapshot",
         "system get settings snapshot"
       ],
       "argument_summary": [],
       "description": "Return a combined read-only snapshot of appearance, accessibility, Dock, and Finder settings.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5933,10 +6242,12 @@
       "risk_level": "low",
       "schema_ref": "system_get_settings_snapshot",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
         "settings",
         "setting",
         "snapshot",
@@ -5952,15 +6263,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get focus status",
         "system get focus status"
       ],
       "argument_summary": [],
       "description": "Return truthful Focus support metadata and the best available current Focus state.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -5972,11 +6287,13 @@
       "risk_level": "low",
       "schema_ref": "system_get_focus_status",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
         "focus",
+        "settings",
         "focu",
         "status",
         "statu",
@@ -5993,15 +6310,19 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "get context snapshot",
         "system get context snapshot"
       ],
       "argument_summary": [],
       "description": "Return a richer macOS context snapshot, including battery, frontmost app, and Focus metadata.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {},
@@ -6013,18 +6334,19 @@
       "risk_level": "low",
       "schema_ref": "system_get_context_snapshot",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "context",
         "snapshot",
         "richer",
         "maco",
         "including",
-        "battery",
         "frontmost",
-        "focus",
         "focu",
         "metadata"
       ],
@@ -6033,10 +6355,14 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "read preference domain",
         "system read preference domain"
       ],
       "argument_summary": [
@@ -6044,7 +6370,7 @@
         "current_host: boolean (optional)"
       ],
       "description": "Read a macOS preference domain through defaults export for a production-safe, structured settings view.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6059,10 +6385,13 @@
       "risk_level": "low",
       "schema_ref": "system_read_preference_domain",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "preference",
         "domain",
         "maco",
@@ -6072,7 +6401,6 @@
         "production",
         "safe",
         "structured",
-        "settings",
         "setting",
         "view"
       ],
@@ -6081,17 +6409,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set appearance mode",
         "system set appearance mode"
       ],
       "argument_summary": [
         "mode: string (required)"
       ],
       "description": "Set macOS appearance mode to light or dark.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6105,10 +6437,13 @@
       "risk_level": "high",
       "schema_ref": "system_set_appearance_mode",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "set",
         "appearance",
         "mode",
@@ -6121,17 +6456,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set show all extensions",
         "system set show all extensions"
       ],
       "argument_summary": [
         "enabled: boolean (required)"
       ],
       "description": "Show or hide filename extensions in macOS.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6145,10 +6484,13 @@
       "risk_level": "high",
       "schema_ref": "system_set_show_all_extensions",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "set",
         "show",
         "all",
@@ -6163,17 +6505,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set show hidden files",
         "system set show hidden files"
       ],
       "argument_summary": [
         "enabled: boolean (required)"
       ],
       "description": "Show or hide hidden files in Finder.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6187,10 +6533,13 @@
       "risk_level": "high",
       "schema_ref": "system_set_show_hidden_files",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "set",
         "show",
         "hidden",
@@ -6204,17 +6553,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set finder path bar",
         "system set finder path bar"
       ],
       "argument_summary": [
         "enabled: boolean (required)"
       ],
       "description": "Show or hide the Finder path bar.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6228,10 +6581,13 @@
       "risk_level": "high",
       "schema_ref": "system_set_finder_path_bar",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "set",
         "finder",
         "path",
@@ -6244,17 +6600,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set finder status bar",
         "system set finder status bar"
       ],
       "argument_summary": [
         "enabled: boolean (required)"
       ],
       "description": "Show or hide the Finder status bar.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6268,10 +6628,13 @@
       "risk_level": "high",
       "schema_ref": "system_set_finder_status_bar",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "set",
         "finder",
         "status",
@@ -6285,17 +6648,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set dock autohide",
         "system set dock autohide"
       ],
       "argument_summary": [
         "enabled: boolean (required)"
       ],
       "description": "Enable or disable Dock autohide.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6309,10 +6676,13 @@
       "risk_level": "high",
       "schema_ref": "system_set_dock_autohide",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "set",
         "dock",
         "autohide",
@@ -6324,17 +6694,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set dock show recents",
         "system set dock show recents"
       ],
       "argument_summary": [
         "enabled: boolean (required)"
       ],
       "description": "Enable or disable recent applications in the Dock.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6348,10 +6722,13 @@
       "risk_level": "high",
       "schema_ref": "system_set_dock_show_recents",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "set",
         "dock",
         "show",
@@ -6367,17 +6744,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set reduce motion",
         "system set reduce motion"
       ],
       "argument_summary": [
         "enabled: boolean (required)"
       ],
       "description": "Enable or disable macOS reduce motion accessibility mode.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6391,10 +6772,13 @@
       "risk_level": "high",
       "schema_ref": "system_set_reduce_motion",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "set",
         "reduce",
         "motion",
@@ -6409,17 +6793,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set increase contrast",
         "system set increase contrast"
       ],
       "argument_summary": [
         "enabled: boolean (required)"
       ],
       "description": "Enable or disable macOS increase contrast accessibility mode.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6433,10 +6821,13 @@
       "risk_level": "high",
       "schema_ref": "system_set_increase_contrast",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "set",
         "increase",
         "contrast",
@@ -6451,17 +6842,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set reduce transparency",
         "system set reduce transparency"
       ],
       "argument_summary": [
         "enabled: boolean (required)"
       ],
       "description": "Enable or disable macOS reduce transparency accessibility mode.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6475,10 +6870,13 @@
       "risk_level": "high",
       "schema_ref": "system_set_reduce_transparency",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "set",
         "reduce",
         "transparency",
@@ -6493,17 +6891,21 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set clipboard",
         "system set clipboard"
       ],
       "argument_summary": [
         "text: string (required)"
       ],
       "description": "Write text into the macOS clipboard.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6517,12 +6919,14 @@
       "risk_level": "high",
       "schema_ref": "system_set_clipboard",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
-        "set",
+        "mac",
+        "desktop",
         "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "set",
         "write",
         "text",
         "maco"
@@ -6532,10 +6936,14 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "show notification",
         "system show notification"
       ],
       "argument_summary": [
@@ -6544,7 +6952,7 @@
         "subtitle: string (optional)"
       ],
       "description": "Display a local macOS notification.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6559,10 +6967,13 @@
       "risk_level": "medium",
       "schema_ref": "system_show_notification",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "show",
         "notification",
         "display",
@@ -6573,10 +6984,14 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "open application",
         "system open application"
       ],
       "argument_summary": [
@@ -6584,7 +6999,7 @@
         "bundle_id: string (optional)"
       ],
       "description": "Open an allow-listed application by name or bundle identifier on macOS. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6599,10 +7014,13 @@
       "risk_level": "medium",
       "schema_ref": "system_open_application",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "open",
         "application",
         "allow",
@@ -6615,20 +7033,21 @@
         "requir",
         "mcp",
         "safety",
-        "mode",
-        "full",
-        "access",
-        "acces"
+        "mode"
       ],
       "title": "Open Application",
       "usage_intent": "Open an allow-listed application by name or bundle identifier on macOS. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "gui list menu bar items",
         "system gui list menu bar items"
       ],
       "argument_summary": [
@@ -6636,7 +7055,7 @@
         "bundle_id: string (optional)"
       ],
       "description": "List the top-level menu bar items for a named allow-listed application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6651,10 +7070,13 @@
       "risk_level": "medium",
       "schema_ref": "system_gui_list_menu_bar_items",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "gui",
         "menu",
         "bar",
@@ -6667,20 +7089,21 @@
         "listed",
         "application",
         "this",
-        "thi",
-        "fallback",
-        "tool",
-        "requires"
+        "thi"
       ],
       "title": "List Menu Bar Items",
       "usage_intent": "List the top-level menu bar items for a named allow-listed application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "gui click menu path",
         "system gui click menu path"
       ],
       "argument_summary": [
@@ -6689,7 +7112,7 @@
         "bundle_id: string (optional)"
       ],
       "description": "Click a menu path in a named application, for example ['File', 'New Window']. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6704,10 +7127,13 @@
       "risk_level": "high",
       "schema_ref": "system_gui_click_menu_path",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "gui",
         "click",
         "menu",
@@ -6720,20 +7146,21 @@
         "window",
         "this",
         "thi",
-        "fallback",
-        "tool",
-        "requires",
-        "requir"
+        "fallback"
       ],
       "title": "Click Menu Path",
       "usage_intent": "Click a menu path in a named application, for example ['File', 'New Window']. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "gui press keys",
         "system gui press keys"
       ],
       "argument_summary": [
@@ -6743,7 +7170,7 @@
         "bundle_id: string (optional)"
       ],
       "description": "Press a key or key chord in a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6758,10 +7185,13 @@
       "risk_level": "high",
       "schema_ref": "system_gui_press_keys",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "gui",
         "press",
         "pres",
@@ -6774,20 +7204,21 @@
         "thi",
         "fallback",
         "tool",
-        "requires",
-        "requir",
-        "mcp",
-        "safety"
+        "requires"
       ],
       "title": "Press Keys",
       "usage_intent": "Press a key or key chord in a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "gui type text",
         "system gui type text"
       ],
       "argument_summary": [
@@ -6796,7 +7227,7 @@
         "bundle_id: string (optional)"
       ],
       "description": "Type text into the focused control of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6811,10 +7242,13 @@
       "risk_level": "high",
       "schema_ref": "system_gui_type_text",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "gui",
         "type",
         "text",
@@ -6827,20 +7261,21 @@
         "fallback",
         "tool",
         "requires",
-        "requir",
-        "mcp",
-        "safety",
-        "mode"
+        "requir"
       ],
       "title": "Type Text",
       "usage_intent": "Type text into the focused control of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "gui click button",
         "system gui click button"
       ],
       "argument_summary": [
@@ -6851,7 +7286,7 @@
         "bundle_id: string (optional)"
       ],
       "description": "Click a named button in the front window of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6866,10 +7301,13 @@
       "risk_level": "high",
       "schema_ref": "system_gui_click_button",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "gui",
         "click",
         "button",
@@ -6882,20 +7320,21 @@
         "fallback",
         "tool",
         "requires",
-        "requir",
-        "mcp",
-        "safety",
-        "mode"
+        "requir"
       ],
       "title": "Click Button",
       "usage_intent": "Click a named button in the front window of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
+        "gui choose popup value",
         "system gui choose popup value"
       ],
       "argument_summary": [
@@ -6906,7 +7345,7 @@
         "bundle_id: string (optional)"
       ],
       "description": "Choose a value from a named pop-up button in the front window of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed.",
-      "domain": "apple",
+      "domain": "system",
       "example_calls": [
         {
           "arguments": {
@@ -6921,10 +7360,13 @@
       "risk_level": "high",
       "schema_ref": "system_gui_choose_popup_value",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "system",
+        "mac",
+        "desktop",
+        "clipboard",
+        "battery",
+        "focus",
+        "settings",
         "gui",
         "choose",
         "popup",
@@ -6937,25 +7379,26 @@
         "application",
         "this",
         "thi",
-        "fallback",
-        "tool",
-        "requires",
-        "requir"
+        "fallback"
       ],
       "title": "Choose Pop-Up Value",
       "usage_intent": "Choose a value from a named pop-up button in the front window of a named application. This is a GUI fallback tool. Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "maps",
+        "place",
+        "places",
+        "route",
+        "directions",
+        "restaurant",
+        "restaurants",
+        "health",
         "maps health"
       ],
       "argument_summary": [],
       "description": "Report the active Apple Maps MCP configuration.",
-      "domain": "apple",
+      "domain": "maps",
       "example_calls": [
         {
           "arguments": {},
@@ -6967,10 +7410,13 @@
       "risk_level": "low",
       "schema_ref": "maps_health",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "maps",
+        "place",
+        "places",
+        "route",
+        "directions",
+        "restaurant",
+        "restaurants",
         "map",
         "health",
         "report",
@@ -6983,10 +7429,14 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "maps",
+        "place",
+        "places",
+        "route",
+        "directions",
+        "restaurant",
+        "restaurants",
+        "search places",
         "maps search places"
       ],
       "argument_summary": [
@@ -6994,7 +7444,7 @@
         "limit: integer (optional)"
       ],
       "description": "Search Apple Maps for matching places.",
-      "domain": "apple",
+      "domain": "maps",
       "example_calls": [
         {
           "arguments": {
@@ -7009,13 +7459,15 @@
       "risk_level": "low",
       "schema_ref": "maps_search_places",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "maps",
+        "place",
+        "places",
+        "route",
+        "directions",
+        "restaurant",
+        "restaurants",
         "map",
         "search",
-        "places",
         "plac",
         "matching"
       ],
@@ -7024,10 +7476,14 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "maps",
+        "place",
+        "places",
+        "route",
+        "directions",
+        "restaurant",
+        "restaurants",
+        "get directions",
         "maps get directions"
       ],
       "argument_summary": [
@@ -7036,7 +7492,7 @@
         "transport: string (optional)"
       ],
       "description": "Get Apple Maps route details between an origin and destination.",
-      "domain": "apple",
+      "domain": "maps",
       "example_calls": [
         {
           "arguments": {
@@ -7051,14 +7507,15 @@
       "risk_level": "low",
       "schema_ref": "maps_get_directions",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "maps",
-        "map",
-        "directions",
-        "direction",
+        "place",
+        "places",
         "route",
+        "directions",
+        "restaurant",
+        "restaurants",
+        "map",
+        "direction",
         "details",
         "detail",
         "between",
@@ -7070,10 +7527,14 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "maps",
+        "place",
+        "places",
+        "route",
+        "directions",
+        "restaurant",
+        "restaurants",
+        "build maps link",
         "maps build maps link"
       ],
       "argument_summary": [
@@ -7082,7 +7543,7 @@
         "transport: string (optional)"
       ],
       "description": "Build an Apple Maps URL for a destination or route.",
-      "domain": "apple",
+      "domain": "maps",
       "example_calls": [
         {
           "arguments": {
@@ -7097,26 +7558,32 @@
       "risk_level": "low",
       "schema_ref": "maps_build_maps_link",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "maps",
+        "place",
+        "places",
+        "route",
+        "directions",
+        "restaurant",
+        "restaurants",
         "map",
         "build",
         "link",
         "url",
-        "destination",
-        "route"
+        "destination"
       ],
       "title": "Build Maps Link",
       "usage_intent": "Build an Apple Maps URL for a destination or route."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "maps",
+        "place",
+        "places",
+        "route",
+        "directions",
+        "restaurant",
+        "restaurants",
+        "open directions in maps",
         "maps open directions in maps"
       ],
       "argument_summary": [
@@ -7125,7 +7592,7 @@
         "transport: string (optional)"
       ],
       "description": "Open directions in the Apple Maps app.",
-      "domain": "apple",
+      "domain": "maps",
       "example_calls": [
         {
           "arguments": {
@@ -7140,13 +7607,15 @@
       "risk_level": "medium",
       "schema_ref": "maps_open_directions_in_maps",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "maps",
+        "place",
+        "places",
+        "route",
+        "directions",
+        "restaurant",
+        "restaurants",
         "map",
         "open",
-        "directions",
         "direction"
       ],
       "title": "Open Directions In Maps",
@@ -7154,15 +7623,18 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "contact",
+        "contacts",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
+        "health",
         "contacts health"
       ],
       "argument_summary": [],
       "description": "Report the active Apple Contacts MCP configuration.",
-      "domain": "apple",
+      "domain": "contacts",
       "example_calls": [
         {
           "arguments": {},
@@ -7174,11 +7646,12 @@
       "risk_level": "low",
       "schema_ref": "contacts_health",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "contacts",
         "contact",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
         "health",
         "report",
         "active",
@@ -7190,10 +7663,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "contact",
+        "contacts",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
+        "list contacts",
         "contacts list contacts"
       ],
       "argument_summary": [
@@ -7201,7 +7677,7 @@
         "offset: integer (optional)"
       ],
       "description": "List Apple Contacts entries.",
-      "domain": "apple",
+      "domain": "contacts",
       "example_calls": [
         {
           "arguments": {
@@ -7216,11 +7692,12 @@
       "risk_level": "low",
       "schema_ref": "contacts_list_contacts",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "contacts",
         "contact",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
         "entries",
         "entry"
       ],
@@ -7229,10 +7706,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "contact",
+        "contacts",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
+        "create contact",
         "contacts create contact"
       ],
       "argument_summary": [
@@ -7244,7 +7724,7 @@
         "note: string (optional)"
       ],
       "description": "Create a new contact in Apple Contacts with a first name (required) and optional last name, organization, and note.",
-      "domain": "apple",
+      "domain": "contacts",
       "example_calls": [
         {
           "arguments": {
@@ -7259,11 +7739,12 @@
       "risk_level": "medium",
       "schema_ref": "contacts_create_contact",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "contacts",
         "contact",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
         "create",
         "new",
         "first",
@@ -7279,10 +7760,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "contact",
+        "contacts",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
+        "update contact",
         "contacts update contact"
       ],
       "argument_summary": [
@@ -7295,7 +7779,7 @@
         "note: string (optional)"
       ],
       "description": "Update an existing contact's information. Only the fields you provide will be changed.",
-      "domain": "apple",
+      "domain": "contacts",
       "example_calls": [
         {
           "arguments": {
@@ -7310,11 +7794,12 @@
       "risk_level": "high",
       "schema_ref": "contacts_update_contact",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "contacts",
         "contact",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
         "update",
         "existing",
         "information",
@@ -7331,17 +7816,20 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "contact",
+        "contacts",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
+        "delete contact",
         "contacts delete contact"
       ],
       "argument_summary": [
         "contact_id: string (required)"
       ],
       "description": "Permanently delete a contact by contact_id. Requires full_access safety mode.",
-      "domain": "apple",
+      "domain": "contacts",
       "example_calls": [
         {
           "arguments": {
@@ -7355,11 +7843,12 @@
       "risk_level": "high",
       "schema_ref": "contacts_delete_contact",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "contacts",
         "contact",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
         "delete",
         "permanently",
         "requires",
@@ -7375,10 +7864,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "contact",
+        "contacts",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
+        "search contacts",
         "contacts search contacts"
       ],
       "argument_summary": [
@@ -7386,7 +7878,7 @@
         "limit: integer (optional)"
       ],
       "description": "Search Apple Contacts by name, phone number, or email address.",
-      "domain": "apple",
+      "domain": "contacts",
       "example_calls": [
         {
           "arguments": {
@@ -7401,11 +7893,12 @@
       "risk_level": "low",
       "schema_ref": "contacts_search_contacts",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "contacts",
         "contact",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
         "search",
         "name",
         "phone",
@@ -7419,10 +7912,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "contact",
+        "contacts",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
+        "get contact",
         "contacts get contact"
       ],
       "argument_summary": [
@@ -7430,7 +7926,7 @@
         "include_note: boolean (optional)"
       ],
       "description": "Fetch full details for an Apple Contacts record by contact_id.",
-      "domain": "apple",
+      "domain": "contacts",
       "example_calls": [
         {
           "arguments": {
@@ -7445,11 +7941,12 @@
       "risk_level": "low",
       "schema_ref": "contacts_get_contact",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "contacts",
         "contact",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
         "fetch",
         "full",
         "details",
@@ -7461,10 +7958,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "contact",
+        "contacts",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
+        "resolve message recipient",
         "contacts resolve message recipient"
       ],
       "argument_summary": [
@@ -7472,7 +7972,7 @@
         "channel: string (optional)"
       ],
       "description": "Resolve a contact into a message-ready phone number or email address.",
-      "domain": "apple",
+      "domain": "contacts",
       "example_calls": [
         {
           "arguments": {
@@ -7487,14 +7987,14 @@
       "risk_level": "low",
       "schema_ref": "contacts_resolve_message_recipient",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "contacts",
         "contact",
+        "person",
+        "people",
+        "recipient",
+        "address-book",
         "resolve",
         "message",
-        "recipient",
         "ready",
         "phone",
         "number",
@@ -7507,15 +8007,15 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "health",
         "notes health"
       ],
       "argument_summary": [],
       "description": "Report the active Apple Notes MCP configuration.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {},
@@ -7527,10 +8027,9 @@
       "risk_level": "low",
       "schema_ref": "notes_health",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "health",
         "report",
@@ -7543,15 +8042,15 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "list accounts",
         "notes list accounts"
       ],
       "argument_summary": [],
       "description": "List Apple Notes accounts.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {},
@@ -7563,10 +8062,9 @@
       "risk_level": "low",
       "schema_ref": "notes_list_accounts",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "accounts",
         "account"
@@ -7576,10 +8074,10 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "list folders",
         "notes list folders"
       ],
       "argument_summary": [
@@ -7588,7 +8086,7 @@
         "offset: integer (optional)"
       ],
       "description": "List Apple Notes folders.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -7603,10 +8101,9 @@
       "risk_level": "low",
       "schema_ref": "notes_list_folders",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "folders",
         "folder"
@@ -7616,10 +8113,10 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "list notes",
         "notes list notes"
       ],
       "argument_summary": [
@@ -7629,7 +8126,7 @@
         "offset: integer (optional)"
       ],
       "description": "List notes, optionally scoped to a folder or account.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -7644,10 +8141,9 @@
       "risk_level": "low",
       "schema_ref": "notes_list_notes",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "optionally",
         "scoped",
@@ -7659,17 +8155,17 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "get note",
         "notes get note"
       ],
       "argument_summary": [
         "note_id: string (required)"
       ],
       "description": "Fetch full details for an Apple Notes note by note_id.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -7683,12 +8179,10 @@
       "risk_level": "low",
       "schema_ref": "notes_get_note",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
-        "not",
         "note",
+        "memo",
+        "not",
         "fetch",
         "full",
         "details",
@@ -7699,10 +8193,10 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "search notes",
         "notes search notes"
       ],
       "argument_summary": [
@@ -7713,7 +8207,7 @@
         "offset: integer (optional)"
       ],
       "description": "Search notes by text, folder, or account.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -7728,10 +8222,9 @@
       "risk_level": "low",
       "schema_ref": "notes_search_notes",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "search",
         "text",
@@ -7743,10 +8236,10 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "create note",
         "notes create note"
       ],
       "argument_summary": [
@@ -7756,7 +8249,7 @@
         "tags: array (optional)"
       ],
       "description": "Create a new note in a folder.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -7771,13 +8264,11 @@
       "risk_level": "medium",
       "schema_ref": "notes_create_note",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "create",
-        "note",
         "new",
         "folder"
       ],
@@ -7786,10 +8277,10 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "append to note",
         "notes append to note"
       ],
       "argument_summary": [
@@ -7797,7 +8288,7 @@
         "body: string (required)"
       ],
       "description": "Append plain text to an existing note without replacing its current content. Pass the text as body.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -7812,13 +8303,11 @@
       "risk_level": "medium",
       "schema_ref": "notes_append_to_note",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "append",
-        "note",
         "plain",
         "text",
         "existing",
@@ -7836,10 +8325,10 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "update note",
         "notes update note"
       ],
       "argument_summary": [
@@ -7850,7 +8339,7 @@
         "tags: array (optional)"
       ],
       "description": "Update an existing note.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -7865,13 +8354,11 @@
       "risk_level": "high",
       "schema_ref": "notes_update_note",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "update",
-        "note",
         "existing"
       ],
       "title": "Update Note",
@@ -7879,17 +8366,17 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "delete note",
         "notes delete note"
       ],
       "argument_summary": [
         "note_id: string (required)"
       ],
       "description": "Delete a note by note_id.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -7903,23 +8390,21 @@
       "risk_level": "high",
       "schema_ref": "notes_delete_note",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
-        "delete",
-        "note"
+        "delete"
       ],
       "title": "Delete Note",
       "usage_intent": "Delete a note by note_id."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "move note",
         "notes move note"
       ],
       "argument_summary": [
@@ -7927,7 +8412,7 @@
         "folder_id: string (required)"
       ],
       "description": "Move a note to a different folder.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -7942,13 +8427,11 @@
       "risk_level": "high",
       "schema_ref": "notes_move_note",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "move",
-        "note",
         "different",
         "folder"
       ],
@@ -7957,10 +8440,10 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "create folder",
         "notes create folder"
       ],
       "argument_summary": [
@@ -7969,7 +8452,7 @@
         "parent_folder_id: string (optional)"
       ],
       "description": "Create a new folder in an Apple Notes account or nested folder.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -7984,10 +8467,9 @@
       "risk_level": "medium",
       "schema_ref": "notes_create_folder",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "create",
         "folder",
@@ -8000,10 +8482,10 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "rename folder",
         "notes rename folder"
       ],
       "argument_summary": [
@@ -8011,7 +8493,7 @@
         "folder_name: string (required)"
       ],
       "description": "Rename an existing folder.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -8026,10 +8508,9 @@
       "risk_level": "high",
       "schema_ref": "notes_rename_folder",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "rename",
         "folder",
@@ -8040,17 +8521,17 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "delete folder",
         "notes delete folder"
       ],
       "argument_summary": [
         "folder_id: string (required)"
       ],
       "description": "Delete an Apple Notes folder.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -8064,10 +8545,9 @@
       "risk_level": "high",
       "schema_ref": "notes_delete_folder",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "delete",
         "folder"
@@ -8077,17 +8557,17 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "note",
+        "notes",
+        "memo",
+        "list attachments",
         "notes list attachments"
       ],
       "argument_summary": [
         "note_id: string (required)"
       ],
       "description": "List attachments for a note.",
-      "domain": "apple",
+      "domain": "notes",
       "example_calls": [
         {
           "arguments": {
@@ -8101,29 +8581,30 @@
       "risk_level": "low",
       "schema_ref": "notes_list_attachments",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "notes",
+        "note",
+        "memo",
         "not",
         "attachments",
-        "attachment",
-        "note"
+        "attachment"
       ],
       "title": "List Note Attachments",
       "usage_intent": "List attachments for a note."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
+        "health",
         "messages health"
       ],
       "argument_summary": [],
       "description": "Report Messages server configuration and capability status.",
-      "domain": "apple",
+      "domain": "messages",
       "example_calls": [
         {
           "arguments": {},
@@ -8135,10 +8616,12 @@
       "risk_level": "low",
       "schema_ref": "messages_health",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
         "messag",
         "health",
         "report",
@@ -8153,10 +8636,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
+        "list conversations",
         "messages list conversations"
       ],
       "argument_summary": [
@@ -8165,7 +8651,7 @@
         "unread_only: boolean (optional)"
       ],
       "description": "List recent Apple Messages conversations.",
-      "domain": "apple",
+      "domain": "messages",
       "example_calls": [
         {
           "arguments": {
@@ -8180,13 +8666,14 @@
       "risk_level": "low",
       "schema_ref": "messages_list_conversations",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
         "messag",
         "conversations",
-        "conversation",
         "recent"
       ],
       "title": "List Conversations",
@@ -8194,10 +8681,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
+        "get conversation",
         "messages get conversation"
       ],
       "argument_summary": [
@@ -8206,7 +8696,7 @@
         "offset: integer (optional)"
       ],
       "description": "Fetch a single Apple Messages conversation with paginated messages.",
-      "domain": "apple",
+      "domain": "messages",
       "example_calls": [
         {
           "arguments": {
@@ -8221,12 +8711,13 @@
       "risk_level": "low",
       "schema_ref": "messages_get_conversation",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "messages",
-        "messag",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
         "conversation",
+        "messag",
         "fetch",
         "single",
         "paginated"
@@ -8236,10 +8727,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
+        "search messages",
         "messages search messages"
       ],
       "argument_summary": [
@@ -8252,7 +8746,7 @@
         "offset: integer (optional)"
       ],
       "description": "Search Apple Messages text history.",
-      "domain": "apple",
+      "domain": "messages",
       "example_calls": [
         {
           "arguments": {
@@ -8267,13 +8761,14 @@
       "risk_level": "low",
       "schema_ref": "messages_search_messages",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
         "messag",
         "search",
-        "text",
         "history"
       ],
       "title": "Search Messages",
@@ -8281,17 +8776,20 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
+        "get message",
         "messages get message"
       ],
       "argument_summary": [
         "message_id: string (required)"
       ],
       "description": "Fetch a single Apple Messages message by message_id.",
-      "domain": "apple",
+      "domain": "messages",
       "example_calls": [
         {
           "arguments": {
@@ -8305,10 +8803,12 @@
       "risk_level": "low",
       "schema_ref": "messages_get_message",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
         "messag",
         "message",
         "fetch",
@@ -8319,10 +8819,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
+        "list attachments",
         "messages list attachments"
       ],
       "argument_summary": [
@@ -8332,7 +8835,7 @@
         "offset: integer (optional)"
       ],
       "description": "List Apple Messages attachments by chat or message.",
-      "domain": "apple",
+      "domain": "messages",
       "example_calls": [
         {
           "arguments": {
@@ -8347,25 +8850,29 @@
       "risk_level": "low",
       "schema_ref": "messages_list_attachments",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
         "messag",
         "attachments",
         "attachment",
-        "message",
-        "chat"
+        "message"
       ],
       "title": "List Message Attachments",
       "usage_intent": "List Apple Messages attachments by chat or message."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
+        "send message",
         "messages send message"
       ],
       "argument_summary": [
@@ -8374,7 +8881,7 @@
         "service_name: string (optional)"
       ],
       "description": "Send a new message through Messages.app. Sends as iMessage unless service_name is set: SMS or RCS go through the iPhone's carrier and need Text Message Forwarding enabled for this Mac.",
-      "domain": "apple",
+      "domain": "messages",
       "example_calls": [
         {
           "arguments": {
@@ -8389,22 +8896,22 @@
       "risk_level": "high",
       "schema_ref": "messages_send_message",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
         "messag",
         "send",
         "message",
         "new",
         "sends",
-        "imessage",
         "unless",
         "unles",
         "service",
         "name",
         "set",
-        "sms",
         "rcs",
         "iphone",
         "carrier",
@@ -8415,10 +8922,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
+        "reply in conversation",
         "messages reply in conversation"
       ],
       "argument_summary": [
@@ -8427,7 +8937,7 @@
         "service_name: string (optional)"
       ],
       "description": "Reply to an Apple Messages conversation using its chat_id. Supports both one-to-one and group chats. One-to-one replies use the service of the thread's latest message (SMS/RCS threads stay SMS/RCS) unless service_name is set. Group replies always use the group's existing service; service_name is rejected for groups unless it matches.",
-      "domain": "apple",
+      "domain": "messages",
       "example_calls": [
         {
           "arguments": {
@@ -8442,16 +8952,16 @@
       "risk_level": "high",
       "schema_ref": "messages_reply_in_conversation",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
         "messag",
         "reply",
-        "conversation",
         "using",
         "its",
-        "chat",
         "supports",
         "support",
         "both",
@@ -8468,10 +8978,13 @@
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
+        "send attachment",
         "messages send attachment"
       ],
       "argument_summary": [
@@ -8481,7 +8994,7 @@
         "service_name: string (optional)"
       ],
       "description": "Send a file attachment via Apple Messages to a recipient. Attachments are disabled until APPLE_MESSAGES_MCP_ALLOWED_ROOTS is configured, and verified regular files are staged privately before Messages sends them. Optionally include a text message, which is sent after the file. Waits up to 20 seconds for Messages to confirm the transfer: STAGING_FAILED means private staging failed before sending, ATTACHMENT_NOT_DELIVERED means the file failed, and SEND_STATUS_UNKNOWN means check the conversation before sending again.",
-      "domain": "apple",
+      "domain": "messages",
       "example_calls": [
         {
           "arguments": {
@@ -8496,10 +9009,12 @@
       "risk_level": "high",
       "schema_ref": "messages_send_attachment",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
         "messag",
         "send",
         "attachment",
@@ -8513,19 +9028,20 @@
         "mcp",
         "allowed",
         "roots",
-        "root",
-        "configured",
-        "verified"
+        "root"
       ],
       "title": "Send Attachment",
       "usage_intent": "Send a file attachment via Apple Messages to a recipient. Attachments are disabled until APPLE_MESSAGES_MCP_ALLOWED_ROOTS is configured, and verified regular files are staged privately before Messages sends them. Optionally include a text message, which is sent after the file. Waits up to 20 seconds for Messages to confirm the transfer: STAGING_FAILED means private staging failed before sending, ATTACHMENT_NOT_DELIVERED means the file failed, and SEND_STATUS_UNKNOWN means check the conversation before sending again."
     },
     {
       "aliases": [
-        "apple",
-        "assistant",
-        "unified",
-        "cross-app",
+        "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
+        "mark conversation read",
         "messages mark conversation read"
       ],
       "argument_summary": [
@@ -8533,7 +9049,7 @@
         "conversation_name: string (optional)"
       ],
       "description": "Mark an Apple Messages conversation as read by running the user's Mark as Read Shortcut, then confirm in chat.db that no unread incoming messages remain. Needs macOS 27, the Shortcut described in the README, and Full Disk Access. Returns SHORTCUT_MISSING when the Shortcut isn't installed. marked_read is false when Messages still shows unread messages, usually because conversation_name didn't match the name Messages shows. Asks first when APPLE_MESSAGES_MCP_CONFIRM_SENDS is on.",
-      "domain": "apple",
+      "domain": "messages",
       "example_calls": [
         {
           "arguments": {
@@ -8548,19 +9064,19 @@
       "risk_level": "high",
       "schema_ref": "messages_mark_conversation_read",
       "tags": [
-        "assistant",
-        "unified",
-        "cross-app",
         "messages",
+        "imessage",
+        "sms",
+        "text",
+        "chat",
+        "conversation",
         "messag",
         "mark",
-        "conversation",
         "running",
         "user",
         "shortcut",
         "then",
         "confirm",
-        "chat",
         "that",
         "unread",
         "incoming",

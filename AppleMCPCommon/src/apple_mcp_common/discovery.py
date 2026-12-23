@@ -41,6 +41,23 @@ STOPWORDS = {
     "with",
 }
 
+# Words people type around a request. Verbs such as "read" and "list" stay: they pick a tool.
+QUERY_FILLER = {
+    "a", "about", "an", "and", "any", "at", "by", "can", "could", "do", "for", "from", "i", "in", "is", "it", "me",
+    "my", "of", "on", "or", "please", "s", "some", "someone", "that", "the", "this", "to", "what", "whats", "with", "you",
+}
+
+# The word a request starts with -> the action words in the names of the tools that do it.
+QUERY_ACTIONS: dict[str, set[str]] = {
+    "add": {"create"},
+    "check": {"get", "list", "search"},
+    "find": {"search"},
+    "read": {"get", "list", "search"},
+    "remind": {"create"},
+    "show": {"get", "list", "search"},
+    "text": {"send"},
+}
+
 DOMAIN_ALIASES: dict[str, tuple[str, ...]] = {
     "calendar": ("calendar", "event", "events", "meeting", "meetings", "schedule"),
     "contacts": ("contact", "contacts", "person", "people", "recipient", "address-book"),
@@ -189,13 +206,14 @@ class SearchFirstDiscovery:
         mode: str,
     ) -> list[dict[str, Any]]:
         normalized_query = query.strip().lower()
-        query_tokens = self._tokenize(normalized_query)
+        all_tokens = self._tokenize(normalized_query)
+        query_tokens = [token for token in all_tokens if token not in QUERY_FILLER] or all_tokens
         domain_filters = {item.lower() for item in domain_tags or []}
         scored: list[tuple[float, dict[str, Any]]] = []
         for entry in catalog:
             if entry["name"] in self.discovery_tool_names:
                 continue
-            if domain_filters and not domain_filters.intersection({entry["domain"], *entry["tags"]}):
+            if domain_filters and not domain_filters.intersection({self.domain, entry["domain"], *entry["tags"]}):
                 continue
             score = self._score_entry(entry, normalized_query, query_tokens)
             if normalized_query and score <= 0:
@@ -231,7 +249,7 @@ class SearchFirstDiscovery:
             "name": tool.name,
             "title": tool.title or self._title_from_name(tool.name),
             "description": tool.description or "",
-            "domain": self.domain,
+            "domain": self._tool_domain(tool.name),
             "usage_intent": metadata.usage_intent or self._usage_intent(tool),
             "tags": tags,
             "aliases": list(dict.fromkeys([*metadata.aliases, *self._aliases_for_tool(tool)])),
@@ -241,6 +259,10 @@ class SearchFirstDiscovery:
             "example_calls": example_calls,
             "schema_ref": tool.name,
         }
+
+    def _tool_domain(self, tool_name: str) -> str:
+        prefix = tool_name.split("_", 1)[0]
+        return prefix if prefix in DOMAIN_ALIASES else self.domain
 
     def _score_entry(self, entry: Mapping[str, Any], normalized_query: str, query_tokens: Sequence[str]) -> float:
         if not normalized_query:
@@ -297,7 +319,11 @@ class SearchFirstDiscovery:
         direct_action_bonus = 0.0
         if {"list", "get", "find", "search", "read", "create", "send", "run", "archive", "delete", "update", "write", "add"}.intersection(tokens):
             direct_action_bonus = 4.0
-        return suggestion_penalty + preview_penalty + direct_action_bonus
+        if tokens[1:2] in (["list"], ["search"]):
+            direct_action_bonus += 1.0  # needs no id, so it comes before a matching "get"
+        health_penalty = -10.0 if tokens[-1] == "health" and "health" not in query_token_set else 0.0
+        meant_action_bonus = 20.0 if QUERY_ACTIONS.get(query_tokens[0] if query_tokens else "", set()).intersection(tokens) else 0.0
+        return suggestion_penalty + preview_penalty + health_penalty + direct_action_bonus + meant_action_bonus
 
     def _usage_intent(self, tool: types.Tool) -> str:
         description = (tool.description or "").strip()
@@ -372,16 +398,18 @@ class SearchFirstDiscovery:
         return f"example_{name}"
 
     def _aliases_for_tool(self, tool: types.Tool) -> list[str]:
-        aliases = list(DOMAIN_ALIASES.get(self.domain, ()))
+        domain = self._tool_domain(tool.name)
+        aliases = list(DOMAIN_ALIASES.get(domain, ()))
         base_name = tool.name
-        prefix = f"{self.domain}_"
+        prefix = f"{domain}_"
         if base_name.startswith(prefix):
             aliases.append(base_name[len(prefix) :].replace("_", " "))
         aliases.append(base_name.replace("_", " "))
         return list(dict.fromkeys(alias.lower() for alias in aliases if alias))
 
     def _tags_for_tool(self, tool: types.Tool, metadata: ToolSearchMetadata) -> list[str]:
-        tags = [self.domain, *DOMAIN_ALIASES.get(self.domain, ())]
+        domain = self._tool_domain(tool.name)
+        tags = [domain, *DOMAIN_ALIASES.get(domain, ())]
         tags.extend(metadata.tags)
         tags.extend(self._tokenize(tool.name.replace("_", " ")))
         tags.extend(self._tokenize((tool.title or "") + " " + (tool.description or "")))

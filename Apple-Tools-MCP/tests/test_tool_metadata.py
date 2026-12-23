@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 
+import jsonschema
 import pytest
 from mcp import types
+from mcp.server.mcpserver import MCPServer
 
 from apple_agent_mcp import tools as unified
 from apple_mcp_common.server import AppleMCPServer
@@ -99,3 +101,37 @@ def test_tools_that_save_preferences_are_not_read_only() -> None:
     tools_by_name = {tool.name: tool for tool in _list(unified.mcp)}
     for name in ("apple_detect_defaults", "apple_detect_digest_folder"):
         assert tools_by_name[name].annotations.read_only_hint is False, name
+
+
+def test_every_tool_refuses_an_unknown_argument_in_a_shape_its_schema_allows(monkeypatch) -> None:
+    async def must_not_run(self, name, arguments, context=None):
+        raise AssertionError(f"{name} ran with an unknown argument")
+
+    monkeypatch.setattr(MCPServer, "call_tool", must_not_run)
+
+    async def refuse_all() -> None:
+        for domain, tool in ALL_TOOLS:
+            result = await _all_servers()[domain].call_tool(tool.name, {"not_an_argument": 1})
+            assert isinstance(result, types.CallToolResult) and result.is_error is True, tool.name
+            assert isinstance(result.content[0], types.TextContent) and "UNKNOWN_ARGUMENT" in result.content[0].text, tool.name
+            # Some clients check structured content against the schema even on an error.
+            if result.structured_content is not None and tool.output_schema is not None:
+                jsonschema.validate(result.structured_content, tool.output_schema)
+
+    asyncio.run(refuse_all())
+
+
+@pytest.mark.parametrize(("query", "right_tools", "within"), [
+    ("text someone", {"messages_send_message", "apple_send_message_interactive", "apple_send_communication"}, 3),
+    ("meeting tomorrow", {"calendar_list_events", "calendar_create_event"}, 3),
+    ("remind me", {"reminders_create_reminder", "apple_create_reminder_with_defaults"}, 3),
+    ("read my email", {"mail_search_messages", "mail_get_message"}, 3),
+    # Second place is where this ranked before domains came from tool names.
+    ("what's on my calendar", {"calendar_list_events"}, 2),
+])
+def test_everyday_requests_find_a_right_tool(query, right_tools, within) -> None:
+    result = asyncio.run(unified.mcp.call_tool("search_tools", {"query": query, "limit": within}))
+
+    assert isinstance(result, types.CallToolResult) and result.structured_content is not None
+    names = [item["name"] for item in result.structured_content["results"]]
+    assert right_tools.intersection(names), names

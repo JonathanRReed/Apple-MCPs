@@ -13,6 +13,8 @@ from mcp import Client, types
 from apple_agent_mcp import state, tools
 from apple_agent_mcp.config import load_settings
 from apple_agent_mcp.state import StateStoreError, save_action_history
+from apple_calendar_mcp.models import EventListResponse
+from apple_contacts_mcp.contacts_bridge import AppleContactsBridge
 from apple_contacts_mcp.models import (
     ContactDetail,
     ContactMethod,
@@ -21,10 +23,12 @@ from apple_contacts_mcp.models import (
     DuplicateEvidence,
     ResolvedRecipientResponse,
 )
-from apple_mail_mcp.models import MoveRecord, SendRecord
-from apple_messages_mcp.models import SendResponse
+from apple_mail_mcp.models import MessageSearchResponse, MoveRecord, SendRecord
+from apple_messages_mcp.models import ConversationListResponse, SendResponse
 from apple_notes_mcp.models import NoteDetail, NoteResponse
-from apple_reminders_mcp.models import ReminderDetail, ReminderResponse
+from apple_notes_mcp.models import ToolError as NotesToolError
+from apple_reminders_mcp.models import ReminderDetail, ReminderListItemsResponse, ReminderResponse
+from apple_reminders_mcp.models import ToolError as RemindersToolError
 
 
 def test_aio_prompt_list_includes_routing_and_contacts_prompts() -> None:
@@ -182,6 +186,64 @@ def test_apple_prepare_unique_contact_returns_duplicates(monkeypatch) -> None:
 
     assert result.ok is True
     assert result.count == 1
+
+
+def _stub_address_book(monkeypatch, tmp_path, *people: tuple[str, str]) -> None:
+    """Search by substring, and group duplicates with the real Contacts code."""
+    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
+    load_settings.cache_clear()
+    contacts = [
+        ContactDetail(
+            contact_id=f"c{index}", name=name, first_name=name.split(" ", 1)[0], last_name=name.partition(" ")[2],
+            phones=[ContactMethod(label="mobile", value=phone)],
+        )
+        for index, (name, phone) in enumerate(people)
+    ]
+    bridge = AppleContactsBridge(tmp_path)
+    monkeypatch.setattr(bridge, "_iter_all_contacts", lambda: iter(contacts))
+    groups = bridge.find_duplicates()
+    monkeypatch.setattr(tools, "contacts_find_duplicates", lambda: DuplicateContactListResponse(groups=groups, count=len(groups)))
+
+    def search(query, limit):
+        found = [contact for contact in contacts if query.lower() in contact.name.lower()]
+        return SimpleNamespace(contacts=found, count=len(found))
+
+    monkeypatch.setattr(tools, "contacts_search_contacts", search)
+    monkeypatch.setattr(tools, "contacts_get_contact", lambda contact_id, include_note: tools.ContactResponse(
+        contact=next(contact for contact in contacts if contact.contact_id == contact_id),
+    ))
+
+
+@pytest.mark.parametrize("others", [["John Doe"], ["John Doe", "John Roe", "John Poe", "John Lee", "John Kay"]])
+def test_shared_first_name_does_not_block_an_exact_unique_contact(monkeypatch, tmp_path, others) -> None:
+    people = [("John Smith", "+15555550100"), *((name, f"+1555555020{index}") for index, name in enumerate(others))]
+    _stub_address_book(monkeypatch, tmp_path, *people)
+
+    plan = tools.apple_prepare_communication("John Smith")
+    unique = tools.apple_prepare_unique_contact("John Smith")
+
+    assert plan.ok is True
+    assert plan.recommended_target == "+15555550100"
+    assert unique.contact.name == "John Smith"
+
+
+@pytest.mark.parametrize(("query", "people"), [
+    ("John Smith", [("John Smith", "+15555550100"), ("John Smith", "+15555550101"), ("John Doe", "+15555550102"), ("Ann Smith", "+15555550103")]),
+    ("John Smith", [("John Smith", "+15555550100"), ("John  Smith", "+15555550101"), ("John Doe", "+15555550102"), ("Ann Smith", "+15555550103")]),
+    ("John Smith", [("John Smith", "+15555550100"), ("Johnny S", "+15555550100")]),
+    ("John Smith", [("John Smith", "+15555550100"), ("John Smith Jr", "+15555550101")]),
+    ("John", [("John Smith", "+15555550100"), ("John Doe", "+15555550101")]),
+    ("John", [("John", "+15555550100"), ("John Doe", "+15555550101")]),
+])
+def test_contact_with_more_than_one_plausible_match_is_refused(monkeypatch, tmp_path, query, people) -> None:
+    _stub_address_book(monkeypatch, tmp_path, *people)
+
+    plan = tools.apple_prepare_communication(query)
+    unique = tools.apple_prepare_unique_contact(query)
+
+    assert plan.ok is False
+    assert plan.error.error_code == "AMBIGUOUS_CONTACT"
+    assert not isinstance(unique, tools.ContactResponse)
 
 
 def _stub_notes_folders(monkeypatch, tmp_path) -> list[str]:
@@ -821,6 +883,82 @@ def test_explicit_archive_pair_records_non_undoable_move(monkeypatch, workflow_s
     assert (state_file.read_bytes() if state_file.exists() else None) == before
 
 
+@pytest.mark.parametrize("move_fails", [False, True])
+def test_archive_without_a_saved_default_stays_in_the_message_account(monkeypatch, workflow_services, move_fails) -> None:
+    state_file, _ = workflow_services
+    captured = []
+
+    def move_message(message_id, target_mailbox, target_account=None):
+        captured.append((target_mailbox, target_account))
+        if move_fails:
+            return tools.MailErrorResponse(ok=False, error_code="MOVE_FAILED", message="No.")
+        return MoveRecord(message_id=message_id, moved=True, target_mailbox=target_mailbox)
+
+    monkeypatch.setattr(tools, "mail_move_message", move_message)
+
+    preview = tools.apple_preview_archive_message("msg-1")
+    tools.apple_archive_message("msg-1")
+
+    assert preview.summary == "Move 'Project update' from Inbox to B / Archived Mail."
+    assert captured == [("Archived Mail", "B")]
+    assert not state_file.exists()
+
+
+@pytest.mark.parametrize("preview", [False, True])
+def test_archive_never_falls_back_to_another_account(workflow_services, preview) -> None:
+    _, responses = workflow_services
+    responses["mail_list_mailboxes"].mailboxes = [SimpleNamespace(account="A", name="Archive")]
+    tool = tools.apple_preview_archive_message if preview else tools.apple_archive_message
+
+    result = tool("msg-1")
+
+    assert result.ok is False
+    assert result.error.error_code == "ARCHIVE_MAILBOX_NOT_FOUND"
+
+
+@pytest.mark.parametrize(("saved", "expected"), [
+    ({"default_archive_mailbox": "Archive", "default_archive_account": "A"}, ("Archive", "A")),
+    ({"default_archive_mailbox": "Old Mail"}, ("Old Mail", None)),
+    ({"default_archive_account": "A"}, ("Archive", "A")),
+])
+def test_archive_uses_the_default_the_user_saved(monkeypatch, workflow_services, saved, expected) -> None:
+    state_file, _ = workflow_services
+    tools.apple_update_preferences(**saved)
+    before = state_file.read_bytes()
+    captured = []
+
+    def move_message(message_id, target_mailbox, target_account=None):
+        captured.append((target_mailbox, target_account))
+        return MoveRecord(message_id=message_id, moved=True, target_mailbox=target_mailbox)
+
+    monkeypatch.setattr(tools, "mail_move_message", move_message)
+
+    assert tools.apple_archive_message("msg-1").moved is True
+    assert captured == [expected]
+    assert state_file.read_bytes() == before
+
+
+@pytest.mark.parametrize(("env", "arguments", "error_code"), [
+    ({"APPLE_MAIL_MCP_SAFETY_PROFILE": "safe_readonly"}, {}, "SAFETY_POLICY_BLOCK"),
+    ({"APPLE_MAIL_MCP_SAFETY_PROFILE": "safe_manage"}, {"archive_mailbox": "Outbox"}, "SAFETY_POLICY_BLOCK"),
+    ({"APPLE_MAIL_MCP_CONFIRM_ACTIONS": "1"}, {"archive_mailbox": "Trash"}, "CONFIRMATION_UNAVAILABLE"),
+])
+def test_archive_preview_refuses_what_the_archive_would_refuse(monkeypatch, workflow_services, env, arguments, error_code) -> None:
+    from apple_mail_mcp.tools import mail_move_message
+
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    # The real move, on a bridge that cannot reach Mail.
+    monkeypatch.setattr(tools, "mail_move_message", lambda *args, **kwargs: mail_move_message(*args, **kwargs, bridge=SimpleNamespace()))
+
+    preview = tools.apple_preview_archive_message("msg-1", **arguments)
+    archived = tools.apple_archive_message("msg-1", **arguments)
+
+    assert preview.ok is False
+    assert preview.error.error_code == error_code
+    assert preview == archived
+
+
 def test_saved_archive_account_scopes_default_detection(workflow_services) -> None:
     state_file, _ = workflow_services
     tools.apple_update_preferences(default_archive_account="B")
@@ -970,7 +1108,7 @@ def test_apple_archive_message_uses_detected_archive(monkeypatch, tmp_path) -> N
     assert result.moved is True
     assert result.target_mailbox == "Archive"
     preferences = tools.apple_get_preferences().preferences
-    assert (preferences.default_archive_mailbox, preferences.default_archive_account) == ("Archive", "iCloud")
+    assert (preferences.default_archive_mailbox, preferences.default_archive_account) == (None, None)
 
 
 def test_apple_event_collaboration_summary_counts_attendees(monkeypatch) -> None:
@@ -1115,6 +1253,108 @@ def test_summarize_mail_results_reports_mail_error(monkeypatch) -> None:
     monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: MailErrorResponse(ok=False, error_code="MAIL_UNAVAILABLE", message="Mail is not running."))
 
     assert tools._summarize_mail_results("*", 5) == [{"error": "Mail is not running."}]
+
+
+@pytest.fixture
+def briefing_sources(monkeypatch):
+    """Working fakes for everything the briefing and triage tools read."""
+    reminders = [
+        ReminderDetail(reminder_id="open", title="Open", list_id="l", list_name="L"),
+        ReminderDetail(reminder_id="done", title="Done", list_id="l", list_name="L", completed=True),
+    ]
+    monkeypatch.setattr(tools, "calendar_list_events", lambda **kwargs: EventListResponse(events=[], count=0))
+    monkeypatch.setattr(tools, "reminders_list_reminders", lambda limit, include_completed=True: ReminderListItemsResponse(
+        reminders=[item for item in reminders if include_completed or not item.completed], count=0,
+    ))
+    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: MessageSearchResponse())
+    monkeypatch.setattr(tools, "messages_list_conversations", lambda limit, offset: ConversationListResponse(conversations=[], count=0))
+    for name in (
+        "system_status_resource", "system_context_resource", "system_settings_resource", "calendar_events_today_resource",
+        "reminders_today_resource", "messages_unread_resource", "notes_recent_resource", "files_recent_resource", "files_recent_locations_resource",
+    ):
+        monkeypatch.setattr(tools, name, lambda: "{}")
+    monkeypatch.setattr(tools, "apple_overview_resource", lambda: json.dumps({"health": {}}))
+
+
+_BRIEFINGS = ["apple_generate_daily_briefing", "apple_generate_weekly_briefing", "apple_triage_communications_task"]
+
+
+@pytest.mark.parametrize("tool_name", _BRIEFINGS)
+def test_briefing_with_every_source_is_not_marked_incomplete(briefing_sources, tool_name) -> None:
+    payload = getattr(tools, tool_name)()
+
+    assert payload["failed_sources"] == []
+    assert "ncomplete" not in payload["summary"]
+
+
+def test_weekly_briefing_leaves_out_completed_reminders(briefing_sources) -> None:
+    payload = tools.apple_generate_weekly_briefing()
+
+    assert [item["reminder_id"] for item in payload["reminders"]] == ["open"]
+
+
+def test_weekly_briefing_names_the_sources_that_failed(monkeypatch, briefing_sources) -> None:
+    def context_unavailable() -> str:
+        raise RuntimeError("no context")
+
+    monkeypatch.setattr(tools, "calendar_list_events", lambda **kwargs: tools.CalendarErrorResponse(
+        error=tools.CalendarToolError(error_code="PERMISSION_DENIED", message="No Calendar access.", suggestion="Allow Calendar."),
+    ))
+    monkeypatch.setattr(tools, "reminders_list_reminders", lambda **kwargs: tools.RemindersErrorResponse(
+        error=RemindersToolError(error_code="HELPER_FAILED", message="No Reminders."),
+    ))
+    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: tools.MailErrorResponse(ok=False, error_code="MAIL_DOWN", message="No Mail."))
+    monkeypatch.setattr(tools, "system_context_resource", context_unavailable)
+
+    payload = tools.apple_generate_weekly_briefing()
+
+    assert payload["failed_sources"] == [
+        {"source": "calendar", "error_code": "PERMISSION_DENIED", "message": "No Calendar access.", "suggestion": "Allow Calendar."},
+        {"source": "reminders", "error_code": "HELPER_FAILED", "message": "No Reminders.", "suggestion": None},
+        {"source": "mail", "error_code": "MAIL_DOWN", "message": "No Mail.", "suggestion": None},
+        {"source": "system", "error_code": "RuntimeError", "message": "no context", "suggestion": None},
+    ]
+    assert "incomplete" in payload["summary"]
+    assert "calendar, reminders, mail, system" in payload["summary"]
+    assert payload["calendar_events"] == payload["reminders"] == []
+
+
+def test_daily_briefing_names_the_sources_that_failed(monkeypatch, briefing_sources) -> None:
+    def no_calendar() -> str:
+        raise RuntimeError("no calendar")
+
+    monkeypatch.setattr(tools, "calendar_events_today_resource", no_calendar)
+    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: tools.MailErrorResponse(ok=False, error_code="MAIL_DOWN", message="No Mail."))
+
+    payload = tools.apple_generate_daily_briefing()
+
+    assert [(item["source"], item["message"]) for item in payload["failed_sources"]] == [("calendar", "no calendar"), ("mail", "No Mail.")]
+    assert "incomplete" in payload["summary"]
+    assert payload["today"]["calendar_today"]["ok"] is False
+
+
+def test_briefings_name_calendars_that_could_not_be_read(monkeypatch, briefing_sources) -> None:
+    # SimpleNamespace: calendar event lists only gain this field in Apple-Calendar-MCP 1.4.0.
+    monkeypatch.setattr(tools, "calendar_list_events", lambda **kwargs: SimpleNamespace(events=[], unread_calendars=["Work", "Family"]))
+    monkeypatch.setattr(tools, "calendar_events_today_resource", lambda: json.dumps({"events": [], "unread_calendars": ["Work", "Family"]}))
+
+    for tool in (tools.apple_generate_daily_briefing, tools.apple_generate_weekly_briefing):
+        payload = tool()
+        assert [item["source"] for item in payload["failed_sources"]] == ["calendar"]
+        assert "Work, Family" in payload["failed_sources"][0]["message"]
+        assert "incomplete" in payload["summary"]
+
+
+def test_triage_names_the_sources_that_failed(monkeypatch, briefing_sources) -> None:
+    error = {"error_code": "FULL_DISK_ACCESS", "message": "Cannot read chat.db.", "suggestion": "Grant Full Disk Access."}
+    monkeypatch.setattr(tools, "messages_unread_resource", lambda: json.dumps({"ok": False, **error}))
+    monkeypatch.setattr(tools, "messages_list_conversations", lambda limit, offset: tools.MessagesErrorResponse(error=tools.MessagesToolError(**error)))
+
+    payload = tools.apple_triage_communications_task()
+
+    assert payload["failed_sources"] == [{"source": "messages", **error}]
+    assert "incomplete" in payload["summary"]
+    assert payload["recent_conversations"] == []
 
 
 def test_apple_get_prompt_reports_input_required(monkeypatch) -> None:
@@ -1346,6 +1586,80 @@ def test_follow_up_keeps_what_it_created_when_history_cannot_be_saved(monkeypatc
     assert len(result.warnings) == 2
     assert "The reminder was created; do not create it again." in result.warnings[0]
     assert "The note was created; do not create it again." in result.warnings[1]
+
+
+@pytest.fixture
+def follow_up_message(monkeypatch):
+    monkeypatch.setattr(tools, "mail_get_message", lambda message_id: SimpleNamespace(
+        message_id=message_id, subject="Project update", sender="alice@example.com", date_received="2026-04-01 09:00:00", to=[], cc=[], body_text="Hello",
+    ))
+
+
+def _fail_reminder(monkeypatch) -> None:
+    monkeypatch.setattr(tools, "reminders_create_reminder", lambda **kwargs: tools.RemindersErrorResponse(
+        error=RemindersToolError(error_code="HELPER_FAILED", message="Reminders is unavailable.", suggestion="Open Reminders."),
+    ))
+
+
+def _fail_note(monkeypatch) -> None:
+    monkeypatch.setattr(tools, "notes_create_note", lambda **kwargs: tools.NotesErrorResponse(
+        error=NotesToolError(error_code="NOTES_FAILED", message="Notes is unavailable.", suggestion="Open Notes."),
+    ))
+
+
+def test_follow_up_fails_when_nothing_was_saved(monkeypatch, stub_writes, follow_up_message) -> None:
+    _fail_reminder(monkeypatch)
+    _fail_note(monkeypatch)
+
+    async def run():
+        async with Client(tools.mcp) as client:
+            return await client.call_tool("apple_capture_follow_up_from_mail", {"message_id": "msg-1"})
+
+    response = asyncio.run(run())
+
+    assert response.is_error is True
+    error = response.structured_content["result"]["error"]
+    assert error["error_code"] == "FOLLOW_UP_NOT_SAVED"
+    assert "Reminders is unavailable." in error["message"]
+    assert "Notes is unavailable." in error["message"]
+    assert "Open Reminders. Open Notes." in error["suggestion"]
+
+
+def test_follow_up_fails_when_the_only_requested_item_was_not_saved(monkeypatch, stub_writes, follow_up_message) -> None:
+    _fail_note(monkeypatch)
+
+    result = tools.apple_capture_follow_up_from_mail("msg-1", create_reminder=False)
+
+    assert result.ok is False
+    assert result.error.error_code == "FOLLOW_UP_NOT_SAVED"
+
+
+def test_follow_up_with_nothing_requested_is_an_error(stub_writes, follow_up_message) -> None:
+    result = tools.apple_capture_follow_up_from_mail("msg-1", create_reminder=False, create_note=False)
+
+    assert result.ok is False
+    assert "Set create_reminder or create_note to true" in result.error.suggestion
+
+
+@pytest.mark.parametrize(("fail", "saved", "missing"), [(_fail_note, "reminder", "note"), (_fail_reminder, "note", "reminder")])
+def test_follow_up_labels_a_partial_result(monkeypatch, stub_writes, follow_up_message, fail, saved, missing) -> None:
+    fail(monkeypatch)
+
+    result = tools.apple_capture_follow_up_from_mail("msg-1")
+
+    assert result.ok is True
+    assert result.partial is True
+    assert getattr(result, saved) is not None
+    assert getattr(result, missing) is None
+    assert f"The {missing} was not saved" in result.warnings[-1]
+    assert f"create_{saved}=false" in result.warnings[-1]
+
+
+def test_complete_follow_up_is_not_partial(stub_writes, follow_up_message) -> None:
+    result = tools.apple_capture_follow_up_from_mail("msg-1")
+
+    assert result.partial is False
+    assert result.warnings == []
 
 
 def test_undo_that_changed_nothing_is_not_reported_as_undone(monkeypatch, stub_writes) -> None:

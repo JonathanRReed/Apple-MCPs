@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -93,6 +94,18 @@ class BumpVersionTests(unittest.TestCase):
             with self.assertRaisesRegex(bump_version.VersionError, "config versions"):
                 bump_version.plan_edits("1.2.4", root)
             self.assertEqual((root / "AppleMCPCommon" / "pyproject.toml").read_text(), before)
+
+
+class ReleaseWorkflowTests(unittest.TestCase):
+    def test_nothing_is_published_before_the_assets_are_attested(self) -> None:
+        workflow = (SCRIPTS.parent / ".github" / "workflows" / "release.yml").read_text()
+        needs = {
+            job: re.findall(r"[a-z-]+", value)
+            for job, value in re.findall(r"^  ([a-z-]+):\n(?:    .*\n|\n)*?    needs: (.+)$", workflow, re.MULTILINE)
+        }
+        self.assertIn("attest-release-assets", needs["publish-common"])
+        for job, previous in (("publish-domains", "publish-common"), ("publish-unified", "publish-domains"), ("github-release", "publish-unified"), ("publish-registry", "github-release")):
+            self.assertIn(previous, needs[job])
 
 
 class ReleaseCheckTests(unittest.TestCase):

@@ -111,15 +111,22 @@ jobs:
         run: uv run --no-sync ty check
 
   test:
-    name: Pytest (${{ matrix.os }})
+    # Branch protection requires "Pytest (macos-15)" and "Pytest (ubuntu-latest)" by name.
+    name: Pytest (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - macos-15
-          - ubuntu-latest
+        # Only "include": next to an "os" list, the 3.15 entry would replace the macos-15 one.
+        include:
+          - name: macos-15
+            os: macos-15
+          - name: ubuntu-latest
+            os: ubuntu-latest
+          - name: macos-15, Python 3.15
+            os: macos-15
+            python: "3.15"
 
     steps:
       - name: Check out repo
@@ -131,6 +138,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+          python-version: ${{ matrix.python }}
 
       - name: Sync workspace (with dev extras)
         run: uv sync --all-packages --all-extras

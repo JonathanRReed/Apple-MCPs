@@ -436,3 +436,33 @@ def test_a_stop_outside_the_walk_ends_like_a_timeout_and_not_like_a_failure(tmp_
     )
     result = subprocess.run([sys.executable, "-c", program, source, str(tmp_path)], capture_output=True, text=True, timeout=30)
     assert (result.returncode, result.stdout, result.stderr) == (-signal.SIGTERM, '"found"\n', "")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Finder tags require macOS")
+def test_tag_changes_start_no_process_and_xattr_agrees(monkeypatch, tmp_path) -> None:
+    target = tmp_path / "Résumé 1.txt"
+    target.touch()
+    bridge = FilesBridge((tmp_path,))
+    name = "com.apple.metadata:_kMDItemUserTags"
+    many = [f"Tag {number}" for number in range(400)]
+    with monkeypatch.context() as patch:
+        patch.setattr(subprocess, "Popen", lambda *args, **kwargs: pytest.fail("started a process"))
+        assert bridge.get_tags(str(target))[1] == []
+        assert bridge.set_tags(str(target), ["Work", "Été", "Work"])[1] == ["Work", "Été"]
+        assert bridge.add_tags(str(target), many)[1] == ["Work", "Été", *many]
+        assert bridge.remove_tags(str(target), many)[1] == ["Work", "Été"]
+    stored = subprocess.check_output(["/usr/bin/xattr", "-px", name, str(target)], text=True)
+    assert plistlib.loads(bytes.fromhex(stored)) == ["Work", "Été"]
+    assert bridge.set_tags(str(target), [])[1] == []
+    assert bridge.set_tags(str(target), [])[1] == []
+    assert name not in subprocess.check_output(["/usr/bin/xattr", str(target)], text=True)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Finder tags require macOS")
+def test_tag_change_that_macos_refuses_is_an_error(tmp_path) -> None:
+    target = tmp_path / "read-only.txt"
+    target.touch()
+    target.chmod(0o444)
+    with pytest.raises(FilesBridgeError) as failure:
+        FilesBridge((tmp_path,)).set_tags(str(target), ["Work"])
+    assert failure.value.error_code == "COMMAND_FAILED" and "Permission denied" in failure.value.message

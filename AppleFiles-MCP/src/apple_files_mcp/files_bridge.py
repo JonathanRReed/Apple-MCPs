@@ -98,7 +98,7 @@ class FilesBridge:
             size_bytes=None if is_directory else metadata.st_size,
             modified_at=_iso_timestamp(metadata.st_mtime),
             extension=path.suffix.lower() or None,
-            tags=[],
+            tags=self._listed_tags(path),
             is_icloud=self._is_icloud_path(path),
             location_kind=self._location_kind(path),
         )
@@ -132,7 +132,27 @@ class FilesBridge:
             raise
         if not raw:
             return []
-        payload = bytes.fromhex("".join(raw.split()))
+        return self._decode_tags(bytes.fromhex("".join(raw.split())), path)
+
+    def _listed_tags(self, path: Path) -> list[str] | None:
+        """Finder tags read with one system call, or None when they could not be read."""
+        if sys.platform != "darwin":
+            return None
+        getxattr = ctypes.CDLL(None, use_errno=True).getxattr
+        getxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+        getxattr.restype = ctypes.c_ssize_t
+        buffer = ctypes.create_string_buffer(65536)
+        no_follow = 1  # XATTR_NOFOLLOW: a link must not reveal the tags of a file outside the allowed roots.
+        size = getxattr(os.fsencode(path), b"com.apple.metadata:_kMDItemUserTags", buffer, len(buffer), 0, no_follow)
+        if size < 0:
+            return [] if ctypes.get_errno() == errno.ENOATTR else None
+        try:
+            return self._decode_tags(buffer.raw[:size], path)
+        except FilesBridgeError:
+            return None
+
+    @staticmethod
+    def _decode_tags(payload: bytes, path: Path) -> list[str]:
         try:
             values = plistlib.loads(payload)
         except Exception as exc:
@@ -287,6 +307,9 @@ class FilesBridge:
                     continue
                 raise
             for modified_ts, path_text in candidates:
+                if modified_ts is None:
+                    skipped_roots.append(SkippedRoot(path=path_text, reason="error"))
+                    continue
                 newest_by_path[path_text] = max(modified_ts, newest_by_path.get(path_text, modified_ts))
         entries: list[FileEntry] = []
         newest = heapq.nlargest(limit, ((modified_ts, path) for path, modified_ts in newest_by_path.items()))
@@ -297,7 +320,7 @@ class FilesBridge:
                 continue
         return entries, skipped_roots
 
-    def _recent_files_for_root(self, root: Path) -> list[tuple[int, str]]:
+    def _recent_files_for_root(self, root: Path) -> list[tuple[int | None, str]]:
         scanner = Path(__file__).with_name("_recent_files_scan.py")
         try:
             completed = subprocess.run(

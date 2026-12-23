@@ -36,7 +36,7 @@ class FileEntry(BaseModel):
     size_bytes: int | None = None
     modified_at: str | None = None
     extension: str | None = None
-    tags: list[str] = Field(default_factory=list)
+    tags: list[str] | None = Field(default=None, description="Finder tags; null when they could not be read")
     is_icloud: bool = False
     location_kind: str = "local"
 
@@ -49,7 +49,7 @@ class FileListResponse(BaseModel):
 
 
 class SkippedRoot(BaseModel):
-    path: str
+    path: str = Field(description="An allowed root, or a folder inside one, that could not be read")
     reason: Literal["timeout", "error"]
 
 

@@ -96,6 +96,7 @@ from apple_calendar_mcp.tools import (
     calendar_permission_guide as standalone_calendar_permission_guide,
 )
 from apple_calendar_mcp.tools import mcp as calendar_server
+from apple_contacts_mcp.contacts_bridge import describe_candidates
 from apple_contacts_mcp.models import ContactMethod, ContactResponse, CreateContactResponse, DeleteContactResponse, DuplicateContactListResponse
 from apple_contacts_mcp.models import ErrorResponse as ContactsErrorResponse
 from apple_contacts_mcp.tools import (
@@ -1116,7 +1117,7 @@ def _resolve_contact_for_communication(recipient: str) -> tuple[Any | None, Appl
     if search_result.count > 1:
         return None, _apple_error_response(
             "AMBIGUOUS_CONTACT",
-            f"Multiple contacts matched '{recipient}'.",
+            describe_candidates(recipient, search_result.contacts),
             "Call contacts_search_contacts first, then use a specific contact.",
         )
     detail = contacts_get_contact(search_result.contacts[0].contact_id, include_note=False)
@@ -2586,7 +2587,7 @@ def apple_prepare_unique_contact(query: Annotated[str, Field(description="Contac
     if duplicates:
         return DuplicateContactListResponse(groups=duplicates, count=len(duplicates))
     if search_result.count > 1:
-        return _apple_error_response("AMBIGUOUS_CONTACT", f"Multiple contacts matched '{query}'.", "Refine the contact name or contact_id.")
+        return _apple_error_response("AMBIGUOUS_CONTACT", describe_candidates(query, search_result.contacts), "Refine the contact name or contact_id.")
     detail = contacts_get_contact(search_result.contacts[0].contact_id, include_note=False)
     if isinstance(detail, ContactsErrorResponse):
         return _apple_error_response(detail.error.error_code, detail.error.message, detail.error.suggestion)

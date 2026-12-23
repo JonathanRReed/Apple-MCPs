@@ -246,6 +246,15 @@ def test_contact_with_more_than_one_plausible_match_is_refused(monkeypatch, tmp_
     assert not isinstance(unique, tools.ContactResponse)
 
 
+def test_an_ambiguous_recipient_error_names_the_candidates(monkeypatch, tmp_path) -> None:
+    _stub_address_book(monkeypatch, tmp_path, ("Johnny Smith", "+15555550100"), ("Ann Johnson", "+15555550101"))
+
+    for result in (tools.apple_prepare_communication("John"), tools.apple_prepare_unique_contact("John")):
+        assert result.error.error_code == "AMBIGUOUS_CONTACT"
+        assert "Johnny Smith" in result.error.message
+        assert "Ann Johnson" in result.error.message
+
+
 def _stub_notes_folders(monkeypatch, tmp_path) -> list[str]:
     """Notes with one account and no folders; returns the names of folders created through the tool."""
     monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))

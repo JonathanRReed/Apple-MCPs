@@ -523,6 +523,11 @@ def test_send_and_forward_verify_recipients_before_sending(name, tmp_path):
     assert "RECIPIENT_MISMATCH" in mismatch.stderr
 
 
+def test_the_script_hands_over_the_whole_body():
+    code = (SCRIPTS / "get_message.applescript").read_text()
+    assert "50000" not in code
+
+
 TEXT_SCRIPTS = (
     "search_messages.applescript", "get_message.applescript", "list_mailboxes.applescript", "compose_draft.applescript",
     "send_message.applescript", "reply_message.applescript", "forward_message.applescript",

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from email.utils import getaddresses
 from importlib.resources import as_file, files
+from itertools import zip_longest
 from math import ceil, isfinite
 from pathlib import Path
 from re import sub
@@ -31,6 +32,7 @@ from apple_mcp_common.apple_events import classify_apple_event_error
 FIELD_SEPARATOR = "\x1f"
 LIST_SEPARATOR = "\x1d"
 RECORD_SEPARATOR = "\x1e"
+BODY_PAGE_CHARACTERS = 50_000
 
 
 class MailBridgeError(Exception):
@@ -192,7 +194,7 @@ def _parse_bool(value: str) -> bool:
     return value.strip().lower() == "true"
 
 
-def _parse_received_at(value: str) -> float | None:
+def _parse_number(value: str) -> float | None:
     try:
         epoch = float(value)
     except ValueError:
@@ -276,6 +278,16 @@ def _split_list(raw: str) -> list[str]:
     if not raw:
         return []
     return [_restore_text(item) for item in raw.split(LIST_SEPARATOR) if item]
+
+
+def _attachment_records(names: str, types: str, sizes: str) -> list[AttachmentRecord]:
+    """Pair up Mail's three lists. An unnamed attachment is left out, as nothing can refer to it."""
+    records = []
+    for name, mime_type, size in zip_longest(*(raw.split(LIST_SEPARATOR) for raw in (names, types, sizes)), fillvalue=""):
+        if name:
+            size_bytes = _parse_number(size)
+            records.append(AttachmentRecord(_restore_text(name), _restore_text(mime_type) or None, None if size_bytes is None else int(size_bytes)))
+    return records
 
 
 class AppleMailBridge:
@@ -405,7 +417,7 @@ class AppleMailBridge:
                 preview=preview,
             )
             if len(row) > 8:
-                message.set_received_at(_parse_received_at(row[8]))
+                message.set_received_at(_parse_number(row[8]))
             found.setdefault(message.message_id, message)
         newest = sorted(found.values(), key=lambda item: item.received_at if item.received_at is not None else float("-inf"), reverse=True)
         page = MessagePage(newest[:limit])
@@ -413,7 +425,7 @@ class AppleMailBridge:
         page.gaps = tuple(gaps)
         return page
 
-    def get_message(self, message_id: str) -> MessageRecord:
+    def get_message(self, message_id: str, body_offset: int = 0) -> MessageRecord:
         account, mailbox, apple_id = decode_message_id(message_id)
         raw = self._run_script("get_message.applescript", [account, mailbox, apple_id])
         rows = _split_records(raw)
@@ -426,7 +438,9 @@ class AppleMailBridge:
 
         account_name, mailbox_name, apple_id, subject, sender, to_raw, cc_raw, date_received, is_read, body_text, attachments_raw = row[:11]
         restored_body_text = _restore_text(body_text)
-        attachments = [AttachmentRecord(name=name) for name in _split_list(attachments_raw)]
+        body_page = restored_body_text[body_offset : body_offset + BODY_PAGE_CHARACTERS]
+        next_offset = body_offset + len(body_page)
+        truncated = next_offset < len(restored_body_text)
         message = MessageRecord(
             message_id=encode_message_id(_restore_text(account_name), _restore_text(mailbox_name), apple_id),
             subject=_restore_text(subject),
@@ -438,12 +452,14 @@ class AppleMailBridge:
             preview=restored_body_text[:240],
             to=_split_list(to_raw),
             cc=_split_list(cc_raw),
-            body_text=restored_body_text,
-            attachments=attachments,
+            body_text=body_page,
+            attachments=_attachment_records(attachments_raw, *(row[13:15] if len(row) > 14 else ("", ""))),
             body_unavailable=len(row) > 12 and _parse_bool(row[12]),
+            body_truncated=truncated,
+            body_next_offset=next_offset if truncated else None,
         )
         if len(row) > 11:
-            message.set_received_at(_parse_received_at(row[11]))
+            message.set_received_at(_parse_number(row[11]))
         return message
 
     def reply_recipients(self, message_id: str, reply_all: bool) -> tuple[list[str], list[str]]:

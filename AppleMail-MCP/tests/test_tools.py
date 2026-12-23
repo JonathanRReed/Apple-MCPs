@@ -63,7 +63,7 @@ class FakeBridge:
             )
         ][:limit])
 
-    def get_message(self, message_id: str) -> MessageRecord:
+    def get_message(self, message_id: str, body_offset: int = 0) -> MessageRecord:
         return MessageRecord(
             message_id=message_id,
             subject="Project update",
@@ -366,7 +366,7 @@ def test_subjectless_thread_archive_only_moves_anchor(subject):
         def __init__(self):
             self.moved = []
 
-        def get_message(self, message_id):
+        def get_message(self, message_id, body_offset=0):
             record = super().get_message(message_id)
             record.subject = subject
             return record

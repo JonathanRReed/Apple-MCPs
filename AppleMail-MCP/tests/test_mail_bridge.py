@@ -721,3 +721,34 @@ def test_a_thread_that_was_not_read_in_full_is_not_archived(monkeypatch) -> None
 
     assert result.error_code == "THREAD_ARCHIVE_FAILED" and "(-10000)" in result.suggestion
     assert "move_message.applescript" not in calls
+
+
+def test_a_long_body_says_it_was_cut_and_can_be_read_to_the_end(monkeypatch) -> None:
+    body = "".join(f"{number:05d}\U0001f600" for number in range(18_000))
+    bridge = AppleMailBridge()
+    monkeypatch.setattr(bridge, "_run_script", lambda name, args: GET_MESSAGE_ROW.replace("Body", body))
+
+    first = mail_get_message(MESSAGE_ID, bridge=bridge)
+    assert (len(first.body_text), first.body_truncated, first.body_next_offset) == (50_000, True, 50_000)
+
+    text, page = first.body_text, first
+    while page.body_truncated:
+        page = mail_get_message(MESSAGE_ID, body_offset=page.body_next_offset, bridge=bridge)
+        text += page.body_text
+    assert text == body
+    assert page.body_next_offset is None and page.preview == body[:240]
+    assert mail_get_message(MESSAGE_ID, body_offset=-1, bridge=bridge).error_code == "INVALID_INPUT"
+
+
+def test_get_message_lists_attachment_types_and_sizes(monkeypatch) -> None:
+    def attachments(names, types, sizes):
+        row = GET_MESSAGE_ROW.removesuffix("\x1e") + "\x1f".join([names, "100", "false", types, sizes])
+        bridge = AppleMailBridge()
+        monkeypatch.setattr(bridge, "_run_script", lambda name, args: row)
+        return [(item.name, item.mime_type, item.size_bytes) for item in mail_get_message(MESSAGE_ID, bridge=bridge).attachments]
+
+    assert attachments("a.pdf\x1d\x1db.png", "application/pdf\x1dtext/plain\x1d", "12\x1d3\x1d4.5E+3") == [
+        ("a.pdf", "application/pdf", 12), ("b.png", None, 4500),
+    ]
+    # Mail can fail to give the types while it still gives the names.
+    assert attachments("a.pdf\x1db.png", "", "") == [("a.pdf", None, None), ("b.png", None, None)]

@@ -54,6 +54,14 @@ on joinRecipientAddresses(recipientItems, separatorValue)
     return my joinText(addresses, separatorValue)
 end joinRecipientAddresses
 
+on joinValues(theValues, separatorValue)
+    set safeValues to {}
+    repeat with theValue in theValues
+        set end of safeValues to my sanitizeText(contents of theValue)
+    end repeat
+    return my joinText(safeValues, separatorValue)
+end joinValues
+
 on boolText(flagValue)
     if flagValue then
         return "true"
@@ -184,24 +192,25 @@ on run argv
                 set rawBody to content of targetMessage
                 if rawBody is not missing value then
                     set bodyText to my sanitizeText(rawBody)
-                    if (count characters of bodyText) > 50000 then
-                        set bodyText to text 1 thru 50000 of bodyText
-                    end if
                 end if
             end timeout
         on error
             set bodyUnavailable to true
         end try
 
-        set attachmentNames to {}
+        -- Mail can fail to give a type or size, which must not cost the names.
+        set {attachmentNames, attachmentTypes, attachmentSizes} to {{}, {}, {}}
         try
-            repeat with theAttachment in mail attachments of targetMessage
-                set end of attachmentNames to my sanitizeText(name of theAttachment)
-            end repeat
+            set attachmentNames to name of every mail attachment of targetMessage
         end try
-        set attachmentText to my joinText(attachmentNames, listSeparator)
+        try
+            set attachmentTypes to MIME type of every mail attachment of targetMessage
+        end try
+        try
+            set attachmentSizes to file size of every mail attachment of targetMessage
+        end try
 
-        set rowText to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxName) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & toAddresses & fieldSeparator & ccAddresses & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & bodyText & fieldSeparator & attachmentText & fieldSeparator & dateEpoch & fieldSeparator & my boolText(bodyUnavailable)
+        set rowText to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(mailboxName) & fieldSeparator & my sanitizeText(appleId) & fieldSeparator & subjectText & fieldSeparator & senderText & fieldSeparator & toAddresses & fieldSeparator & ccAddresses & fieldSeparator & dateText & fieldSeparator & my boolText(isRead) & fieldSeparator & bodyText & fieldSeparator & my joinValues(attachmentNames, listSeparator) & fieldSeparator & dateEpoch & fieldSeparator & my boolText(bodyUnavailable) & fieldSeparator & my joinValues(attachmentTypes, listSeparator) & fieldSeparator & my joinValues(attachmentSizes, listSeparator)
         return rowText & recordSeparator
     end tell
 end run

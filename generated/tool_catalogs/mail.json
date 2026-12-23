@@ -242,13 +242,15 @@
         "mail get message"
       ],
       "argument_summary": [
-        "message_id: string (required)"
+        "message_id: string (required)",
+        "body_offset: integer (optional)"
       ],
-      "description": "Fetch a single Apple Mail message by message_id.",
+      "description": "Fetch one Apple Mail message by message_id, with its attachment names, types and sizes. A body longer than 50,000 characters comes in parts: see body_truncated.",
       "domain": "mail",
       "example_calls": [
         {
           "arguments": {
+            "body_offset": 1,
             "message_id": "example_message_id"
           },
           "tool": "mail_get_message"
@@ -266,10 +268,22 @@
         "thread",
         "message",
         "fetch",
-        "single"
+        "one",
+        "its",
+        "attachment",
+        "names",
+        "nam",
+        "types",
+        "typ",
+        "sizes",
+        "siz",
+        "body",
+        "longer",
+        "than",
+        "000"
       ],
       "title": "Get Email",
-      "usage_intent": "Fetch a single Apple Mail message by message_id."
+      "usage_intent": "Fetch one Apple Mail message by message_id, with its attachment names, types and sizes. A body longer than 50,000 characters comes in parts: see body_truncated."
     },
     {
       "aliases": [

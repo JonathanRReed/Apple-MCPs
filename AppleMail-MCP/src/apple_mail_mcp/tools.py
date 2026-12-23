@@ -226,8 +226,8 @@ def mail_search_messages_tool(
     return MessageSearchResponse(results=page, count=len(page), has_more=page.has_more, partial=bool(page.gaps), not_searched=list(page.gaps))
 
 
-def mail_get_message_tool(bridge: AppleMailBridge, message_id: str) -> MessageRecord:
-    return bridge.get_message(message_id)
+def mail_get_message_tool(bridge: AppleMailBridge, message_id: str, body_offset: int = 0) -> MessageRecord:
+    return bridge.get_message(message_id, body_offset=body_offset)
 
 
 def _attachment_root_help() -> str:
@@ -754,11 +754,15 @@ def mail_search_messages(
 
 def mail_get_message(
     message_id: str,
+    body_offset: int | str = 0,
     *,
     bridge: AppleMailBridge | None = None,
 ) -> MessageRecord | ErrorResponse:
     try:
-        return mail_get_message_tool(bridge or AppleMailBridge(), message_id=message_id)
+        offset = _coerce_int_arg("body_offset", body_offset, minimum=0)
+        return mail_get_message_tool(bridge or AppleMailBridge(), message_id=message_id, body_offset=offset)
+    except ValueError as exc:
+        return _invalid_input(exc)
     except MailBridgeError as exc:
         return error_response("MESSAGE_LOOKUP_FAILED", str(exc), exc.suggestion)
 
@@ -1176,12 +1180,15 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_get_message",
         title="Get Email",
-        description="Fetch a single Apple Mail message by message_id.",
+        description="Fetch one Apple Mail message by message_id, with its attachment names, types and sizes. A body longer than 50,000 characters comes in parts: see body_truncated.",
         annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )
-    def mail_get_message_registered(message_id: Annotated[str, Field(description=_MESSAGE_ID)]) -> MessageRecord | ErrorResponse:
-        return mail_get_message(message_id=message_id, bridge=mail_bridge)
+    def mail_get_message_registered(
+        message_id: Annotated[str, Field(description=_MESSAGE_ID)],
+        body_offset: Annotated[int | str, Field(description="Where in the body to start. Pass body_next_offset from the previous call to read on.")] = 0,
+    ) -> MessageRecord | ErrorResponse:
+        return mail_get_message(message_id=message_id, body_offset=body_offset, bridge=mail_bridge)
 
     @mcp.tool(
         name="mail_get_thread",

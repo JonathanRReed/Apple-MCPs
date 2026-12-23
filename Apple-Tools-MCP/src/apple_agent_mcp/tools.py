@@ -1292,8 +1292,8 @@ def mail_search_messages(
     )
 
 
-def mail_get_message(message_id: str) -> MailMessageRecord | MailErrorResponse:
-    return _mail_get_message(message_id=message_id)
+def mail_get_message(message_id: str, body_offset: int | str = 0) -> MailMessageRecord | MailErrorResponse:
+    return _mail_get_message(message_id=message_id, body_offset=body_offset)
 
 
 def mail_get_thread(message_id: str, limit: int | str = 25) -> MailThreadRecord | MailErrorResponse:

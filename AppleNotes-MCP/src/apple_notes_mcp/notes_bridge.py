@@ -67,6 +67,10 @@ class AppleNotesBridge:
             raise NotesBridgeError("INVALID_SCRIPT_OUTPUT", "The get_note AppleScript did not return a note object.", "Inspect the AppleScript output and try again.")
         note_id = str(raw_note.get("note_id", note_id))
         detail = self._normalize_detail(raw_note, body_html_override=self._body_html_cache.get(note_id))
+        # Text without a body means the body read failed, even if Notes raised no error.
+        detail.body_read_failed = bool(raw_note.get("body_read_failed")) or bool(
+            self._optional_text(raw_note.get("plaintext")) and not self._optional_text(raw_note.get("body_html"))
+        )
         detail.attachments = self.list_attachments(note_id)
         detail.attachment_count = len(detail.attachments)
         return detail
@@ -140,6 +144,8 @@ class AppleNotesBridge:
                     "Changing this note's title, body, or tags would rewrite its body and could lose attachments.",
                     "Edit its content in Notes.app. Moving the note to another folder is still supported.",
                 )
+            if not body_html:
+                self._require_readable_body(current)
         prepared_body_html = body_html
         if title is not None:
             body_source = body_html
@@ -168,9 +174,18 @@ class AppleNotesBridge:
 
     def append_to_note(self, note_id: str, body_html: str) -> NoteDetail:
         current = self.get_note(note_id)
+        self._require_readable_body(current)
         existing_html = current.body_html or self._html_from_plaintext(current.plaintext)
         combined_html = existing_html + body_html
         return self.update_note(note_id, title=current.title, body_html=combined_html)
+
+    def _require_readable_body(self, note: NoteDetail) -> None:
+        if note.body_read_failed:
+            raise NotesBridgeError(
+                "NOTE_BODY_UNREADABLE",
+                "Notes did not return this note's current body, so saving would overwrite it. Nothing was changed.",
+                "Open the note in Notes.app, unlock it or let it finish syncing, then retry.",
+            )
 
     def delete_note(self, note_id: str) -> bool:
         payload = self._run_script("delete_note.applescript", note_id)

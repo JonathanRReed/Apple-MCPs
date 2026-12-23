@@ -331,3 +331,68 @@ def test_create_folder_script_scopes_parent_lookup_to_target_account() -> None:
 
     assert "repeat with fld in folders of targetAccount" in source
     assert "folder id parentFolderId" not in source
+
+
+def _bridge_with_note(monkeypatch, **fields) -> tuple[AppleNotesBridge, list[tuple[str, ...]]]:
+    bridge = AppleNotesBridge(Path("/tmp/scripts"))
+    writes: list[tuple[str, ...]] = []
+
+    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
+        if script_name == "get_note.applescript":
+            return {"found": True, "note": _note_payload("note-1", "Packing list") | fields}
+        if script_name == "list_attachments.applescript":
+            return {"items": []}
+        assert script_name == "update_note.applescript"
+        writes.append(args)
+        return {"note": _note_payload("note-1", "Packing list") | {"body_html": args[2]}}
+
+    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+    monkeypatch.setattr(bridge, "_folder_by_id", lambda folder_id: None)
+    return bridge, writes
+
+
+UNREAD_BODIES = [
+    {"body_read_failed": True},
+    {"body_read_failed": True, "plaintext": "Packing list\nsocks"},
+    {"body_read_failed": False, "plaintext": "Packing list\nsocks"},
+]
+
+
+@pytest.mark.parametrize("fields", UNREAD_BODIES)
+@pytest.mark.parametrize("cached", [None, "<div>Older text</div>"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda bridge: bridge.append_to_note("note-1", "<div>new</div>"),
+        lambda bridge: bridge.update_note("note-1", title="Renamed"),
+        lambda bridge: bridge.update_note("note-1", tags=["travel"]),
+    ],
+    ids=["append", "rename", "tag"],
+)
+def test_changes_that_keep_the_body_refuse_when_it_could_not_be_read(monkeypatch, fields, cached, change) -> None:
+    bridge, writes = _bridge_with_note(monkeypatch, **fields)
+    if cached:
+        bridge._body_html_cache["note-1"] = cached
+
+    with pytest.raises(NotesBridgeError) as failure:
+        change(bridge)
+
+    assert failure.value.error_code == "NOTE_BODY_UNREADABLE"
+    assert writes == []
+
+
+def test_append_still_works_on_a_readable_or_empty_note(monkeypatch) -> None:
+    bridge, writes = _bridge_with_note(monkeypatch, body_html="<div>Packing list</div><div>socks</div>", plaintext="Packing list\nsocks", body_read_failed=False)
+    bridge.append_to_note("note-1", "<div>new</div>")
+    assert writes[0][2] == "<div>Packing list</div><div>socks</div><div>new</div>"
+
+    bridge, writes = _bridge_with_note(monkeypatch, body_read_failed=False)
+    bridge.append_to_note("note-1", "<div>new</div>")
+    assert writes[0][2] == "<div>Packing list</div><div><br></div><div>new</div>"
+
+
+def test_get_note_reports_an_unread_body(monkeypatch) -> None:
+    bridge, _ = _bridge_with_note(monkeypatch, body_read_failed=True)
+    assert bridge.get_note("note-1").body_read_failed is True
+    bridge, _ = _bridge_with_note(monkeypatch, body_read_failed=False)
+    assert bridge.get_note("note-1").body_read_failed is False

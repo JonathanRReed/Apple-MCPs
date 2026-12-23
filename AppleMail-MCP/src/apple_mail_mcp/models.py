@@ -278,11 +278,13 @@ class ForwardRecord:
 class MarkRecord:
     message_id: str
     is_read: bool
+    is_flagged: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "message_id": self.message_id,
             "is_read": self.is_read,
+            "is_flagged": self.is_flagged,
         }
 
 

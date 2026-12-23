@@ -630,9 +630,10 @@
       ],
       "argument_summary": [
         "message_id: string (required)",
-        "is_read: boolean (required)"
+        "is_read: boolean (optional)",
+        "is_flagged: boolean (optional)"
       ],
-      "description": "Set the read status of an email message. Pass is_read=true to mark as read, is_read=false to mark as unread.",
+      "description": "Mark an email message as read or unread, set or clear its flag, or both. What you leave out stays as it is.",
       "domain": "mail",
       "example_calls": [
         {
@@ -655,17 +656,22 @@
         "thread",
         "mark",
         "message",
+        "flagged",
         "unread",
         "set",
-        "status",
-        "statu",
-        "pass",
-        "pas",
-        "true",
-        "false"
+        "clear",
+        "its",
+        "flag",
+        "both",
+        "what",
+        "you",
+        "leave",
+        "out",
+        "stays",
+        "stay"
       ],
-      "title": "Mark Message Read/Unread",
-      "usage_intent": "Set the read status of an email message. Pass is_read=true to mark as read, is_read=false to mark as unread."
+      "title": "Mark Message Read or Flagged",
+      "usage_intent": "Mark an email message as read or unread, set or clear its flag, or both. What you leave out stays as it is."
     },
     {
       "aliases": [

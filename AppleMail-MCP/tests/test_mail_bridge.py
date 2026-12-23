@@ -752,3 +752,33 @@ def test_get_message_lists_attachment_types_and_sizes(monkeypatch) -> None:
     ]
     # Mail can fail to give the types while it still gives the names.
     assert attachments("a.pdf\x1db.png", "", "") == [("a.pdf", None, None), ("b.png", None, None)]
+
+
+@pytest.mark.parametrize("arguments, sent, reported", [
+    ({"is_read": True}, ["true", ""], (True, False)),
+    ({"is_flagged": True}, ["", "true"], (False, True)),
+    ({"is_read": False, "is_flagged": False}, ["false", "false"], (False, False)),
+])
+def test_mark_message_changes_only_what_was_asked(monkeypatch, arguments, sent, reported) -> None:
+    from apple_mail_mcp.tools import mail_mark_message
+
+    bridge = AppleMailBridge()
+    calls: list[list[str]] = []
+
+    def fake_run_script(script_name: str, args: list[str]) -> str:
+        calls.append(args)
+        return "\x1f".join(str(value).lower() for value in reported) + "\x1e"
+
+    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+    result = mail_mark_message(MESSAGE_ID, **arguments, bridge=bridge, settings=SAFE_MANAGE)
+
+    assert calls == [["Work", "INBOX", "42", *sent]]
+    assert (result.is_read, result.is_flagged) == reported
+
+
+def test_mark_message_needs_something_to_change() -> None:
+    from apple_mail_mcp.tools import mail_mark_message
+
+    result = mail_mark_message(MESSAGE_ID, bridge=AppleMailBridge(), settings=SAFE_MANAGE)
+
+    assert result.error_code == "INVALID_INPUT" and "is_flagged" in result.suggestion

@@ -760,16 +760,16 @@ class AppleMailBridge:
             visible=None if sent else _draft_visible(rows[0], 3),
         )
 
-    def mark_message(self, message_id: str, is_read: bool) -> MarkRecord:
+    def mark_message(self, message_id: str, is_read: bool | None = None, is_flagged: bool | None = None) -> MarkRecord:
         account, mailbox, apple_id = decode_message_id(message_id)
         raw = self._run_script(
             "mark_message.applescript",
-            [account, mailbox, apple_id, "true" if is_read else "false"],
+            [account, mailbox, apple_id, *("" if value is None else str(value).lower() for value in (is_read, is_flagged))],
         )
         rows = _split_records(raw)
-        if not rows or len(rows[0]) < 1:
+        if not rows or len(rows[0]) < 2:
             raise MailBridgeError("Mark payload was incomplete.")
-        return MarkRecord(message_id=message_id, is_read=_parse_bool(rows[0][0]))
+        return MarkRecord(message_id=message_id, is_read=_parse_bool(rows[0][0]), is_flagged=_parse_bool(rows[0][1]))
 
     def move_message(
         self,

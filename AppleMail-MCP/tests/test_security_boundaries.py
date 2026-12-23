@@ -135,7 +135,10 @@ def _sweep(profile: SafetyProfile) -> tuple[RecordingBridge, dict[str, str]]:
             for tool in (await client.list_tools()).tools:
                 if not _mutating(tool):
                     continue
-                result = await client.call_tool(tool.name, _arguments(tool.input_schema))
+                arguments = _arguments(tool.input_schema)
+                if tool.name == "mail_mark_message":
+                    arguments["is_read"] = True
+                result = await client.call_tool(tool.name, arguments)
                 outcomes[tool.name] = _text(result)
 
     asyncio.run(run())

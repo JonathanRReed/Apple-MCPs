@@ -529,6 +529,13 @@ def test_the_script_hands_over_the_whole_body():
     assert "50000" not in code
 
 
+def test_mark_leaves_a_status_alone_when_it_was_not_given():
+    code = (SCRIPTS / "mark_message.applescript").read_text()
+    assert re.search(r'if readFlag is not "" then set read status of targetMessage to \(readFlag is "true"\)', code)
+    assert re.search(r'if flaggedFlag is not "" then set flagged status of targetMessage to \(flaggedFlag is "true"\)', code)
+    assert len(re.findall(r"\bset (?:read|flagged) status of", code)) == 2
+
+
 TEXT_SCRIPTS = (
     "search_messages.applescript", "get_message.applescript", "list_mailboxes.applescript", "compose_draft.applescript",
     "send_message.applescript", "reply_message.applescript", "forward_message.applescript",

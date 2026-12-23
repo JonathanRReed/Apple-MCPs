@@ -146,6 +146,7 @@ ARGUMENTS: dict[str, Any] = {
     "value": "v",
 }
 EXTRA_ARGUMENTS: dict[str, dict[str, Any]] = {
+    "mail_mark_message": {"is_read": True},
     "apple_control_music": {"action": "pause"},
     "apple_tag_file": {"action": "set"},
     "apple_control_frontmost_app": {"action": "type_text", "bundle_id": "com.apple.TextEdit"},

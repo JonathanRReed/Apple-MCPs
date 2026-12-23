@@ -149,8 +149,8 @@ class FakeBridge:
         self.forward_visible = visible
         return ForwardRecord(sent=send, subject=f"Fwd:{message_id}", to=to, from_account=from_account, draft=not send, visible=None if send else self.draft_window_open(visible))
 
-    def mark_message(self, message_id: str, is_read: bool) -> MarkRecord:
-        return MarkRecord(message_id=message_id, is_read=is_read)
+    def mark_message(self, message_id: str, is_read: bool | None = None, is_flagged: bool | None = None) -> MarkRecord:
+        return MarkRecord(message_id=message_id, is_read=bool(is_read), is_flagged=is_flagged)
 
     def move_message(
         self,

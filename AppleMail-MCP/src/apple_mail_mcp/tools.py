@@ -479,11 +479,14 @@ def mail_mark_message_tool(
     bridge: AppleMailBridge,
     settings: Settings,
     message_id: str,
-    is_read: bool,
+    is_read: bool | None = None,
+    is_flagged: bool | None = None,
 ) -> MarkRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_mark_message")
-    result = bridge.mark_message(message_id=message_id, is_read=is_read)
-    LOGGER.info("mail_mark_message ok is_read=%s", is_read)
+    if is_read is None and is_flagged is None:
+        raise InvalidInputError("Nothing to change", "Pass is_read, is_flagged or both.")
+    result = bridge.mark_message(message_id=message_id, is_read=is_read, is_flagged=is_flagged)
+    LOGGER.info("mail_mark_message ok is_read=%s is_flagged=%s", is_read, is_flagged)
     return result
 
 
@@ -954,7 +957,8 @@ def mail_forward_message(
 
 def mail_mark_message(
     message_id: str,
-    is_read: bool,
+    is_read: bool | None = None,
+    is_flagged: bool | None = None,
     *,
     bridge: AppleMailBridge | None = None,
     settings: Settings | None = None,
@@ -966,9 +970,12 @@ def mail_mark_message(
             active_settings,
             message_id=message_id,
             is_read=is_read,
+            is_flagged=is_flagged,
         )
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
+    except ValueError as exc:
+        return _invalid_input(exc)
     except MailBridgeError as exc:
         return error_response("MARK_FAILED", str(exc), exc.suggestion)
 
@@ -1368,18 +1375,20 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
 
     @mcp.tool(
         name="mail_mark_message",
-        title="Mark Message Read/Unread",
-        description="Set the read status of an email message. Pass is_read=true to mark as read, is_read=false to mark as unread.",
+        title="Mark Message Read or Flagged",
+        description="Mark an email message as read or unread, set or clear its flag, or both. What you leave out stays as it is.",
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )
     def mail_mark_message_registered(
         message_id: Annotated[str, Field(description=_MESSAGE_ID)],
-        is_read: Annotated[bool, Field(description="True to mark the message read, false to mark it unread.")],
+        is_read: Annotated[bool | None, Field(description="True to mark the message read, false to mark it unread. Omit to leave it.")] = None,
+        is_flagged: Annotated[bool | None, Field(description="True to flag the message, false to clear its flag. Omit to leave it.")] = None,
     ) -> MarkRecord | ErrorResponse:
         return mail_mark_message(
             message_id=message_id,
             is_read=is_read,
+            is_flagged=is_flagged,
             bridge=mail_bridge,
             settings=server_settings,
         )

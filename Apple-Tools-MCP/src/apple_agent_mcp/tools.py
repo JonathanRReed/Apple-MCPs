@@ -1377,9 +1377,10 @@ def mail_forward_message(
 
 def mail_mark_message(
     message_id: str,
-    is_read: bool,
+    is_read: bool | None = None,
+    is_flagged: bool | None = None,
 ) -> MailMarkRecord | MailErrorResponse:
-    return _mail_mark_message(message_id, is_read=is_read)
+    return _mail_mark_message(message_id, is_read=is_read, is_flagged=is_flagged)
 
 
 def mail_move_message(

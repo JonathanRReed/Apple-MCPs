@@ -375,9 +375,8 @@ def test_mail_confirmation_form_quotes_details(bridges, monkeypatch, tmp_path, n
     if name == "mail_send_message":
         arguments = {**arguments, "body": "Hello" + "x" * 240}
         expected = [line.replace('"Hello"', '"Hello' + "x" * 235 + '" (+5 more characters not shown)') for line in expected]
-        attachment = tmp_path.resolve() / "report.pdf"
+        attachment = tmp_path / "report.pdf"
         attachment.touch()
-        expected[-1] = f'Attachments: "{attachment} (0 bytes)"'
         arguments = {**arguments, "attachments": [str(attachment)]}
     questions = []
 

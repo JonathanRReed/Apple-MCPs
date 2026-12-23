@@ -373,9 +373,32 @@ def test_an_approval_covers_the_attachment_contents(tmp_path, mode, swapped) -> 
 
     text = asyncio.run(run())
 
-    assert f'Attachments: "{report} (8 bytes)"' in questions[0]
+    assert questions[0].endswith('Attachments: "report.txt"')
     assert [name for name, _ in bridge.writes()] == ([] if swapped else ["send_message"])
     assert ("CONFIRMATION_CHANGED" in text) is swapped
+
+
+def test_the_send_question_shows_attachment_paths_inside_the_allowed_folder(tmp_path, monkeypatch) -> None:
+    # The longest list of plain names that the 600-character limit allowed in 1.3.0.
+    files = [tmp_path / f"quarterly-report-{number:05}.pdf" for number in range(20)]
+    nested = tmp_path / "2026" / files[0].name
+    nested.parent.mkdir()
+    for file in (*files, nested):
+        file.touch()
+    questions: list[str] = []
+    monkeypatch.setattr(tools, "confirmation_required", lambda variable, enabled: True)
+    monkeypatch.setattr(tools, "require_approval", lambda question, action, **details: questions.append(question))
+
+    for attachments in (files, [nested]):
+        with pytest.raises(BridgeReached):
+            tools.mail_send_message(
+                ["a@example.com"], attachments=[str(file) for file in attachments], bridge=RecordingBridge(),
+                settings=Settings(safety_profile=SafetyProfile.FULL_ACCESS, allowed_attachment_root=tmp_path),
+            )
+
+    assert sum(len(file.name) + 4 for file in files) == 600
+    assert questions[0].endswith("Attachments: " + ", ".join(f'"{file.name}"' for file in files))
+    assert questions[1].endswith(f'Attachments: "2026/{nested.name}"')
 
 
 def test_the_attachment_hash_is_part_of_the_approved_details(tmp_path, monkeypatch) -> None:

@@ -359,9 +359,10 @@ def mail_send_message_tool(
     attachments = _validate_attachments(attachments, settings.allowed_attachment_root)
     if confirm:
         files = _attachment_details(attachments or [])
+        root = _resolve_attachment_root(settings.allowed_attachment_root) if files else Path()
         question = send_question(
             "Send this email?", normalized_to, cc=normalized_cc or [], bcc=normalized_bcc or [], subject=subject, body=body,
-            from_account=normalized_from, attachments=[f"{item['path']} ({item['size']} bytes)" for item in files],
+            from_account=normalized_from, attachments=[str(Path(item["path"]).relative_to(root)) for item in files],
         )
         require_approval(
             question, "mail_send_message", to=normalized_to, cc=normalized_cc, bcc=normalized_bcc, subject=subject, body=body,

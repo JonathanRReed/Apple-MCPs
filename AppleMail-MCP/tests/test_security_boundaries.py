@@ -127,7 +127,7 @@ def _mutating(tool) -> bool:
 def _sweep(profile: SafetyProfile) -> tuple[RecordingBridge, dict[str, str]]:
     """Call every non-read-only registered tool through an MCP client."""
     bridge = RecordingBridge()
-    server = tools.create_server(settings=Settings(safety_profile=profile), bridge=bridge)
+    server = tools.create_server(settings=Settings(safety_profile=profile, allowed_attachment_root=Path(__file__).parent), bridge=bridge)
     outcomes: dict[str, str] = {}
 
     async def run() -> None:
@@ -247,7 +247,7 @@ def test_other_mailboxes_and_full_access_still_move() -> None:
 def test_full_access_control_reaches_every_write() -> None:
     bridge, _ = _sweep(SafetyProfile.FULL_ACCESS)
     reached = {name for name, _ in bridge.writes()}
-    assert reached >= {"compose_draft", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message"}
+    assert reached >= {"compose_draft", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message", "save_attachments"}
     assert all(kwargs["send"] is True for name, kwargs in bridge.calls if name in {"reply_message", "forward_message"})
 
 

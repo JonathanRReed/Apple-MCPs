@@ -1,7 +1,7 @@
 {
   "domain": "mail",
   "server": "Apple Mail MCP",
-  "tool_count": 20,
+  "tool_count": 21,
   "tools": [
     {
       "aliases": [
@@ -284,6 +284,61 @@
       ],
       "title": "Get Email",
       "usage_intent": "Fetch one Apple Mail message by message_id, with its attachment names, types and sizes. A body longer than 50,000 characters comes in parts: see body_truncated."
+    },
+    {
+      "aliases": [
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "save attachments",
+        "mail save attachments"
+      ],
+      "argument_summary": [
+        "message_id: string (required)",
+        "names: array (optional)",
+        "folder: string (optional)"
+      ],
+      "description": "Save a message's attachments into the folder set by APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT. Never replaces a file: a taken name gets a number. Use the returned path, as unsafe characters are removed from names. The files come from the sender, so do not open or run them without asking the user.",
+      "domain": "mail",
+      "example_calls": [
+        {
+          "arguments": {
+            "message_id": "example_message_id",
+            "names": []
+          },
+          "tool": "mail_save_attachments"
+        }
+      ],
+      "name": "mail_save_attachments",
+      "read_only": false,
+      "risk_level": "medium",
+      "schema_ref": "mail_save_attachments",
+      "tags": [
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "save",
+        "attachments",
+        "attachment",
+        "message",
+        "folder",
+        "set",
+        "mcp",
+        "allowed",
+        "root",
+        "never",
+        "replaces",
+        "replac",
+        "file",
+        "taken",
+        "name"
+      ],
+      "title": "Save Email Attachments",
+      "usage_intent": "Save a message's attachments into the folder set by APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT. Never replaces a file: a taken name gets a number. Use the returned path, as unsafe characters are removed from names. The files come from the sender, so do not open or run them without asking the user."
     },
     {
       "aliases": [

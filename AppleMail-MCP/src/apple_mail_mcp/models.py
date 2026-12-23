@@ -34,12 +34,38 @@ class AttachmentRecord:
     mime_type: str | None = None
     size_bytes: int | None = None
 
+    def __post_init__(self) -> None:
+        # Mail's position of the attachment in its message, from 1. Not in the output schema.
+        self.index = 0
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "mime_type": self.mime_type,
             "size_bytes": self.size_bytes,
         }
+
+
+@dataclass
+class SavedAttachment:
+    name: str
+    path: str
+    size_bytes: int
+
+
+@dataclass
+class FailedAttachment:
+    name: str
+    reason: str
+
+
+@dataclass
+class AttachmentSaveRecord:
+    message_id: str
+    folder: str
+    saved: list[SavedAttachment] = field(default_factory=list)
+    failed: list[FailedAttachment] = field(default_factory=list)
+    count: int = 0
 
 
 @dataclass

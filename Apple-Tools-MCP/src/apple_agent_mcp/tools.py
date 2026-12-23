@@ -150,6 +150,9 @@ from apple_mail_mcp import config as mail_config
 from apple_mail_mcp import permissions as mail_permissions
 from apple_mail_mcp.mail_bridge import AppleMailBridge
 from apple_mail_mcp.models import (
+    AttachmentSaveRecord as MailAttachmentSaveRecord,
+)
+from apple_mail_mcp.models import (
     DeleteRecord as MailDeleteRecord,
 )
 from apple_mail_mcp.models import (
@@ -234,6 +237,9 @@ from apple_mail_mcp.tools import (
 )
 from apple_mail_mcp.tools import (
     mail_reply_message as _mail_reply_message,
+)
+from apple_mail_mcp.tools import (
+    mail_save_attachments as _mail_save_attachments,
 )
 from apple_mail_mcp.tools import (
     mail_search_messages as _mail_search_messages,
@@ -1294,6 +1300,10 @@ def mail_search_messages(
 
 def mail_get_message(message_id: str, body_offset: int | str = 0) -> MailMessageRecord | MailErrorResponse:
     return _mail_get_message(message_id=message_id, body_offset=body_offset)
+
+
+def mail_save_attachments(message_id: str, names: list[str] | None = None, folder: str | None = None) -> MailAttachmentSaveRecord | MailErrorResponse:
+    return _mail_save_attachments(message_id=message_id, names=names, folder=folder)
 
 
 def mail_get_thread(message_id: str, limit: int | str = 25) -> MailThreadRecord | MailErrorResponse:
@@ -3589,6 +3599,7 @@ UNIFIED_TOOL_FUNCTIONS: list[FunctionType] = [
     mail_list_mailboxes,
     mail_search_messages,
     mail_get_message,
+    mail_save_attachments,
     mail_get_thread,
     mail_compose_draft,
     mail_reply_message,

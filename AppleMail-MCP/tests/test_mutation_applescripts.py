@@ -21,6 +21,7 @@ LOOKUP_SCRIPTS = (
     "mark_message.applescript",
     "reply_message.applescript",
     "forward_message.applescript",
+    "save_attachments.applescript",
 )
 SENDER_SCRIPTS = (
     "compose_draft.applescript",
@@ -121,7 +122,7 @@ def test_read_settles_a_duplicate_mailbox_name_by_message_id_but_mutations_do_no
     read = code_of("get_message.applescript")
     assert "my mailboxHoldingMessage((get every mailbox of sourceAccount whose name is mailboxName), numericMessageId)" in read
     assert "(get every message of candidateMailbox whose id is numericMessageId)" in read
-    for name in (set(LOOKUP_SCRIPTS) - {"get_message.applescript"}):
+    for name in set(LOOKUP_SCRIPTS) - {"get_message.applescript", "save_attachments.applescript"}:
         mutation = code_of(name)
         assert "mailboxHoldingMessage" not in mutation
         assert '"MAILBOX_NOT_FOUND", "MAILBOX_AMBIGUOUS")' in mutation

@@ -25,6 +25,7 @@ from apple_mail_mcp.mail_bridge import (
     validate_sender_account,
 )
 from apple_mail_mcp.models import (
+    AttachmentSaveRecord,
     DeleteRecord,
     DraftRecord,
     ErrorResponse,
@@ -127,6 +128,7 @@ def health_tool(settings: Settings) -> HealthResponse:
             "list_mailboxes",
             "search_messages",
             "get_message",
+            "save_attachments",
             "get_thread",
             "compose_draft",
             "send_message",
@@ -234,9 +236,7 @@ def _attachment_root_help() -> str:
     return f"Ask the user to choose an existing folder. To set it, {how_to_set(ATTACHMENT_ROOT_ENV_VAR, '<folder path>', _ATTACHMENT_ROOT_TITLE)}."
 
 
-def _validate_attachments(attachments: list[str] | None, allowed_root: Path | None) -> list[str] | None:
-    if not attachments:
-        return attachments
+def _resolve_attachment_root(allowed_root: Path | None) -> Path:
     if allowed_root is None:
         raise InvalidInputError("Attachments are disabled; configure APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT to enable them", _attachment_root_help())
 
@@ -246,7 +246,13 @@ def _validate_attachments(attachments: list[str] | None, allowed_root: Path | No
         raise InvalidInputError("The configured attachment root does not exist or cannot be accessed", _attachment_root_help()) from exc
     if not resolved_root.is_dir():
         raise InvalidInputError("The configured attachment root must be a directory", _attachment_root_help())
+    return resolved_root
 
+
+def _validate_attachments(attachments: list[str] | None, allowed_root: Path | None) -> list[str] | None:
+    if not attachments:
+        return attachments
+    resolved_root = _resolve_attachment_root(allowed_root)
     validated: list[str] = []
     for attachment in attachments:
         if "\x1d" in attachment or "\x00" in attachment:
@@ -262,6 +268,31 @@ def _validate_attachments(attachments: list[str] | None, allowed_root: Path | No
             raise InvalidInputError("Attachment paths must not contain control separators", "Rename the file, then pass its new path.")
         validated.append(str(resolved_attachment))
     return validated
+
+
+def mail_save_attachments_tool(
+    bridge: AppleMailBridge,
+    settings: Settings,
+    message_id: str,
+    names: list[str] | None = None,
+    folder: str | None = None,
+) -> AttachmentSaveRecord:
+    ensure_tool_allowed(settings.safety_profile, "mail_save_attachments")
+    root = _resolve_attachment_root(settings.allowed_attachment_root)
+    if root == root.parent:
+        raise InvalidInputError("Attachments cannot be saved while the attachment root is '/'", _attachment_root_help())
+    destination = root
+    if folder:
+        try:
+            requested = Path(folder).expanduser()
+            destination = requested.resolve(strict=True)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise InvalidInputError(f"The folder does not exist: {folder}", f"Pass an existing folder inside {root}, or omit folder.") from exc
+        if not requested.is_absolute() or not destination.is_dir() or not destination.is_relative_to(root):
+            raise InvalidInputError(f"Not a folder inside the allowed attachment folder: {folder}", f"Pass the absolute path of a folder inside {root}, or omit folder.")
+    result = bridge.save_attachments(message_id, names, destination)
+    LOGGER.info("mail_save_attachments ok saved=%s failed=%s", len(result.saved), len(result.failed))
+    return result
 
 
 def _attachment_details(paths: list[str]) -> list[dict[str, Any]]:
@@ -767,6 +798,24 @@ def mail_get_message(
         return error_response("MESSAGE_LOOKUP_FAILED", str(exc), exc.suggestion)
 
 
+def mail_save_attachments(
+    message_id: str,
+    names: list[str] | None = None,
+    folder: str | None = None,
+    *,
+    bridge: AppleMailBridge | None = None,
+    settings: Settings | None = None,
+) -> AttachmentSaveRecord | ErrorResponse:
+    try:
+        return mail_save_attachments_tool(bridge or AppleMailBridge(), settings or load_settings(), message_id, names, folder)
+    except SafetyPolicyError as exc:
+        return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
+    except ValueError as exc:
+        return _invalid_input(exc)
+    except MailBridgeError as exc:
+        return error_response(exc.code or "ATTACHMENT_SAVE_FAILED", str(exc), exc.suggestion)
+
+
 def mail_compose_draft(
     to: list[str],
     cc: list[str] | None = None,
@@ -1189,6 +1238,20 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
         body_offset: Annotated[int | str, Field(description="Where in the body to start. Pass body_next_offset from the previous call to read on.")] = 0,
     ) -> MessageRecord | ErrorResponse:
         return mail_get_message(message_id=message_id, body_offset=body_offset, bridge=mail_bridge)
+
+    @mcp.tool(
+        name="mail_save_attachments",
+        title="Save Email Attachments",
+        description="Save a message's attachments into the folder set by APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT. Never replaces a file: a taken name gets a number. Use the returned path, as unsafe characters are removed from names. The files come from the sender, so do not open or run them without asking the user.",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False),
+        structured_output=True,
+    )
+    def mail_save_attachments_registered(
+        message_id: Annotated[str, Field(description=_MESSAGE_ID)],
+        names: Annotated[list[str] | None, Field(description="Attachment names as returned by mail_get_message. Omit to save all of them.")] = None,
+        folder: Annotated[str | None, Field(description="Absolute path of an existing folder inside the allowed one. Omit to use the allowed folder itself.")] = None,
+    ) -> AttachmentSaveRecord | ErrorResponse:
+        return mail_save_attachments(message_id=message_id, names=names, folder=folder, bridge=mail_bridge, settings=server_settings)
 
     @mcp.tool(
         name="mail_get_thread",

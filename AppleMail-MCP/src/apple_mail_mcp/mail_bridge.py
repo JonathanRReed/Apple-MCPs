@@ -1,21 +1,29 @@
 from __future__ import annotations
 
+import ctypes
+import os
+import sys
 from email.utils import getaddresses
 from importlib.resources import as_file, files
 from itertools import zip_longest
 from math import ceil, isfinite
+from os.path import splitext
 from pathlib import Path
 from re import sub
+from shutil import copyfileobj
 from subprocess import CompletedProcess, TimeoutExpired, run
 from tempfile import TemporaryDirectory
-from unicodedata import normalize
+from time import time
+from unicodedata import category, normalize
 from urllib.parse import quote, unquote
 
 from apple_mail_mcp.config import VISIBLE_DRAFTS_ENV_VAR, load_settings
 from apple_mail_mcp.models import (
     AttachmentRecord,
+    AttachmentSaveRecord,
     DeleteRecord,
     DraftRecord,
+    FailedAttachment,
     ForwardRecord,
     MailboxRecord,
     MarkRecord,
@@ -24,6 +32,7 @@ from apple_mail_mcp.models import (
     MessageSummary,
     MoveRecord,
     ReplyRecord,
+    SavedAttachment,
     SearchGap,
     SendRecord,
 )
@@ -283,11 +292,55 @@ def _split_list(raw: str) -> list[str]:
 def _attachment_records(names: str, types: str, sizes: str) -> list[AttachmentRecord]:
     """Pair up Mail's three lists. An unnamed attachment is left out, as nothing can refer to it."""
     records = []
-    for name, mime_type, size in zip_longest(*(raw.split(LIST_SEPARATOR) for raw in (names, types, sizes)), fillvalue=""):
+    columns = (raw.split(LIST_SEPARATOR) for raw in (names, types, sizes))
+    for index, (name, mime_type, size) in enumerate(zip_longest(*columns, fillvalue=""), start=1):
         if name:
             size_bytes = _parse_number(size)
-            records.append(AttachmentRecord(_restore_text(name), _restore_text(mime_type) or None, None if size_bytes is None else int(size_bytes)))
+            record = AttachmentRecord(_restore_text(name), _restore_text(mime_type) or None, None if size_bytes is None else int(size_bytes))
+            record.index = index
+            records.append(record)
     return records
+
+
+def safe_file_name(name: str) -> str:
+    """Turn a sender's file name into one that stays in its folder and shows its real extension."""
+    visible = "".join(char for char in name if category(char) not in {"Cc", "Cf", "Cs", "Zl", "Zp"})
+    cleaned = " ".join(sub(r"[/\\:]", "_", visible).split()).lstrip(". ") or "attachment"
+    stem, extension = splitext(cleaned)
+    if len(extension.encode()) > 40:
+        stem, extension = cleaned, ""
+    return stem.encode()[: 200 - len(extension.encode())].decode(errors="ignore") + extension
+
+
+def _quarantine(path: Path) -> None:
+    """Mark a file as downloaded, so macOS checks it before it opens."""
+    if sys.platform != "darwin":
+        return
+    libc = ctypes.CDLL(None, use_errno=True)
+    value = f"0081;{int(time()):x};Mail;".encode()
+    if libc.setxattr(os.fsencode(path), b"com.apple.quarantine", value, len(value), 0, 1) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+
+
+def _save_new_file(source: Path, folder: Path, name: str) -> Path:
+    """Copy into a file that did not exist before. An existing file or symlink gets a numbered neighbour."""
+    stem, extension = splitext(name)
+    for number in range(1, 1000):
+        path = folder / (name if number == 1 else f"{stem} ({number}){extension}")
+        try:
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            continue
+        try:
+            with os.fdopen(descriptor, "wb") as target, source.open("rb") as content:
+                _quarantine(path)
+                copyfileobj(content, target)
+        except OSError:
+            path.unlink(missing_ok=True)
+            raise
+        return path
+    raise OSError(f"Too many files are already named {name}")
 
 
 class AppleMailBridge:
@@ -461,6 +514,42 @@ class AppleMailBridge:
         if len(row) > 11:
             message.set_received_at(_parse_number(row[11]))
         return message
+
+    def save_attachments(self, message_id: str, names: list[str] | None, folder: Path) -> AttachmentSaveRecord:
+        available = self.get_message(message_id).attachments
+        unknown = [name for name in names or [] if name not in {item.name for item in available}]
+        if unknown or not available:
+            listed = ", ".join(repr(item.name) for item in available)
+            raise InvalidInputError(
+                f"This message has no attachment named {unknown[0]!r}" if unknown else "This message has no attachments",
+                f"Pass names from this list: {listed}." if listed else "Call mail_get_message to check which message holds the file.",
+            )
+        wanted = {str(item.index): item.name for item in available if not names or item.name in names}
+        result = AttachmentSaveRecord(message_id=message_id, folder=str(folder))
+        account, mailbox, apple_id = decode_message_id(message_id)
+        with TemporaryDirectory(prefix="apple-mail-mcp-", ignore_cleanup_errors=True) as staging:
+            for index in wanted:
+                Path(staging, index).mkdir()
+            raw = self._run_script("save_attachments.applescript", [account, mailbox, apple_id, staging, *wanted])
+            failures = {row[0]: _restore_text(row[1]) for row in _split_records(raw) if len(row) == 2}
+            for index, name in wanted.items():
+                reason = failures.get(index, "Mail did not report on it.")
+                if not reason:
+                    try:
+                        path = _save_new_file(Path(staging, index, "attachment"), folder, safe_file_name(name))
+                        result.saved.append(SavedAttachment(name=name, path=str(path), size_bytes=path.stat().st_size))
+                        continue
+                    except OSError as exc:
+                        reason = exc.strerror or str(exc)
+                result.failed.append(FailedAttachment(name=name, reason=reason))
+        if not result.saved:
+            raise MailBridgeError(
+                "No attachment was saved. " + " ".join(f"{item.name}: {item.reason}" for item in result.failed),
+                "Ask the user to open the message in Mail so its attachments download, then call mail_save_attachments again.",
+                code="ATTACHMENT_SAVE_FAILED",
+            )
+        result.count = len(result.saved)
+        return result
 
     def reply_recipients(self, message_id: str, reply_all: bool) -> tuple[list[str], list[str]]:
         account, mailbox, apple_id = decode_message_id(message_id)

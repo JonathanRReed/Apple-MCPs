@@ -88,7 +88,7 @@ SCOPE_VARS = (
 
 WRITES = {
     "music": {"play", "pause", "next", "previous"},
-    "mail": {"compose_draft", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message"},
+    "mail": {"compose_draft", "save_attachments", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message"},
     "calendar": {"create_event", "update_event", "delete_event"},
     "contacts": {"create_contact", "update_contact", "delete_contact"},
     "files": {"create_folder", "move_path", "open_path", "reveal_in_finder", "set_tags", "add_tags", "remove_tags", "replace_text", "delete_path"},
@@ -429,8 +429,9 @@ def test_read_only_tools_reach_no_write_and_leave_saved_state_alone(sandbox) -> 
     assert not (sandbox["tmp"] / "state" / "preferences.json").exists()
 
 
-def test_full_access_control_reaches_a_write_through_every_gated_tool(sandbox, monkeypatch) -> None:
+def test_full_access_control_reaches_a_write_through_every_gated_tool(sandbox, monkeypatch, tmp_path) -> None:
     sandbox["set_mode"]("full_access")
+    monkeypatch.setenv("APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT", str(tmp_path))
     monkeypatch.setenv("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", "com.apple.TextEdit,com.apple.Safari")
     system_config.load_settings.cache_clear()
 

@@ -8,6 +8,7 @@ from .mail_recheck_permissions import mail_recheck_permissions
 from .mail_list_mailboxes import mail_list_mailboxes
 from .mail_search_messages import mail_search_messages
 from .mail_get_message import mail_get_message
+from .mail_save_attachments import mail_save_attachments
 from .mail_get_thread import mail_get_thread
 from .mail_compose_draft import mail_compose_draft
 from .mail_send_message import mail_send_message
@@ -28,6 +29,7 @@ __all__ = [
     "mail_list_mailboxes",
     "mail_search_messages",
     "mail_get_message",
+    "mail_save_attachments",
     "mail_get_thread",
     "mail_compose_draft",
     "mail_send_message",

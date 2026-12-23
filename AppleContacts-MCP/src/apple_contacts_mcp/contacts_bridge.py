@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import time
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, Literal
@@ -25,6 +25,7 @@ SCRIPT_TIMEOUT_SECONDS = 30
 LOOKUP_HANDLES_TIMEOUT_SECONDS = 5
 MAX_SCRIPT_OUTPUT_BYTES = 8 * 1024 * 1024
 MAX_CONTACTS_PER_REQUEST = 1000
+NATIVE_SCAN_PAGE = 10_000
 MAX_DIRECTORY_CONTACTS = 100_000
 MAX_LISTED_CANDIDATES = 5
 # Shared name words alone stay below the 0.9 that recommends a merge.
@@ -207,7 +208,8 @@ class AppleContactsBridge:
         else:
             raise self._ambiguous_contact(query, matches)
 
-        detail = self.get_contact(selected.contact_id, include_note=False)
+        # The native helper already returned the whole record. AppleScript adds the note to it.
+        detail = ContactDetail(**selected.model_dump()) if self.helper_source is not None else self.get_contact(selected.contact_id, include_note=False)
         recipient_kind, recipient = self._choose_recipient(detail, channel, query=query)
         return ResolvedRecipientResponse(
             contact=detail,
@@ -462,14 +464,18 @@ class AppleContactsBridge:
         return None
 
     def _iter_all_contacts(self) -> Iterator[ContactSummary]:
+        # Each native run reads every contact whatever the page size, so ask for one large page.
+        page_size = MAX_CONTACTS_PER_REQUEST if self.helper_source is None else NATIVE_SCAN_PAGE
         offset = 0
         expected_total: int | None = None
         while expected_total is None or offset < expected_total:
-            payload = self._run_script(
-                "list_contacts.applescript",
-                str(MAX_CONTACTS_PER_REQUEST),
-                str(offset),
-            )
+            try:
+                payload = self._run_script("list_contacts.applescript", str(page_size), str(offset))
+            except ContactsBridgeError as exc:
+                if exc.error_code != "HELPER_OUTPUT_TOO_LARGE" or page_size == MAX_CONTACTS_PER_REQUEST:
+                    raise
+                page_size = MAX_CONTACTS_PER_REQUEST
+                continue
             raw_total = payload.get("total")
             if not isinstance(raw_total, int) or isinstance(raw_total, bool) or raw_total < 0:
                 raise ContactsBridgeError(
@@ -501,7 +507,7 @@ class AppleContactsBridge:
                 )
             items = [self._normalize_summary(item) for item in raw_items if isinstance(item, dict)]
             remaining = expected_total - offset
-            expected_page_size = min(MAX_CONTACTS_PER_REQUEST, remaining)
+            expected_page_size = min(page_size, remaining)
             if len(items) != expected_page_size:
                 raise ContactsBridgeError(
                     "INCOMPLETE_CONTACT_DIRECTORY",
@@ -790,6 +796,22 @@ class AppleContactsBridge:
         parts = phone_parts(query)
         return parts is not None and len(parts[0]) < MIN_PHONE_DIGITS
 
+    def _possible_owners(self, handle: str) -> Iterable[ContactSummary]:
+        """Every contact that could hold this phone or email; the caller compares them exactly.
+
+        The native helper finds them in one run. It never asks for access, so when access
+        is still undecided the full listing runs instead and shows the macOS prompt.
+        """
+        if self.helper_source is None:
+            return self._iter_all_contacts()
+        try:
+            payload = self._run_script("lookup_handles.applescript", json.dumps([handle]))
+        except ContactsBridgeError as exc:
+            if exc.error_code != "AUTHORIZATION_UNKNOWN":
+                raise
+            return self._iter_all_contacts()
+        return [self._normalize_summary(item) for item in payload.get("items", []) if isinstance(item, dict)]
+
     def _exact_method_matches(self, query: str) -> list[ContactSummary] | None:
         """Contacts holding the email or phone number given, or None for other queries.
 
@@ -802,7 +824,7 @@ class AppleContactsBridge:
             return None
         return [
             contact
-            for contact in self._iter_all_contacts()
+            for contact in self._possible_owners(query_text)
             if any(
                 same_email(query_text, method.value) if email else same_phone(query_text, method.value)
                 for method in (contact.emails if email else contact.phones)

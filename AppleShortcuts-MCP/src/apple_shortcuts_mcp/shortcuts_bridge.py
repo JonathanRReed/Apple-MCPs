@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -91,8 +92,9 @@ class ShortcutsBridge:
     def list_folders(self) -> list[ShortcutFolderInfo]:
         output = self._run_cli(["list", "--folders"])
         folders = [line.strip() for line in self._split_lines(output.stdout)]
-        items = [ShortcutFolderInfo(folder_name=folder, shortcut_count=len(self.list_shortcuts(folder_name=folder))) for folder in folders]
-        return items
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            counts = list(pool.map(lambda folder: len(self.list_shortcuts(folder_name=folder)), folders))
+        return [ShortcutFolderInfo(folder_name=folder, shortcut_count=count) for folder, count in zip(folders, counts, strict=True)]
 
     def list_shortcuts(self, folder_name: str | None = None) -> list[ShortcutInfo]:
         args = ["list", "--show-identifiers"]

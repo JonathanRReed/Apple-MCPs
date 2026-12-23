@@ -1,4 +1,5 @@
 import subprocess
+from threading import Barrier
 
 import pytest
 
@@ -135,6 +136,37 @@ def test_context_snapshot_degrades_when_frontmost_lookup_times_out(monkeypatch) 
     assert snapshot["battery"]["percentage"] == 88
     assert snapshot["frontmost_app"] is None
     assert any("Frontmost application unavailable" in note for note in snapshot["notification_history_notes"])
+
+
+def test_snapshots_read_their_parts_at_the_same_time(monkeypatch) -> None:
+    bridge = SystemBridge()
+    # Each read waits for the other three, so reading one after another breaks the barrier.
+    together = Barrier(4, timeout=5)
+
+    def reader(name, error=None):
+        def read():
+            together.wait()
+            if error:
+                raise SystemBridgeError(error, "failed")
+            return {"name": name}
+
+        return read
+
+    for name in ("appearance", "accessibility", "dock", "finder"):
+        monkeypatch.setattr(bridge, f"{name}_settings", reader(name))
+    settings = bridge.settings_snapshot()
+    assert list(settings.items()) == [(name, {"name": name}) for name in ("appearance", "accessibility", "dock", "finder")]
+
+    for name in ("battery", "frontmost_application", "running_apps"):
+        monkeypatch.setattr(bridge, name, reader(name, error=name.upper()))
+    monkeypatch.setattr(bridge, "focus_status", reader("focus"))
+    context = bridge.context_snapshot()
+    assert context["focus"] == {"name": "focus"}
+    assert context["notification_history_notes"][-3:] == [
+        "Battery status unavailable: BATTERY.",
+        "Frontmost application unavailable: FRONTMOST_APPLICATION.",
+        "Running application count unavailable: RUNNING_APPS.",
+    ]
 
 
 def test_show_notification_passes_untrusted_fields_as_osascript_arguments(monkeypatch) -> None:

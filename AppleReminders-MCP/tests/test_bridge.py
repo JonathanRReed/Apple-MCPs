@@ -1,4 +1,6 @@
+import json
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -97,3 +99,46 @@ def test_reminders_helper_reports_timeout(monkeypatch, tmp_path, write):
     if write:
         assert "List or fetch" in failure.value.suggestion
         assert "before retrying" in failure.value.suggestion
+
+
+@pytest.fixture
+def chicago_timezone(monkeypatch):
+    try:
+        with monkeypatch.context() as context:
+            context.setenv("TZ", "America/Chicago")
+            time.tzset()
+            yield
+    finally:
+        time.tzset()
+
+
+@pytest.mark.parametrize(
+    ("given", "sent"),
+    [
+        ("2026-12-23T17:00:00", "2026-12-23T17:00:00-06:00"),
+        ("2026-07-23T17:00:00", "2026-07-23T17:00:00-05:00"),
+        ("2026-07-23 17:00", "2026-07-23T17:00:00-05:00"),
+        ("2026-12-23T17:00:00Z", "2026-12-23T17:00:00Z"),
+        ("2026-12-23T17:00:00+01:00", "2026-12-23T17:00:00+01:00"),
+        ("2026-12-23", "2026-12-23"),
+        ("tomorrow", "tomorrow"),
+        (None, None),
+    ],
+)
+def test_dates_without_an_offset_use_the_local_offset_on_that_date(monkeypatch, chicago_timezone, given, sent) -> None:
+    bridge = RemindersBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
+    requests: list[dict[str, object]] = []
+
+    def fake_run_helper(command: str, *args: str) -> dict[str, object]:
+        requests.append(json.loads(args[-1]))
+        return {"items": [], "reminder_id": "r1", "title": "Water plants", "list_id": "list-1", "list_name": "Home"}
+
+    monkeypatch.setattr(bridge, "_run_helper", fake_run_helper)
+    bridge.create_reminder(title="Water plants", list_id="list-1", due_date=given, remind_at=given)
+    bridge.update_reminder("r1", due_date=given, remind_at=given)
+    bridge.list_reminders(due_after=given, due_before=given)
+
+    created, updated, listed = requests
+    assert (created["due_date"], created["remind_at"]) == (sent, sent)
+    assert (updated.get("due_date"), updated.get("remind_at")) == (sent, sent)
+    assert (listed["due_after"], listed["due_before"]) == (sent, sent)

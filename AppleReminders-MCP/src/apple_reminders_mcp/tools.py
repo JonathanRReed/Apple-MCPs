@@ -40,7 +40,7 @@ SERVER_INSTRUCTIONS = (
 
 _LIST_ID_DESCRIPTION = "Reminder list ID returned by reminders_list_lists; pass it unchanged."
 _REMINDER_ID_DESCRIPTION = "Reminder ID returned by reminders_list_reminders or reminders_get_reminder; pass it unchanged."
-_DATE_FORMAT = "ISO 8601 datetime with Z or an offset (2026-10-22T09:00:00-05:00), or a date YYYY-MM-DD in the Mac's local time zone."
+_DATE_FORMAT = "ISO 8601 datetime such as 2026-10-22T09:00:00-05:00, or a date YYYY-MM-DD; without an offset the Mac's local time zone is used."
 _DUE_DATE_DESCRIPTION = f"When the reminder is due. {_DATE_FORMAT}"
 _DUE_ALL_DAY_DESCRIPTION = "True to keep only the date of due_date (no due time)."
 _REMIND_AT_DESCRIPTION = f"When to show a notification; sets the reminder's single alert. {_DATE_FORMAT}"
@@ -75,6 +75,13 @@ def _coerce_int_arg(name: str, value: int | str, *, minimum: int | None = None) 
         comparator = "greater than zero" if minimum == 1 else f"at least {minimum}"
         raise ValueError(f"{name} must be {comparator}")
     return normalized
+
+
+def _coerce_priority(priority: int | str) -> int:
+    try:
+        return _coerce_int_arg("priority", priority, minimum=0)
+    except ValueError as exc:
+        raise RemindersBridgeError("INVALID_INPUT", f"{exc}.", "Use priority 0 (none), 1 (high), 5 (medium) or 9 (low).") from exc
 
 
 def _capabilities() -> tuple[list[str], bool, bool]:
@@ -387,7 +394,7 @@ def reminders_create_reminder(
                 "Create a top-level reminder instead, or omit parent_reminder_id.",
             )
         ensure_mode_allowed("reminders_create_reminder")
-        priority_value = _coerce_int_arg("priority", priority, minimum=0)
+        priority_value = _coerce_priority(priority)
         list_title = _list_title(list_id)
         ensure_action_allowed("reminders_create_reminder", list_title)
         detail = _bridge().create_reminder(
@@ -443,7 +450,7 @@ def reminders_update_reminder(
         ensure_action_allowed("reminders_update_reminder", _reminder_owner_list(reminder_id))
         if list_id is not None:
             ensure_action_allowed("reminders_update_reminder", _list_title(list_id))
-        priority_value = _coerce_int_arg("priority", priority, minimum=0) if priority is not None else None
+        priority_value = _coerce_priority(priority) if priority is not None else None
         detail = _bridge().update_reminder(
             reminder_id,
             title=title,

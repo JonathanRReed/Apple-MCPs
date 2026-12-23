@@ -1,3 +1,5 @@
+import pytest
+
 from apple_reminders_mcp import tools
 from apple_reminders_mcp.config import load_settings
 from apple_reminders_mcp.models import ReminderDetail, ReminderListInfo
@@ -79,3 +81,21 @@ def test_list_reminders_accepts_string_limit(monkeypatch) -> None:
 
 def teardown_function() -> None:
     load_settings.cache_clear()
+
+
+@pytest.mark.parametrize("priority", ["urgent", -1])
+@pytest.mark.parametrize("call", [
+    lambda priority: tools.reminders_create_reminder(title="Water plants", list_id="list-1", priority=priority),
+    lambda priority: tools.reminders_update_reminder("x-apple-reminder://1", priority=priority),
+], ids=["create", "update"])
+def test_bad_priority_is_explained(monkeypatch, call, priority) -> None:
+    monkeypatch.setenv("APPLE_REMINDERS_MCP_SAFETY_MODE", "safe_manage")
+    load_settings.cache_clear()
+    monkeypatch.setattr(tools, "_bridge", lambda: FakeBridge())
+
+    result = call(priority)
+
+    assert result.ok is False
+    assert result.error.error_code == "INVALID_INPUT"
+    assert "priority" in result.error.message
+    assert "priority" in result.error.suggestion and "title" not in result.error.suggestion

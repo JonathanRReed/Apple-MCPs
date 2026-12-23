@@ -4,6 +4,7 @@ import json
 from difflib import get_close_matches
 from typing import Any
 
+from mcp.server.caching import CacheableMethod, CacheHint
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.tools import Tool
 from mcp.server.transport_security import TransportSecuritySettings
@@ -86,6 +87,12 @@ def _refuse_unknown_arguments(tool: Tool, arguments: dict[str, Any]) -> CallTool
     return CallToolResult(content=[TextContent(type="text", text=json.dumps(nested, indent=2))], is_error=True)
 
 
+# The lists are fixed once a server has started, so clients can reuse them for five minutes.
+# A list_changed notification still ends that early. Resource contents are live and keep the default of 0.
+LIST_CACHE_HINT = CacheHint(ttl_ms=300_000, scope="private")
+LIST_METHODS: tuple[CacheableMethod, ...] = ("tools/list", "prompts/list", "resources/list", "resources/templates/list")
+
+
 class AppleMCPServer(MCPServer[Any]):
     """MCPServer whose ``ok: false`` tool results are reported with ``isError: true``.
 
@@ -95,6 +102,7 @@ class AppleMCPServer(MCPServer[Any]):
     """
 
     def __init__(self, *args: Any, env_prefix: str | None = None, **kwargs: Any) -> None:
+        kwargs.setdefault("cache_hints", dict.fromkeys(LIST_METHODS, LIST_CACHE_HINT))
         super().__init__(*args, **kwargs)
         self._env_prefix = env_prefix
         self._confirmation_rounds = ConfirmationRounds()

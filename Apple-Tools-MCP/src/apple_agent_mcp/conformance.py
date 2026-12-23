@@ -8,7 +8,6 @@ from typing import Any
 
 import anyio
 from mcp import types
-from mcp.server.caching import CacheHint
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.prompts import Prompt
 from mcp.server.mcpserver.prompts.base import Message, UserMessage
@@ -66,18 +65,6 @@ def enable_conformance_mode(mcp: MCPServer) -> None:
     if server_id in _REGISTERED_SERVER_IDS:
         return
     _REGISTERED_SERVER_IDS.add(server_id)
-
-    mcp._lowlevel_server.cache_hints = {
-        method: CacheHint(ttl_ms=0, scope="private")
-        for method in (
-            "tools/list",
-            "prompts/list",
-            "resources/list",
-            "resources/templates/list",
-            "resources/read",
-            "server/discover",
-        )
-    }
 
     @mcp.resource(
         "test://static-text",

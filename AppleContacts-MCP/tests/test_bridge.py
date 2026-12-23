@@ -370,3 +370,59 @@ def test_native_permission_diagnostic_distinguishes_states(tmp_path, monkeypatch
     actual, error = bridge.permission_diagnostic()
     assert actual is accessible
     assert (error.error_code if error else None) == code
+
+
+def _bridge_with_people(monkeypatch, *people: tuple[str, str]) -> AppleContactsBridge:
+    items = [
+        {"contact_id": f"c{index}", "name": f"{first} {last}".strip(), "first_name": first, "last_name": last}
+        for index, (first, last) in enumerate(people)
+    ]
+    bridge = AppleContactsBridge(Path("/tmp/scripts"))
+    monkeypatch.setattr(bridge, "_run_script", lambda *args: {"items": items, "total": len(items)})
+    return bridge
+
+
+@pytest.mark.parametrize(
+    "people",
+    [
+        [("伟", "王"), ("娜", "李"), ("强", "张")],
+        [("Иван", "Петров"), ("Ольга", "Смирнова")],
+        [("राम", "शर्मा"), ("रीमा", "वर्मा")],
+        [("🎉", "🎂"), ("❤️", "⭐️")],
+        [("- -", ""), ("( )", "")],
+    ],
+)
+def test_unrelated_names_in_any_script_are_not_duplicates(monkeypatch, people) -> None:
+    assert _bridge_with_people(monkeypatch, *people).find_duplicates() == []
+
+
+@pytest.mark.parametrize(
+    "people",
+    [
+        [("伟", "王"), ("伟", "王")],
+        [("Иван", "Петров"), ("иван", "петров")],
+        [("José", "Núñez"), ("Jose", "Nunez")],
+        [("Jose\u0301", "Nu\u0301n\u0303ez"), ("José", "Núñez")],
+        [("Zoë", "Weiß"), ("Zoe", "Weiss")],
+    ],
+)
+def test_same_full_name_is_a_strong_duplicate(monkeypatch, people) -> None:
+    groups = _bridge_with_people(monkeypatch, *people).suggest_merge_candidates()
+
+    assert [{contact.contact_id for contact in group.contacts} for group in groups] == [{"c0", "c1"}]
+
+
+def test_accents_outside_latin_still_tell_names_apart(monkeypatch) -> None:
+    assert _bridge_with_people(monkeypatch, ("かき", "山田"), ("がき", "鈴木")).find_duplicates() == []
+
+
+@pytest.mark.parametrize("last_names", [["Rivera", "Stone", "Webb", "Young", "Zimmer", "Quill"], [""] * 6])
+@pytest.mark.parametrize("first_name", ["Alex", "Mary Ann", "Иван"])
+def test_sharing_only_a_first_name_is_a_weak_match(monkeypatch, first_name, last_names) -> None:
+    bridge = _bridge_with_people(monkeypatch, *[(first_name, last_name) for last_name in last_names])
+
+    groups = bridge.find_duplicates()
+
+    assert len(groups) == 1
+    assert groups[0].confidence < 0.9
+    assert bridge.suggest_merge_candidates() == []

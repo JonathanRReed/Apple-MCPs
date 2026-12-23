@@ -6,6 +6,7 @@ import re
 import subprocess
 import tempfile
 import time
+import unicodedata
 from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
@@ -25,6 +26,8 @@ LOOKUP_HANDLES_TIMEOUT_SECONDS = 5
 MAX_SCRIPT_OUTPUT_BYTES = 8 * 1024 * 1024
 MAX_CONTACTS_PER_REQUEST = 1000
 MAX_DIRECTORY_CONTACTS = 100_000
+# Shared name words alone stay below the 0.9 that recommends a merge.
+MAX_NAME_WORD_CONFIDENCE = 0.85
 
 # macOS only shows a Contacts prompt for an app whose Info.plist explains the access,
 # and remembers the answer by bundle identifier and signature.
@@ -322,7 +325,9 @@ class AppleContactsBridge:
 
         for contact in contacts:
             full_name = self._normalize_name_key(contact.name) or self._normalize_name_key(f"{contact.first_name} {contact.last_name}")
-            if full_name:
+            # A lone first or last name is not a full-name match; the word index below covers it.
+            one_part_name = bool(contact.first_name) != bool(contact.last_name) and full_name == self._normalize_name_key(contact.first_name or contact.last_name)
+            if full_name and not one_part_name:
                 indexes["name"].setdefault(full_name, []).append((contact, DuplicateEvidence(kind="name", value=full_name)))
 
             for nickname in self._extract_name_tokens(contact):
@@ -353,19 +358,21 @@ class AppleContactsBridge:
                     for item in evidence:
                         if (item.kind, item.value) not in existing_pairs:
                             current_evidence.append(item)
-                    confidence = min(0.99, max(current.confidence, minimum_confidence) + (0.04 * max(0, len(current_evidence) - 1)))
+                    ceiling = 0.99 if any(item.kind != "nickname" for item in current_evidence) else MAX_NAME_WORD_CONFIDENCE
+                    confidence = min(ceiling, max(current.confidence, minimum_confidence) + (0.04 * max(0, len(current_evidence) - 1)))
                     grouped[key] = current.model_copy(
                         update={"evidence": current_evidence, "confidence": confidence, "merge_recommended": confidence >= 0.9}
                     )
                     continue
                 group_key = "|".join(sorted(key))
-                confidence = minimum_confidence + (0.04 * max(0, len(evidence) - 1))
+                ceiling = MAX_NAME_WORD_CONFIDENCE if kind == "nickname" else 0.99
+                confidence = min(ceiling, minimum_confidence + (0.04 * max(0, len(evidence) - 1)))
                 grouped[key] = DuplicateCandidateGroup(
                     duplicate_group_id=hashlib.sha1(group_key.encode("utf-8")).hexdigest()[:12],
-                    confidence=min(0.99, confidence),
+                    confidence=confidence,
                     evidence=self._dedupe_evidence(evidence),
                     contacts=list(unique_contacts.values()),
-                    merge_recommended=min(0.99, confidence) >= 0.9,
+                    merge_recommended=confidence >= 0.9,
                 )
 
         groups = sorted(grouped.values(), key=lambda item: (-item.confidence, item.duplicate_group_id))
@@ -799,8 +806,14 @@ class AppleContactsBridge:
         return normalize_phone(value) or re.sub(r"\D+", "", value)
 
     def _normalize_name_key(self, value: str) -> str:
-        lowered = re.sub(r"\s+", " ", value.strip().lower())
-        return re.sub(r"[^a-z0-9() ]+", "", lowered)
+        # Accents are dropped from Latin letters only; in other scripts marks change the letter.
+        folded = re.sub(r"([a-z])[\u0300-\u036f]+", r"\1", unicodedata.normalize("NFKD", value.casefold()))
+        kept = "".join(
+            char
+            for char in unicodedata.normalize("NFC", folded)
+            if char.isalnum() or char.isspace() or char in "()" or (unicodedata.category(char) in {"Mn", "Mc"} and not "\ufe00" <= char <= "\ufe0f")
+        )
+        return " ".join(kept.split()) if any(char.isalnum() for char in kept) else ""
 
     def _extract_name_tokens(self, contact: ContactSummary) -> set[str]:
         tokens: set[str] = set()

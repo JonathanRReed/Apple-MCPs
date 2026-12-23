@@ -76,6 +76,7 @@ from apple_agent_mcp.state import (
     save_action_history,
     save_preferences,
 )
+from apple_agent_mcp.tool_list import AppleToolsServer
 from apple_calendar_mcp.models import ErrorResponse as CalendarErrorResponse
 from apple_calendar_mcp.models import EventResponse
 from apple_calendar_mcp.models import ToolError as CalendarToolError
@@ -509,7 +510,7 @@ SERVER_INSTRUCTIONS = (
     "Some clients defer tool schemas, so batch tool discovery on first use when needed."
 )
 
-mcp = AppleMCPServer(
+mcp = AppleToolsServer(
     "Apple Tools MCP",
     title="Apple Tools",
     description="Use Apple apps on macOS, including Mail, Calendar, Photos, Music, Health exports and Home snapshots.",
@@ -3346,6 +3347,8 @@ def apple_health() -> AppleHealthResponse:
         version=settings.version,
         transport=settings.transport,
         domains=_domain_health(),
+        tool_list=mcp.tool_list,
+        tool_list_warning=mcp.tool_list_warning,
     )
 
 
@@ -4120,6 +4123,7 @@ TOOL_DISCOVERY = install_search_first_discovery(
     mcp,
     server_name="Apple Tools MCP",
     domain="apple",
+    list_all_tools=mcp.catalog,
 )
 
 
@@ -4138,6 +4142,7 @@ def main() -> None:
     conformance_mode = conformance_value in {"1", "true", "yes", "on", "legacy"}
     if conformance_mode:
         enable_conformance_mode(mcp)
+    mcp.shorten_tool_list(settings.tool_list)
     if settings.transport == "stdio":
         mcp.run(transport="stdio")
         return

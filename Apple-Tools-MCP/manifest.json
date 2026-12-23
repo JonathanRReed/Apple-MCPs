@@ -226,6 +226,13 @@
       "description": "Optional comma-separated bundle ids of apps the assistant may open or drive through GUI tools in full_access mode, for example com.apple.TextEdit,com.apple.Safari. Leave empty to keep app launch and GUI tools off. Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, and every action requires confirmation. Sets APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS.",
       "required": false,
       "default": ""
+    },
+    "tool_list": {
+      "type": "string",
+      "title": "Tools to list",
+      "description": "Optional. Leave blank to list every tool. Enter search to list only a few tools: the assistant then looks up the others and runs them by name, which leaves more room in the conversation. Or enter app names such as calendar,mail to list only those apps. In search mode, if you always allow apple_run_tool (Run Any Tool), you allow every action, including sending and deleting. This is not a safety setting: tools that are not listed can still be used. Sets APPLE_AGENT_MCP_TOOL_LIST.",
+      "required": false,
+      "default": ""
     }
   },
   "server": {
@@ -266,7 +273,8 @@
         "APPLE_NOTES_MCP_ALLOWED_ACCOUNTS": "${user_config.notes_allowed_accounts}",
         "APPLE_NOTES_MCP_ALLOWED_FOLDERS": "${user_config.notes_allowed_folders}",
         "APPLE_SYSTEM_MCP_DEVICE_INVENTORY": "${user_config.device_inventory}",
-        "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS": "${user_config.system_gui_allowed_apps}"
+        "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS": "${user_config.system_gui_allowed_apps}",
+        "APPLE_AGENT_MCP_TOOL_LIST": "${user_config.tool_list}"
       }
     }
   },

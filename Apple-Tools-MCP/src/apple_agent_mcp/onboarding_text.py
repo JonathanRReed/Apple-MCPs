@@ -208,6 +208,11 @@ CLIENT_TWICE = ("Claude Desktop: set up twice, as an extension and in its config
 MODES = "{client} access: {modes}."
 MODES_INVALID = ("{client}: the access setting is not a known value for {apps}, so it runs read only.", "Run: uvx apple-tools-mcp setup")
 CONFIRMS = "{client} asks first: {confirms}."
+TOOL_LIST = "{client} lists these tools: {tools}."
+TOOL_LIST_INVALID = (
+    "{client}: the tool list setting is not known, so every tool is listed.",
+    "Set APPLE_AGENT_MCP_TOOL_LIST to search or to app names such as calendar,mail, or remove it.",
+)
 HTTP_OFF = "{source}: HTTP is off."
 HTTP_OK = "{source}: HTTP is on, only for this Mac, with a token."
 HTTP_BROKEN = ("{source}: the HTTP settings stop the server from starting ({names}).", "Correct or remove those settings. See `Require a token over HTTP` in the README.")

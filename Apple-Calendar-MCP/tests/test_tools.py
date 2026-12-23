@@ -8,6 +8,7 @@ from apple_calendar_mcp.permissions import SafetyError
 
 class FakeBridge:
     def __init__(self) -> None:
+        self.unread_calendars: list[str] = []
         self.calls: list[dict[str, object]] = []
 
     def helper_available(self):

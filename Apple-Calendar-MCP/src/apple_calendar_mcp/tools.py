@@ -232,11 +232,13 @@ def _visible_calendars() -> list[CalendarInfo]:
     return [calendar for calendar in _bridge().list_calendars() if not allowed or calendar.name in allowed]
 
 
-def _list_visible_events(start_iso: str, end_iso: str, calendar_id: str | None = None, limit: int = 100) -> list[EventSummary]:
+def _list_visible_events(start_iso: str, end_iso: str, calendar_id: str | None = None, limit: int = 100) -> tuple[list[EventSummary], list[str]]:
+    """Visible events, and the names of calendars that could not be read."""
     allowed = load_settings().allowed_calendars
     bridge = _bridge()
     if not allowed:
-        return bridge.list_events(start_iso, end_iso, calendar_id=calendar_id, limit=limit)
+        events = bridge.list_events(start_iso, end_iso, calendar_id=calendar_id, limit=limit)
+        return events, bridge.unread_calendars
 
     calendars = _visible_calendars()
     if calendar_id is not None:
@@ -253,7 +255,8 @@ def _list_visible_events(start_iso: str, end_iso: str, calendar_id: str | None =
         for event in bridge.list_events(start_iso, end_iso, calendar_id=calendar.calendar_id, limit=limit)
         if event.calendar_name in allowed
     ]
-    return sorted(events, key=lambda event: parse_iso_datetime(event.start))[:limit]
+    # With an allowlist each calendar is read on its own, and one that fails raises.
+    return sorted(events, key=lambda event: parse_iso_datetime(event.start))[:limit], []
 
 
 @mcp.resource(
@@ -281,8 +284,8 @@ def calendar_events_today_resource() -> str:
     now = datetime.now().astimezone()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     end = start + timedelta(days=1)
-    events = _list_visible_events(start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds"), limit=50)
-    return _resource_json({"events": [item.model_dump() for item in events], "count": len(events)})
+    events, unread = _list_visible_events(start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds"), limit=50)
+    return _resource_json({"events": [item.model_dump() for item in events], "count": len(events), "unread_calendars": unread})
 
 
 @mcp.prompt(name="calendar_plan_today", title="Plan Today")
@@ -408,8 +411,8 @@ def calendar_list_events(
         limit_value = _coerce_int_arg("limit", limit, minimum=1, maximum=MAX_LIST_EVENTS_LIMIT)
         ensure_action_allowed("calendar_list_events", _calendar_name_from_id(calendar_id))
         start_value, end_value = _validate_time_window(start_iso, end_iso, max_span=timedelta(days=MAX_LIST_WINDOW_DAYS))
-        events = _list_visible_events(start_value, end_value, calendar_id=calendar_id, limit=limit_value)
-        return EventListResponse(events=events, count=len(events))
+        events, unread = _list_visible_events(start_value, end_value, calendar_id=calendar_id, limit=limit_value)
+        return EventListResponse(events=events, count=len(events), unread_calendars=unread)
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except CalendarBridgeError as exc:

@@ -298,7 +298,6 @@ from apple_messages_mcp.tools import (
     messages_send_message,
     messages_summarize_thread_prompt,
     messages_triage_unread_prompt,
-    messages_unread_resource,
 )
 from apple_messages_mcp.tools import (
     messages_get_conversation as _messages_get_conversation,
@@ -3371,6 +3370,13 @@ def messages_list_conversations(
     if isinstance(response, ConversationListResponse):
         response.contact_names_status = annotate_conversations(response.conversations, _CONTACT_NAMES)
     return response
+
+
+def messages_unread_resource() -> str:
+    response = messages_list_conversations(limit=50, unread_only=True)
+    if isinstance(response, MessagesErrorResponse):
+        return json.dumps({"ok": False, **response.error.model_dump(mode="json")})
+    return json.dumps(response.model_dump(mode="json"))
 
 
 def messages_get_conversation(chat_id: str, limit: int | str = 50, offset: int | str = 0) -> ConversationResponse | MessagesErrorResponse:

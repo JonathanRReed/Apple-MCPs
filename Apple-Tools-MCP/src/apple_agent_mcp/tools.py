@@ -300,6 +300,7 @@ from apple_notes_mcp import config as notes_config
 from apple_notes_mcp import permissions as notes_permissions
 from apple_notes_mcp.models import ErrorResponse as NotesErrorResponse
 from apple_notes_mcp.models import NoteResponse as NotesNoteResponse
+from apple_notes_mcp.models import ToolError as NotesToolError
 from apple_notes_mcp.tools import mcp as notes_server
 from apple_notes_mcp.tools import (
     notes_append_to_note as _notes_append_to_note,
@@ -332,6 +333,7 @@ from apple_reminders_mcp import permissions as reminders_permissions
 from apple_reminders_mcp.models import DeleteReminderListResponse, ReminderListMutationResponse
 from apple_reminders_mcp.models import ErrorResponse as RemindersErrorResponse
 from apple_reminders_mcp.models import ReminderResponse as RemindersReminderResponse
+from apple_reminders_mcp.models import ToolError as RemindersToolError
 from apple_reminders_mcp.tools import mcp as reminders_server
 from apple_reminders_mcp.tools import (
     reminders_complete_reminder,
@@ -2380,6 +2382,8 @@ def apple_capture_follow_up_from_mail(
     create_reminder: Annotated[bool, Field(description=_CREATE_REMINDER_DESCRIPTION)] = True,
     create_note: Annotated[bool, Field(description=_CREATE_NOTE_DESCRIPTION)] = True,
 ) -> MailFollowupResponse | AppleErrorResponse:
+    if not create_reminder and not create_note:
+        return _apple_error_response("INVALID_INPUT", "Nothing was saved because no item was requested.", "Set create_reminder or create_note to true.")
     try:
         message = mail_get_message(message_id)
         if isinstance(message, MailErrorResponse):
@@ -2388,6 +2392,7 @@ def apple_capture_follow_up_from_mail(
         reminder_payload: dict[str, Any] | None = None
         note_payload: dict[str, Any] | None = None
         warnings: list[str] = []
+        failures: dict[str, AppleToolError | RemindersToolError | NotesToolError] = {}
 
         if create_reminder:
             resolved_reminder_title = reminder_title or f"Follow up: {message.subject or message.sender}"
@@ -2397,7 +2402,7 @@ def apple_capture_follow_up_from_mail(
                 notes=f"From: {message.sender}\nSubject: {message.subject}\nReceived: {message.date_received}",
             )
             if isinstance(reminder_result, (AppleErrorResponse, RemindersErrorResponse)):
-                warnings.append(reminder_result.error.message)
+                failures["reminder"] = reminder_result.error
             else:
                 reminder_payload = _to_jsonable(reminder_result)
                 if isinstance(reminder_result, ReminderWithWarningsResponse):
@@ -2410,16 +2415,26 @@ def apple_capture_follow_up_from_mail(
                 body_html=_build_note_html_from_mail(message),
             )
             if isinstance(note_result, (AppleErrorResponse, NotesErrorResponse)):
-                warnings.append(note_result.error.message)
+                failures["note"] = note_result.error
             else:
                 note_payload = _to_jsonable(note_result)
                 if isinstance(note_result, NoteWithWarningsResponse):
                     warnings.extend(note_result.warnings)
 
+        problems = [f"The {item} was not saved: {error.message}" for item, error in failures.items()]
+        steps = list(dict.fromkeys(error.suggestion for error in failures.values() if error.suggestion))
+        if reminder_payload is None and note_payload is None:
+            return _apple_error_response("FOLLOW_UP_NOT_SAVED", " ".join(problems), " ".join(steps) or "Fix the problem above, then try again.")
+        if failures:
+            saved = "note" if reminder_payload is None else "reminder"
+            retry = f"The {saved} was saved. To retry without saving it twice, call this tool again with create_{saved}=false."
+            warnings.append(" ".join([*problems, *steps, retry]))
+
         return MailFollowupResponse(
             message_id=message_id,
             reminder=reminder_payload,
             note=note_payload,
+            partial=bool(failures),
             warnings=warnings,
         )
     except StateStoreError as exc:

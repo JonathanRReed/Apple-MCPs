@@ -25,6 +25,7 @@ from apple_contacts_mcp.models import (
 from apple_mail_mcp.models import MessageSearchResponse, MoveRecord, SendRecord
 from apple_messages_mcp.models import ConversationListResponse, SendResponse
 from apple_notes_mcp.models import NoteDetail, NoteResponse
+from apple_notes_mcp.models import ToolError as NotesToolError
 from apple_reminders_mcp.models import ReminderDetail, ReminderListItemsResponse, ReminderResponse
 from apple_reminders_mcp.models import ToolError as RemindersToolError
 
@@ -1438,6 +1439,80 @@ def test_follow_up_keeps_what_it_created_when_history_cannot_be_saved(monkeypatc
     assert len(result.warnings) == 2
     assert "The reminder was created; do not create it again." in result.warnings[0]
     assert "The note was created; do not create it again." in result.warnings[1]
+
+
+@pytest.fixture
+def follow_up_message(monkeypatch):
+    monkeypatch.setattr(tools, "mail_get_message", lambda message_id: SimpleNamespace(
+        message_id=message_id, subject="Project update", sender="alice@example.com", date_received="2026-04-01 09:00:00", to=[], cc=[], body_text="Hello",
+    ))
+
+
+def _fail_reminder(monkeypatch) -> None:
+    monkeypatch.setattr(tools, "reminders_create_reminder", lambda **kwargs: tools.RemindersErrorResponse(
+        error=RemindersToolError(error_code="HELPER_FAILED", message="Reminders is unavailable.", suggestion="Open Reminders."),
+    ))
+
+
+def _fail_note(monkeypatch) -> None:
+    monkeypatch.setattr(tools, "notes_create_note", lambda **kwargs: tools.NotesErrorResponse(
+        error=NotesToolError(error_code="NOTES_FAILED", message="Notes is unavailable.", suggestion="Open Notes."),
+    ))
+
+
+def test_follow_up_fails_when_nothing_was_saved(monkeypatch, stub_writes, follow_up_message) -> None:
+    _fail_reminder(monkeypatch)
+    _fail_note(monkeypatch)
+
+    async def run():
+        async with Client(tools.mcp) as client:
+            return await client.call_tool("apple_capture_follow_up_from_mail", {"message_id": "msg-1"})
+
+    response = asyncio.run(run())
+
+    assert response.is_error is True
+    error = response.structured_content["result"]["error"]
+    assert error["error_code"] == "FOLLOW_UP_NOT_SAVED"
+    assert "Reminders is unavailable." in error["message"]
+    assert "Notes is unavailable." in error["message"]
+    assert "Open Reminders. Open Notes." in error["suggestion"]
+
+
+def test_follow_up_fails_when_the_only_requested_item_was_not_saved(monkeypatch, stub_writes, follow_up_message) -> None:
+    _fail_note(monkeypatch)
+
+    result = tools.apple_capture_follow_up_from_mail("msg-1", create_reminder=False)
+
+    assert result.ok is False
+    assert result.error.error_code == "FOLLOW_UP_NOT_SAVED"
+
+
+def test_follow_up_with_nothing_requested_is_an_error(stub_writes, follow_up_message) -> None:
+    result = tools.apple_capture_follow_up_from_mail("msg-1", create_reminder=False, create_note=False)
+
+    assert result.ok is False
+    assert "Set create_reminder or create_note to true" in result.error.suggestion
+
+
+@pytest.mark.parametrize(("fail", "saved", "missing"), [(_fail_note, "reminder", "note"), (_fail_reminder, "note", "reminder")])
+def test_follow_up_labels_a_partial_result(monkeypatch, stub_writes, follow_up_message, fail, saved, missing) -> None:
+    fail(monkeypatch)
+
+    result = tools.apple_capture_follow_up_from_mail("msg-1")
+
+    assert result.ok is True
+    assert result.partial is True
+    assert getattr(result, saved) is not None
+    assert getattr(result, missing) is None
+    assert f"The {missing} was not saved" in result.warnings[-1]
+    assert f"create_{saved}=false" in result.warnings[-1]
+
+
+def test_complete_follow_up_is_not_partial(stub_writes, follow_up_message) -> None:
+    result = tools.apple_capture_follow_up_from_mail("msg-1")
+
+    assert result.partial is False
+    assert result.warnings == []
 
 
 def test_undo_that_changed_nothing_is_not_reported_as_undone(monkeypatch, stub_writes) -> None:

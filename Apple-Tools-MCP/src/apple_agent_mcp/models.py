@@ -125,6 +125,7 @@ class MailFollowupResponse(BaseModel):
     message_id: str
     reminder: dict[str, Any] | None = None
     note: dict[str, Any] | None = None
+    partial: bool = Field(default=False, description="True when only one of the two requested items was saved. The warnings say which one was not.")
     warnings: list[str] = Field(default_factory=list)
 
 

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import re
+from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from typing import Annotated, Any
 
@@ -50,10 +52,18 @@ class MessageSummary:
     account: str
     is_read: bool
     preview: str
+    date_received_iso: Annotated[str | None, Field(description="date_received as ISO 8601 with the Mac's UTC offset.")] = None
 
     def __post_init__(self) -> None:
         # Dataclass fields appear in the MCP output schema.
         self.received_at: float | None = None
+
+    def set_received_at(self, epoch: float | None) -> None:
+        self.received_at = epoch
+        if epoch is not None:
+            # A broken header can hold a date outside the years Python supports.
+            with suppress(ValueError, OverflowError, OSError):
+                self.date_received_iso = datetime.fromtimestamp(epoch).astimezone().isoformat(timespec="seconds")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -65,6 +75,7 @@ class MessageSummary:
             "account": self.account,
             "is_read": self.is_read,
             "preview": self.preview,
+            "date_received_iso": self.date_received_iso,
         }
 
 
@@ -157,9 +168,26 @@ class MailboxListResponse:
 
 
 @dataclass
+class SearchGap:
+    account: str
+    mailbox: str | None
+    reason: str
+
+
+class MessagePage(list[MessageSummary]):
+    """Search results, newest first, with what the search did not cover."""
+
+    has_more: bool = False
+    gaps: tuple[SearchGap, ...] = ()
+
+
+@dataclass
 class MessageSearchResponse:
     results: list[MessageSummary] = field(default_factory=list)
     count: int = 0
+    has_more: Annotated[bool, Field(description="True if more messages matched than were returned. Raise limit, or set before to the last result's date_received_iso.")] = False
+    partial: Annotated[bool, Field(description="True if part of the search did not finish, so messages can be missing. See not_searched.")] = False
+    not_searched: Annotated[list[SearchGap], Field(description="Accounts and mailboxes that were not fully searched, and what to do about each.")] = field(default_factory=list)
 
 
 @dataclass

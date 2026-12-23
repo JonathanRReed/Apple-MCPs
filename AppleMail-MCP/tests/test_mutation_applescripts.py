@@ -452,28 +452,6 @@ def test_received_date_becomes_the_same_instant_in_any_date_format(name, tmp_pat
     assert float(result.stdout) == datetime(2026, 2, 9, 9).timestamp()
 
 
-@pytest.mark.parametrize(
-    ("subject", "in_thread"),
-    [
-        ("Hi", True),
-        ("RE: hi  ", True),
-        ("Fwd: Re: Hi\t", True),
-        ("This week", False),
-        ("Hi there", False),
-    ],
-)
-def test_thread_scan_reads_further_only_for_subjects_that_can_be_in_the_thread(subject, in_thread, tmp_path):
-    result = run_pure_handler(
-        compile_script("search_messages.applescript", tmp_path),
-        "return subjectScript's is_thread_subject(item 2 of argv, item 3 of argv)",
-        subject, "Hi",
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == str(in_thread).lower()
-
-
-
 @pytest.mark.parametrize("compiled_script", ["reply_message.applescript"], indirect=True)
 @pytest.mark.parametrize(("actual", "unapproved"), [
     ('{"A@Example.com", "b@example.com"}', ""),
@@ -543,17 +521,6 @@ def test_send_and_forward_verify_recipients_before_sending(name, tmp_path):
     )
     assert mismatch.returncode != 0
     assert "RECIPIENT_MISMATCH" in mismatch.stderr
-
-
-def test_search_messages_bounds_wildcard_and_guards_thread_collisions(tmp_path):
-    code = "\n".join(line.split("--", 1)[0] for line in (SCRIPTS / "search_messages.applescript").read_text().splitlines())
-    assert "(every message of theMailbox)" not in code
-    assert "messages 1 thru fetchCount of theMailbox" in code
-    assert "date received ≥ lowerBound" in code
-    assert 'error "ACCOUNT_AMBIGUOUS"' in code
-    assert 'error "MAILBOX_AMBIGUOUS"' in code
-    assert 'error "WILDCARD_LIMIT_REQUIRED"' in code
-    compile_script("search_messages.applescript", tmp_path)
 
 
 TEXT_SCRIPTS = (

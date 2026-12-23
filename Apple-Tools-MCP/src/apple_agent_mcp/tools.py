@@ -1274,6 +1274,10 @@ def mail_search_messages(
     unread_only: bool = False,
     limit: int | str = 10,
     account: str | None = None,
+    sender: str | None = None,
+    recipient: str | None = None,
+    since: str | None = None,
+    before: str | None = None,
 ) -> MailMessageSearchResponse | MailErrorResponse:
     return _mail_search_messages(
         query=query,
@@ -1281,6 +1285,10 @@ def mail_search_messages(
         unread_only=unread_only,
         limit=limit,
         account=account,
+        sender=sender,
+        recipient=recipient,
+        since=since,
+        before=before,
     )
 
 

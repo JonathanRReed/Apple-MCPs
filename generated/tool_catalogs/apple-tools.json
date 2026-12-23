@@ -3023,9 +3023,12 @@
         "mailbox: string (optional)",
         "unread_only: boolean (optional)",
         "limit: integer (optional)",
-        "account: string (optional)"
+        "account: string (optional)",
+        "sender: string (optional)",
+        "recipient: string (optional)",
+        "since: string (optional)"
       ],
-      "description": "Search Apple Mail messages by query with optional account, mailbox and unread filters. Omit mailbox to search inboxes. Without account, accounts are searched in Mail's order and the limit can be filled by the first one; pass account (as returned by mail_list_mailboxes) to search a specific account.",
+      "description": "Search Apple Mail and return the newest matches first, merged across accounts. All filters must match. Omit mailbox to search every account's inbox. Message bodies are not searched. If partial is true, messages can be missing: not_searched says where and what to do.",
       "domain": "mail",
       "example_calls": [
         {
@@ -3049,21 +3052,21 @@
         "search",
         "messages",
         "messag",
-        "query",
-        "optional",
-        "account",
-        "mailbox",
-        "unread",
-        "filters",
-        "filter",
-        "omit",
-        "inboxes",
-        "without",
+        "newest",
+        "matches",
+        "match",
+        "first",
+        "merged",
+        "across",
+        "acros",
         "accounts",
-        "are"
+        "account",
+        "all",
+        "filters",
+        "filter"
       ],
       "title": "Search Mail",
-      "usage_intent": "Search Apple Mail messages by query with optional account, mailbox and unread filters. Omit mailbox to search inboxes. Without account, accounts are searched in Mail's order and the limit can be filled by the first one; pass account (as returned by mail_list_mailboxes) to search a specific account."
+      "usage_intent": "Search Apple Mail and return the newest matches first, merged across accounts. All filters must match. Omit mailbox to search every account's inbox. Message bodies are not searched. If partial is true, messages can be missing: not_searched says where and what to do."
     },
     {
       "aliases": [

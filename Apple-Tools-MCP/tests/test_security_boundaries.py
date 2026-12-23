@@ -46,7 +46,7 @@ from apple_agent_mcp.state import save_action_history
 from apple_calendar_mcp.models import CalendarInfo, EventDetail
 from apple_contacts_mcp.models import ContactDetail, ContactMethod, ContactSummary
 from apple_files_mcp.files_bridge import FilesBridge
-from apple_mail_mcp.models import MailboxRecord, MessageRecord
+from apple_mail_mcp.models import MailboxRecord, MessagePage, MessageRecord
 from apple_maps_mcp.maps_bridge import AppleMapsBridge
 from apple_mcp_common.safety import SAFETY_SETTING_TITLES
 from apple_messages_mcp.messages_automation_bridge import MessagesAutomationBridge
@@ -223,7 +223,7 @@ def _note(*args: Any, **kwargs: Any) -> NoteDetail:
 
 
 READS: dict[str, dict[str, Any]] = {
-    "mail": {"get_message": _mail_message, "search_messages": [], "list_mailboxes": [MailboxRecord(account="Account", name="Archive")]},
+    "mail": {"get_message": _mail_message, "search_messages": MessagePage(), "list_mailboxes": [MailboxRecord(account="Account", name="Archive")]},
     "calendar": {
         "list_calendars": [CalendarInfo(calendar_id="c-work", name="Work", writable=True)],
         "get_event": lambda event_id, **_: EventDetail(event_id=event_id, title="E", calendar_id="c-work", calendar_name="Work", start=START, end=END, all_day=False),

@@ -20,7 +20,7 @@ from mcp import Client, types
 
 from apple_mail_mcp import tools
 from apple_mail_mcp.config import Settings
-from apple_mail_mcp.models import MessageRecord, SafetyProfile
+from apple_mail_mcp.models import MessagePage, MessageRecord, SafetyProfile
 from apple_mail_mcp.permissions import _ALLOWED_TOOLS, SAFETY_ENV_VAR, SafetyPolicyError
 
 READ_METHODS = {"list_mailboxes", "search_messages", "get_message"}
@@ -63,7 +63,9 @@ class RecordingBridge:
             self.calls.append((name, kwargs))
             if name == "get_message":
                 return _message(args[0] if args else kwargs["message_id"])
-            if name in {"search_messages", "list_mailboxes"}:
+            if name == "search_messages":
+                return MessagePage()
+            if name == "list_mailboxes":
                 return []
             raise BridgeReached(f"Mail bridge write reached: {name}")
 

@@ -668,3 +668,56 @@ def test_reply_recipients_and_move_target_are_read_as_mail_gave_them(monkeypatch
 
     monkeypatch.setattr(bridge, "_run_script", lambda name, args: "true\x1fOld\\notes\x1e")
     assert bridge.move_message(MESSAGE_ID, "Old\\notes").target_mailbox == "Old\\notes"
+
+
+@pytest.mark.parametrize("code, next_step", [
+    ("MESSAGE_NOT_FOUND", "mail_search_messages"),
+    ("INVALID_MESSAGE_ID", "mail_search_messages"),
+    ("MAILBOX_NOT_FOUND", "mail_list_mailboxes"),
+    ("TARGET_MAILBOX_AMBIGUOUS", "rename"),
+])
+def test_a_missing_message_or_mailbox_says_what_to_do_next(monkeypatch, code, next_step) -> None:
+    monkeypatch.setattr(mail_bridge, "run", lambda command, **kwargs: mail_bridge.CompletedProcess(command, 1, "", f"1:2: execution error: {code} (-2700)"))
+
+    result = mail_get_message(MESSAGE_ID, bridge=AppleMailBridge())
+
+    assert code in result.message and next_step in result.suggestion
+
+
+def test_a_malformed_or_empty_lookup_says_what_to_do_next(monkeypatch) -> None:
+    bridge = AppleMailBridge()
+    monkeypatch.setattr(bridge, "_run_script", lambda name, args: "")
+
+    assert "mail_search_messages" in mail_get_message("broken-id", bridge=bridge).suggestion
+    assert "mail_search_messages" in mail_get_message(MESSAGE_ID, bridge=bridge).suggestion
+
+
+@pytest.mark.parametrize("call, next_step", [
+    (lambda: mail_search_messages("*", limit="many"), "whole number"),
+    (lambda: mail_get_thread(MESSAGE_ID, limit=0), "whole number"),
+    (lambda: mail_send_message(["a@example.com, b@example.com"], settings=FULL_ACCESS), "one address per item"),
+    (lambda: mail_compose_draft(["a@example.com"], from_account="x\n", settings=FULL_ACCESS), "mail_list_mailboxes"),
+    (lambda: mail_compose_draft(["a@example.com"], attachments=["/tmp/x"], settings=FULL_ACCESS), "Mail attachment folder"),
+])
+def test_invalid_input_says_what_to_do_next(call, next_step) -> None:
+    result = call()
+
+    assert result.error_code == "INVALID_INPUT"
+    assert next_step in result.suggestion
+
+
+def test_a_thread_that_was_not_read_in_full_is_not_archived(monkeypatch) -> None:
+    from apple_mail_mcp.tools import mail_archive_thread
+
+    bridge = AppleMailBridge()
+    calls: list[str] = []
+
+    def fake_run_script(script_name: str, args: list[str]) -> str:
+        calls.append(script_name)
+        return GET_MESSAGE_ROW if script_name == "get_message.applescript" else "Work\x1fINBOX\x1fMail got an error. (-10000)"
+
+    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+    result = mail_archive_thread(MESSAGE_ID, bridge=bridge, settings=FULL_ACCESS)
+
+    assert result.error_code == "THREAD_ARCHIVE_FAILED" and "(-10000)" in result.suggestion
+    assert "move_message.applescript" not in calls

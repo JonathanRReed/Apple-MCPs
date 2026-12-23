@@ -11,6 +11,7 @@ SUPPORTED_TRANSPORTS = {"stdio", "streamable-http"}
 DEFAULT_SCRIPT_TIMEOUT_SECONDS = 120
 MIN_SCRIPT_TIMEOUT_SECONDS = 5
 CONFIRMATION_ENV_VAR = "APPLE_MAIL_MCP_CONFIRM_ACTIONS"
+ATTACHMENT_ROOT_ENV_VAR = "APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT"
 VISIBLE_DRAFTS_ENV_VAR = "APPLE_MAIL_MCP_VISIBLE_DRAFTS"
 
 
@@ -76,7 +77,7 @@ def load_settings() -> Settings:
     except ValueError:
         default_search_limit = 10
 
-    attachment_root = os.getenv("APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT")
+    attachment_root = os.getenv(ATTACHMENT_ROOT_ENV_VAR)
     allowed_attachment_root = Path(attachment_root).expanduser() if attachment_root else None
 
     return Settings(

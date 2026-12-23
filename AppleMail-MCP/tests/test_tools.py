@@ -11,6 +11,7 @@ from apple_mail_mcp.models import (
     ForwardRecord,
     MailboxRecord,
     MarkRecord,
+    MessagePage,
     MessageRecord,
     MessageSummary,
     MoveRecord,
@@ -46,9 +47,10 @@ class FakeBridge:
         unread_only: bool = False,
         limit: int = 10,
         account: str | None = None,
-    ) -> list[MessageSummary]:
+        **filters: object,
+    ) -> MessagePage:
         self.search_calls = [*getattr(self, "search_calls", []), {"query": query, "mailbox": mailbox, "account": account}]
-        return [
+        return MessagePage([
             MessageSummary(
                 message_id="id-1",
                 subject=f"match:{query}",
@@ -59,7 +61,7 @@ class FakeBridge:
                 is_read=not unread_only,
                 preview="Project update",
             )
-        ][:limit]
+        ][:limit])
 
     def get_message(self, message_id: str) -> MessageRecord:
         return MessageRecord(

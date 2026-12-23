@@ -255,7 +255,7 @@ jobs:
         run: |
           APPLE_MCP_CONFORMANCE_TOKEN="$(cat "$RUNNER_TEMP/apple-tools-conformance.token")" \
           NODE_OPTIONS="--import=./scripts/conformance-auth.mjs" \
-          npx -y @modelcontextprotocol/conformance@0.2.0-alpha.12 server \
+          npx -y @modelcontextprotocol/conformance@0.2.0 server \
             --url http://127.0.0.1:8765/mcp \
             --requirements 2026-07-28
 
@@ -323,9 +323,9 @@ jobs:
         run: |
           APPLE_MCP_CONFORMANCE_TOKEN="$(cat "$RUNNER_TEMP/apple-tools-conformance.token")" \
           NODE_OPTIONS="--import=./scripts/conformance-auth.mjs" \
-          npx -y @modelcontextprotocol/conformance@0.1.16 server \
+          npx -y @modelcontextprotocol/conformance@0.2.0 server \
             --url http://127.0.0.1:8765/mcp \
-            --suite active \
+            --spec-version 2025-11-25 \
             --expected-failures conformance-baseline.yaml
 
       - name: Show Apple-Tools-MCP log on failure

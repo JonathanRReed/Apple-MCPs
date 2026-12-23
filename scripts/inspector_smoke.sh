@@ -62,7 +62,7 @@ run_inspector_check() {
   echo "==> ${package}: ${method}"
   # Note: the inspector CLI mis-parses extra dash-flags in the server command,
   # so the command must stay flag-free; uv finds the workspace via cwd.
-  npx -y @modelcontextprotocol/inspector@2.18.0 --cli uv run "$binary" --method "$method" >"$CHECK_OUTPUT"
+  npx -y @modelcontextprotocol/inspector@2.20.0 --cli uv run "$binary" --method "$method" >"$CHECK_OUTPUT"
 
   uv run --no-sync python - "$CHECK_OUTPUT" "$expected_key" "$package" "$method" "$require_nonempty" <<'PY'
 import json

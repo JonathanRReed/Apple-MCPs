@@ -18,6 +18,7 @@ from apple_mcp_common.native import NativeHelperError, ensure_swift_helper
 from apple_mcp_common.safety import how_to_set
 from apple_system_mcp.config import GUI_ALLOWED_APPS_ENV_VAR, GUI_ALLOWED_APPS_TITLE, load_settings
 from apple_system_mcp.models import AppRecord, BatteryStatus, DeviceInfoResponse
+from apple_system_mcp.preferences import copy_domain
 
 # Matched against a key's letters and digits in lower case.
 _SECRET_KEY = re.compile(
@@ -624,7 +625,7 @@ class SystemBridge:
         ]
 
     def appearance_settings(self) -> dict[str, object]:
-        global_prefs = self.read_preference_domain("NSGlobalDomain")
+        global_prefs = self._settings_domain("NSGlobalDomain")
         interface_style = str(global_prefs.get("AppleInterfaceStyle", "") or "").strip()
         return {
             "mode": "dark" if interface_style.lower() == "dark" else "light",
@@ -635,7 +636,7 @@ class SystemBridge:
         }
 
     def accessibility_settings(self) -> dict[str, object]:
-        prefs = self.read_preference_domain("com.apple.universalaccess")
+        prefs = self._settings_domain("com.apple.universalaccess")
         return {
             "reduce_motion": bool(prefs.get("reduceMotion", False)),
             "increase_contrast": bool(prefs.get("increaseContrast", False)),
@@ -646,7 +647,7 @@ class SystemBridge:
         }
 
     def dock_settings(self) -> dict[str, object]:
-        prefs = self.read_preference_domain("com.apple.dock")
+        prefs = self._settings_domain("com.apple.dock")
         return {
             "autohide": bool(prefs.get("autohide", False)),
             "orientation": prefs.get("orientation"),
@@ -658,8 +659,8 @@ class SystemBridge:
         }
 
     def finder_settings(self) -> dict[str, object]:
-        prefs = self.read_preference_domain("com.apple.finder")
-        global_prefs = self.read_preference_domain("NSGlobalDomain")
+        prefs = self._settings_domain("com.apple.finder")
+        global_prefs = self._settings_domain("NSGlobalDomain")
         return {
             "preferred_view_style": prefs.get("FXPreferredViewStyle"),
             "show_path_bar": bool(prefs.get("ShowPathbar", False)),
@@ -930,15 +931,6 @@ class SystemBridge:
 
     def focus_status(self) -> dict[str, object]:
         observed_at = datetime.now().astimezone().isoformat()
-        checked_sources: list[str] = []
-
-        for domain in ("com.apple.controlcenter", "com.apple.ncprefs"):
-            checked_sources.append(domain)
-            try:
-                self.read_preference_domain(domain)
-            except SystemBridgeError:
-                continue
-
         return {
             "focus_supported": False,
             "focus_active": None,
@@ -948,7 +940,7 @@ class SystemBridge:
             "confidence": 0.0,
             "notes": [
                 "No reliable unsigned local API was found for the active Focus mode on this setup.",
-                "Checked preference domains: " + ", ".join(checked_sources) + ".",
+                "The com.apple.controlcenter and com.apple.ncprefs preference domains do not report it.",
                 "Notification Center history is also not exposed through this MCP.",
             ],
         }
@@ -994,6 +986,10 @@ class SystemBridge:
             "notification_history_supported": False,
             "notification_history_notes": notification_notes,
         }
+
+    def _settings_domain(self, domain: str) -> dict[str, object]:
+        """One of macOS's own domains, for the settings readers. They pick known switches, so nothing needs redaction."""
+        return copy_domain(domain) or self.read_preference_domain(domain)
 
     def read_preference_domain(self, domain: str, current_host: bool = False) -> dict[str, object]:
         return self.export_preference_domain(domain, current_host=current_host)[0]

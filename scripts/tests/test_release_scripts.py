@@ -21,7 +21,7 @@ def make_repo(root: Path, *, drift: bool = False) -> None:
         package.mkdir()
         dist_name = "apple-mcp-common" if directory == "AppleMCPCommon" else f"package-{index}"
         dependencies = "".join(
-            f'  "{dependency}>=1.2.3,<2",\n'
+            f'  "{dependency}==1.2.3",\n'
             for dependency in sorted(bump_version.REQUIRED_INTERNAL_DEPENDENCIES[directory])
         )
         (package / "pyproject.toml").write_text(
@@ -52,7 +52,7 @@ def make_repo(root: Path, *, drift: bool = False) -> None:
 
 
 class BumpVersionTests(unittest.TestCase):
-    def test_major_bump_updates_dependency_ceilings_and_supports_next_patch(self) -> None:
+    def test_major_bump_pins_dependencies_and_supports_next_patch(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             make_repo(root)
@@ -62,7 +62,7 @@ class BumpVersionTests(unittest.TestCase):
             self.assertEqual(check_release.validate_source("v2.0.0", root), "2.0.0")
             tools_project = (root / "Apple-Tools-MCP" / "pyproject.toml").read_text()
             for dependency in bump_version.REQUIRED_INTERNAL_DEPENDENCIES["Apple-Tools-MCP"]:
-                self.assertIn(f'"{dependency}>=2.0.0,<3"', tools_project)
+                self.assertIn(f'"{dependency}==2.0.0"', tools_project)
             _, next_edits = bump_version.plan_edits("2.0.1", root)
             for edit in next_edits:
                 edit.path.write_text(edit.after)
@@ -81,9 +81,9 @@ class BumpVersionTests(unittest.TestCase):
             self.assertIn('"version": "1.2.2"', mail_server.after)
             tools_project = next(edit for edit in edits if edit.path == root / "Apple-Tools-MCP" / "pyproject.toml")
             for dependency in bump_version.REQUIRED_INTERNAL_DEPENDENCIES["Apple-Tools-MCP"]:
-                self.assertIn(f'"{dependency}>=1.2.4,<2"', tools_project.after)
+                self.assertIn(f'"{dependency}==1.2.4"', tools_project.after)
             calendar_project = next(edit for edit in edits if edit.path == root / "Apple-Calendar-MCP" / "pyproject.toml")
-            self.assertIn('"apple-mcp-common>=1.2.4,<2"', calendar_project.after)
+            self.assertIn('"apple-mcp-common==1.2.4"', calendar_project.after)
             self.assertEqual((root / "AppleMCPCommon" / "pyproject.toml").read_text(), edits[0].before)
 
     def test_rejects_typed_config_default_drift_without_writes(self) -> None:
@@ -109,7 +109,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
 
 class ReleaseCheckTests(unittest.TestCase):
-    def test_rejects_dependency_ceiling_below_the_release(self) -> None:
+    def test_rejects_an_unpinned_or_stale_internal_dependency(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             make_repo(root)
@@ -117,11 +117,13 @@ class ReleaseCheckTests(unittest.TestCase):
             for edit in edits:
                 edit.path.write_text(edit.after)
             project = root / "Apple-Calendar-MCP" / "pyproject.toml"
-            project.write_text(project.read_text().replace(">=2.0.0,<3", ">=2.0.0,<2"))
-            with self.assertRaisesRegex(bump_version.VersionError, "internal dependencies"):
-                check_release.validate_source("v2.0.0", root)
-            with self.assertRaisesRegex(bump_version.VersionError, "internal dependencies"):
-                bump_version.plan_edits("2.0.1", root)
+            pinned = project.read_text()
+            for spec in (">=2.0.0,<3", "==1.2.3", ""):
+                project.write_text(pinned.replace("==2.0.0", spec))
+                with self.assertRaisesRegex(bump_version.VersionError, "internal dependencies"):
+                    check_release.validate_source("v2.0.0", root)
+                with self.assertRaisesRegex(bump_version.VersionError, "internal dependencies"):
+                    bump_version.plan_edits("2.0.1", root)
 
     def test_checks_tag_counts_artifacts_and_generates_exact_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

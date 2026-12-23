@@ -14,6 +14,7 @@ from apple_agent_mcp import state, tools
 from apple_agent_mcp.config import load_settings
 from apple_agent_mcp.state import StateStoreError, save_action_history
 from apple_calendar_mcp.models import EventListResponse
+from apple_contacts_mcp.contacts_bridge import AppleContactsBridge
 from apple_contacts_mcp.models import (
     ContactDetail,
     ContactMethod,
@@ -185,6 +186,64 @@ def test_apple_prepare_unique_contact_returns_duplicates(monkeypatch) -> None:
 
     assert result.ok is True
     assert result.count == 1
+
+
+def _stub_address_book(monkeypatch, tmp_path, *people: tuple[str, str]) -> None:
+    """Search by substring, and group duplicates with the real Contacts code."""
+    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
+    load_settings.cache_clear()
+    contacts = [
+        ContactDetail(
+            contact_id=f"c{index}", name=name, first_name=name.split(" ", 1)[0], last_name=name.partition(" ")[2],
+            phones=[ContactMethod(label="mobile", value=phone)],
+        )
+        for index, (name, phone) in enumerate(people)
+    ]
+    bridge = AppleContactsBridge(tmp_path)
+    monkeypatch.setattr(bridge, "_iter_all_contacts", lambda: iter(contacts))
+    groups = bridge.find_duplicates()
+    monkeypatch.setattr(tools, "contacts_find_duplicates", lambda: DuplicateContactListResponse(groups=groups, count=len(groups)))
+
+    def search(query, limit):
+        found = [contact for contact in contacts if query.lower() in contact.name.lower()]
+        return SimpleNamespace(contacts=found, count=len(found))
+
+    monkeypatch.setattr(tools, "contacts_search_contacts", search)
+    monkeypatch.setattr(tools, "contacts_get_contact", lambda contact_id, include_note: tools.ContactResponse(
+        contact=next(contact for contact in contacts if contact.contact_id == contact_id),
+    ))
+
+
+@pytest.mark.parametrize("others", [["John Doe"], ["John Doe", "John Roe", "John Poe", "John Lee", "John Kay"]])
+def test_shared_first_name_does_not_block_an_exact_unique_contact(monkeypatch, tmp_path, others) -> None:
+    people = [("John Smith", "+15555550100"), *((name, f"+1555555020{index}") for index, name in enumerate(others))]
+    _stub_address_book(monkeypatch, tmp_path, *people)
+
+    plan = tools.apple_prepare_communication("John Smith")
+    unique = tools.apple_prepare_unique_contact("John Smith")
+
+    assert plan.ok is True
+    assert plan.recommended_target == "+15555550100"
+    assert unique.contact.name == "John Smith"
+
+
+@pytest.mark.parametrize(("query", "people"), [
+    ("John Smith", [("John Smith", "+15555550100"), ("John Smith", "+15555550101"), ("John Doe", "+15555550102"), ("Ann Smith", "+15555550103")]),
+    ("John Smith", [("John Smith", "+15555550100"), ("John  Smith", "+15555550101"), ("John Doe", "+15555550102"), ("Ann Smith", "+15555550103")]),
+    ("John Smith", [("John Smith", "+15555550100"), ("Johnny S", "+15555550100")]),
+    ("John Smith", [("John Smith", "+15555550100"), ("John Smith Jr", "+15555550101")]),
+    ("John", [("John Smith", "+15555550100"), ("John Doe", "+15555550101")]),
+    ("John", [("John", "+15555550100"), ("John Doe", "+15555550101")]),
+])
+def test_contact_with_more_than_one_plausible_match_is_refused(monkeypatch, tmp_path, query, people) -> None:
+    _stub_address_book(monkeypatch, tmp_path, *people)
+
+    plan = tools.apple_prepare_communication(query)
+    unique = tools.apple_prepare_unique_contact(query)
+
+    assert plan.ok is False
+    assert plan.error.error_code == "AMBIGUOUS_CONTACT"
+    assert not isinstance(unique, tools.ContactResponse)
 
 
 def _stub_notes_folders(monkeypatch, tmp_path) -> list[str]:

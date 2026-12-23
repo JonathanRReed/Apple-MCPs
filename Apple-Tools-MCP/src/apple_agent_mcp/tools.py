@@ -1040,6 +1040,28 @@ def _matching_duplicate_groups(query: str, contact_ids: set[str] | None = None, 
     return DuplicateContactListResponse(groups=groups, count=len(groups))
 
 
+def _blocking_duplicate_groups(query: str, contacts: list[Any]) -> list[Any]:
+    """Duplicate groups that leave more than one plausible person for the query.
+
+    Contacts that only share a name word, like two people called John, block
+    when the query fits more than one of them. merge_recommended is not enough
+    here: it is false for John Smith and John Smith Jr.
+    """
+    response = _matching_duplicate_groups(query, {contact.contact_id for contact in contacts})
+    if isinstance(response, ContactsErrorResponse):
+        return []
+
+    def words(name: str) -> set[str]:
+        return set(re.findall(r"\w+", name.casefold()))
+
+    return [
+        group
+        for group in response.groups
+        if any(evidence.kind != "nickname" for evidence in group.evidence)
+        or sum(words(query) <= words(contact.name) for contact in group.contacts) > 1
+    ]
+
+
 def _resolve_contact_for_communication(recipient: str) -> tuple[Any | None, AppleErrorResponse | None]:
     if _looks_like_message_address(recipient):
         return None, None
@@ -1056,8 +1078,7 @@ def _resolve_contact_for_communication(recipient: str) -> tuple[Any | None, Appl
             f"No contact matched '{recipient}'.",
             "Search contacts first or provide a direct email address or phone number.",
         )
-    duplicate_groups = _matching_duplicate_groups(recipient, {contact.contact_id for contact in search_result.contacts})
-    if not isinstance(duplicate_groups, ContactsErrorResponse) and duplicate_groups.count > 0:
+    if _blocking_duplicate_groups(recipient, search_result.contacts):
         return None, _apple_error_response(
             "AMBIGUOUS_CONTACT",
             f"Likely duplicate contacts matched '{recipient}'.",
@@ -2533,9 +2554,9 @@ def apple_prepare_unique_contact(query: Annotated[str, Field(description="Contac
         return _apple_error_response(search_result.error.error_code, search_result.error.message, search_result.error.suggestion)
     if search_result.count == 0:
         return _apple_error_response("CONTACT_NOT_FOUND", f"No contact matched '{query}'.", "Search contacts first or refine the contact name.")
-    duplicates = _matching_duplicate_groups(query, {contact.contact_id for contact in search_result.contacts})
-    if not isinstance(duplicates, ContactsErrorResponse) and duplicates.count > 0:
-        return duplicates
+    duplicates = _blocking_duplicate_groups(query, search_result.contacts)
+    if duplicates:
+        return DuplicateContactListResponse(groups=duplicates, count=len(duplicates))
     if search_result.count > 1:
         return _apple_error_response("AMBIGUOUS_CONTACT", f"Multiple contacts matched '{query}'.", "Refine the contact name or contact_id.")
     detail = contacts_get_contact(search_result.contacts[0].contact_id, include_note=False)

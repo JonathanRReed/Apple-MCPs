@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
+import pytest
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
@@ -36,6 +38,29 @@ def test_install_search_first_discovery_exposes_full_tool_list() -> None:
     assert info["ok"] is True
     assert info["name"] == "test_write"
     assert discovery.server_name == "Test"
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("search_tools", {"query": "write", "mode": "compact"}),
+        ("search_tools", {"query": "write", "mode": "full"}),
+        ("get_tool_info", {"name": "test_write"}),
+        ("get_tool_info", {"name": "test_write", "include_schema": False, "include_examples": False}),
+        ("get_tool_info", {"name": "missing"}),
+    ],
+)
+def test_discovery_types_keep_every_field(tool: str, arguments: dict[str, object]) -> None:
+    mcp = MCPServer("Test")
+
+    @mcp.tool(structured_output=True)
+    def test_write(value: str) -> dict[str, str]:
+        return {"value": value}
+
+    install_search_first_discovery(mcp, server_name="Test", domain="files")
+    result = asyncio.run(mcp.call_tool(tool, arguments))
+
+    assert result.structured_content == json.loads(result.content[0].text)
 
 
 def test_search_tools_returns_ranked_results() -> None:

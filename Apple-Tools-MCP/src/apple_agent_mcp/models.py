@@ -1,6 +1,7 @@
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from typing_extensions import TypedDict
 
 from apple_notes_mcp.models import NoteResponse
 from apple_reminders_mcp.models import ReminderResponse
@@ -33,6 +34,58 @@ class SuggestionListResponse(BaseModel):
     domain: str
     suggestions: list[str]
     count: int
+
+
+class FailedSource(TypedDict):
+    source: str
+    error_code: str | None
+    message: str | None
+    suggestion: str | None
+
+
+# Either one message, or only "error" when Mail could not be searched.
+class MailHighlight(TypedDict, total=False):
+    message_id: str
+    subject: str
+    sender: str
+    date_received: str
+    mailbox: str
+    unread: bool
+    error: str
+
+
+# The parts typed as plain objects are copied from other tools and resources, which own their shape.
+class DailyBriefing(TypedDict):
+    generated_at: str
+    kind: Literal["daily_briefing"]
+    summary: str
+    failed_sources: list[FailedSource]
+    today: dict[str, Any]
+    focus: Any
+    mail_highlights: list[MailHighlight]
+    domain_health: dict[str, Any]
+
+
+class WeeklyBriefing(TypedDict):
+    generated_at: str
+    kind: Literal["weekly_briefing"]
+    days: int
+    summary: str
+    failed_sources: list[FailedSource]
+    calendar_events: list[dict[str, Any]]
+    reminders: list[dict[str, Any]]
+    focus: Any
+    mail_highlights: list[MailHighlight]
+
+
+class CommunicationsTriage(TypedDict):
+    generated_at: str
+    kind: Literal["communications_triage"]
+    summary: str
+    failed_sources: list[FailedSource]
+    mail: list[MailHighlight]
+    messages_unread: dict[str, Any]
+    recent_conversations: list[dict[str, Any]]
 
 
 class AppleToolError(BaseModel):

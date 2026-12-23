@@ -5,7 +5,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
@@ -222,7 +222,7 @@ class MessageSearchResponse:
 
 @dataclass
 class ErrorResponse:
-    ok: bool
+    ok: Literal[False]
     error_code: str
     message: str
     suggestion: str | None = None

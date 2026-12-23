@@ -3,12 +3,13 @@ from __future__ import annotations
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, NotRequired, cast
 
 from mcp import types
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import Field
+from typing_extensions import TypedDict
 
 STOPWORDS = {
     "a",
@@ -69,6 +70,61 @@ DOMAIN_ALIASES: dict[str, tuple[str, ...]] = {
     "apple": ("apple", "assistant", "unified", "cross-app"),
 }
 
+
+class ToolMatch(TypedDict):
+    name: str
+    title: str
+    description: str
+    domain: str
+    tags: list[str]
+    risk_level: str
+    argument_summary: list[str]
+    score: float
+    # "detail" and "full" mode
+    usage_intent: NotRequired[str]
+    aliases: NotRequired[list[str]]
+    schema_ref: NotRequired[str]
+    # "full" mode
+    example_calls: NotRequired[list[dict[str, Any]]]
+    read_only: NotRequired[bool]
+
+
+class SearchToolsResult(TypedDict):
+    ok: Literal[True]
+    server: str
+    domain: str
+    query: str
+    count: int
+    results: list[ToolMatch]
+
+
+class ToolInfoError(TypedDict):
+    code: str
+    message: str
+    suggestions: list[str]
+    suggestion: str
+
+
+# One type for both outcomes: a union would nest the result under "result".
+class ToolInfoResult(TypedDict):
+    ok: bool
+    error: NotRequired[ToolInfoError]
+    name: NotRequired[str]
+    title: NotRequired[str]
+    description: NotRequired[str]
+    domain: NotRequired[str]
+    usage_intent: NotRequired[str]
+    tags: NotRequired[list[str]]
+    aliases: NotRequired[list[str]]
+    risk_level: NotRequired[str]
+    read_only: NotRequired[bool]
+    argument_summary: NotRequired[list[str]]
+    example_calls: NotRequired[list[dict[str, Any]]]
+    schema_ref: NotRequired[str]
+    input_schema: NotRequired[dict[str, Any]]
+    output_schema: NotRequired[dict[str, Any] | None]
+
+
 @dataclass(frozen=True)
 class ToolSearchMetadata:
     aliases: tuple[str, ...] = ()
@@ -105,7 +161,7 @@ class SearchFirstDiscovery:
             mode: Annotated[
                 str, Field(description="Result detail: 'compact' (default), 'detail' adds usage intent and aliases, 'full' adds examples.")
             ] = "compact",
-        ) -> dict[str, Any]:
+        ) -> SearchToolsResult:
             catalog = await self.catalog_entries()
             results = self.search_catalog(query=query, catalog=catalog, limit=limit, domain_tags=domain_tags, mode=mode)
             return {
@@ -121,7 +177,7 @@ class SearchFirstDiscovery:
             name: Annotated[str, Field(description="Exact tool name, as returned by search_tools.")],
             include_schema: Annotated[bool, Field(description="Include the tool's input and output JSON schemas.")] = True,
             include_examples: Annotated[bool, Field(description="Include example calls.")] = True,
-        ) -> dict[str, Any]:
+        ) -> ToolInfoResult:
             catalog = await self.catalog_entries()
             tools_by_name = await self.tools_by_name()
             tool = tools_by_name.get(name)
@@ -137,7 +193,7 @@ class SearchFirstDiscovery:
                     },
                 }
             entry = next(item for item in catalog if item["name"] == name)
-            payload = dict(entry)
+            payload = cast(ToolInfoResult, dict(entry))
             if include_schema:
                 payload["input_schema"] = tool.input_schema
                 payload["output_schema"] = tool.output_schema
@@ -190,7 +246,7 @@ class SearchFirstDiscovery:
         limit: int,
         domain_tags: Sequence[str] | None,
         mode: str,
-    ) -> list[dict[str, Any]]:
+    ) -> list[ToolMatch]:
         normalized_query = query.strip().lower()
         all_tokens = self._tokenize(normalized_query)
         query_tokens = [token for token in all_tokens if token not in QUERY_FILLER] or all_tokens
@@ -206,9 +262,9 @@ class SearchFirstDiscovery:
                 continue
             scored.append((score, entry))
         scored.sort(key=lambda item: (-item[0], item[1]["name"]))
-        results: list[dict[str, Any]] = []
+        results: list[ToolMatch] = []
         for score, entry in scored[: max(1, limit)]:
-            shaped = {
+            shaped: ToolMatch = {
                 "name": entry["name"],
                 "title": entry["title"],
                 "description": entry["description"],

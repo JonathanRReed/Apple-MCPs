@@ -23,7 +23,7 @@ from apple_contacts_mcp.models import (
     DuplicateEvidence,
     ResolvedRecipientResponse,
 )
-from apple_mail_mcp.models import MessageSearchResponse, MoveRecord, SearchGap, SendRecord
+from apple_mail_mcp.models import MessageSearchResponse, MessageSummary, MoveRecord, SearchGap, SendRecord
 from apple_messages_mcp.models import ConversationListResponse, SendResponse
 from apple_notes_mcp.models import NoteDetail, NoteResponse
 from apple_notes_mcp.models import ToolError as NotesToolError
@@ -1368,6 +1368,20 @@ def test_triage_names_the_sources_that_failed(monkeypatch, briefing_sources) -> 
     assert payload["failed_sources"] == [{"source": "messages", **error}]
     assert "incomplete" in payload["summary"]
     assert payload["recent_conversations"] == []
+
+
+@pytest.mark.parametrize("tool_name", _BRIEFINGS)
+@pytest.mark.parametrize("mail_works", [True, False])
+def test_briefing_types_keep_every_field(monkeypatch, briefing_sources, tool_name, mail_works) -> None:
+    message = MessageSummary("id", "Hi", "a@example.com", "2026-01-01", "INBOX", "Work", False, "Hello")
+    failure = tools.MailErrorResponse(ok=False, error_code="MAIL_DOWN", message="No Mail.")
+    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: MessageSearchResponse(results=[message]) if mail_works else failure)
+
+    result = asyncio.run(tools.mcp.call_tool(tool_name, {}))
+
+    assert result.is_error is False
+    assert result.structured_content == json.loads(result.content[0].text)
+    assert len(result.structured_content["failed_sources"]) == (0 if mail_works else 1)
 
 
 def test_apple_get_prompt_reports_input_required(monkeypatch) -> None:

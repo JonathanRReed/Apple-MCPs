@@ -1,17 +1,9 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-
-class ToolError(BaseModel):
-    error_code: str = Field(description="Stable machine-readable error code")
-    message: str = Field(description="Human-readable error message")
-    suggestion: str | None = Field(default=None, description="Suggested next step")
-
-
-class ErrorResponse(BaseModel):
-    ok: bool = False
-    error: ToolError
+from apple_mcp_common.errors import ErrorResponse as ErrorResponse
+from apple_mcp_common.errors import ToolError as ToolError
 
 
 class HealthResponse(BaseModel):

@@ -47,10 +47,14 @@ from apple_agent_mcp.models import (
     AssistantPreferences,
     CommunicationActionResponse,
     CommunicationPlanResponse,
+    CommunicationsTriage,
     ContactRoutingPreference,
+    DailyBriefing,
     DigestFolderResponse,
     EventCollaborationResponse,
+    FailedSource,
     MailFollowupResponse,
+    MailHighlight,
     NoteWithWarningsResponse,
     PermissionGuideResponse,
     PreferencesDetectResponse,
@@ -58,6 +62,7 @@ from apple_agent_mcp.models import (
     ReminderWithWarningsResponse,
     ShortcutRouteResponse,
     SuggestionListResponse,
+    WeeklyBriefing,
 )
 from apple_agent_mcp.state import (
     StateStoreError,
@@ -3442,14 +3447,19 @@ def _looks_like_message_address(value: str) -> bool:
     return len(digits) >= 7
 
 
-def _add_failed_source(failed_sources: list[dict[str, Any]], source: str, error: Any) -> None:
+def _add_failed_source(failed_sources: list[FailedSource], source: str, error: Any) -> None:
     details = _to_jsonable(error)
-    failure = {"source": source, **{key: details.get(key) for key in ("error_code", "message", "suggestion")}}
+    failure: FailedSource = {
+        "source": source,
+        "error_code": details.get("error_code"),
+        "message": details.get("message"),
+        "suggestion": details.get("suggestion"),
+    }
     if failure not in failed_sources:
         failed_sources.append(failure)
 
 
-def _add_unread_calendars(failed_sources: list[dict[str, Any]], names: list[str] | None) -> None:
+def _add_unread_calendars(failed_sources: list[FailedSource], names: list[str] | None) -> None:
     if names:
         _add_failed_source(failed_sources, "calendar", {
             "error_code": "CALENDARS_UNREAD",
@@ -3458,14 +3468,14 @@ def _add_unread_calendars(failed_sources: list[dict[str, Any]], names: list[str]
         })
 
 
-def _summary_with_failures(summary: str, failed_sources: list[dict[str, Any]]) -> str:
+def _summary_with_failures(summary: str, failed_sources: list[FailedSource]) -> str:
     if not failed_sources:
         return summary
     names = ", ".join(dict.fromkeys(failure["source"] for failure in failed_sources))
     return f"{summary} This is incomplete. These sources could not be fully read: {names}. See failed_sources for the reasons."
 
 
-def _summarize_mail_results(query: str, limit: int, failed_sources: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+def _summarize_mail_results(query: str, limit: int, failed_sources: list[FailedSource] | None = None) -> list[MailHighlight]:
     result = mail_search_messages(query=query, limit=limit)
     if isinstance(result, MailErrorResponse):
         if failed_sources is not None:
@@ -3491,10 +3501,10 @@ def _summarize_mail_results(query: str, limit: int, failed_sources: list[dict[st
     ]
 
 
-def _build_daily_briefing_payload(mail_query: str, mail_limit: int) -> dict[str, Any]:
+def _build_daily_briefing_payload(mail_query: str, mail_limit: int) -> DailyBriefing:
     today = json.loads(apple_today_resource())
     overview = json.loads(apple_overview_resource())
-    failed_sources: list[dict[str, Any]] = []
+    failed_sources: list[FailedSource] = []
     for section, payload in today.items():
         if payload.get("ok") is False:
             _add_failed_source(failed_sources, section.split("_", 1)[0], payload)
@@ -3512,14 +3522,14 @@ def _build_daily_briefing_payload(mail_query: str, mail_limit: int) -> dict[str,
     }
 
 
-def _build_weekly_briefing_payload(days: int, mail_query: str, mail_limit: int) -> dict[str, Any]:
+def _build_weekly_briefing_payload(days: int, mail_query: str, mail_limit: int) -> WeeklyBriefing:
     start = datetime.now().astimezone()
     upcoming = calendar_list_events(
         start_iso=start.isoformat(),
         end_iso=(start + timedelta(days=days)).isoformat(),
     )
     reminders = reminders_list_reminders(limit=25, include_completed=False)
-    failed_sources: list[dict[str, Any]] = []
+    failed_sources: list[FailedSource] = []
     calendar_payload: list[dict[str, Any]] = []
     if isinstance(upcoming, CalendarErrorResponse):
         _add_failed_source(failed_sources, "calendar", upcoming.error)
@@ -3549,9 +3559,9 @@ def _build_weekly_briefing_payload(days: int, mail_query: str, mail_limit: int) 
     }
 
 
-def _build_triage_payload(mail_query: str, mail_limit: int, conversation_limit: int) -> dict[str, Any]:
+def _build_triage_payload(mail_query: str, mail_limit: int, conversation_limit: int) -> CommunicationsTriage:
     unread_messages = json.loads(messages_unread_resource())
-    failed_sources: list[dict[str, Any]] = []
+    failed_sources: list[FailedSource] = []
     if unread_messages.get("ok") is False:
         _add_failed_source(failed_sources, "messages", unread_messages)
     mail_hits = _summarize_mail_results(mail_query, mail_limit, failed_sources)
@@ -3579,7 +3589,7 @@ def _build_triage_payload(mail_query: str, mail_limit: int, conversation_limit: 
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_generate_daily_briefing(mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 5) -> dict[str, Any]:
+def apple_generate_daily_briefing(mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 5) -> DailyBriefing:
     limit = _coerce_int_arg("mail_limit", mail_limit, minimum=1)
     return _build_daily_briefing_payload(str(mail_query or "*"), limit)
 
@@ -3591,7 +3601,7 @@ def apple_generate_daily_briefing(mail_query: Annotated[str, Field(description=_
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_generate_weekly_briefing(days: Annotated[int, Field(description="Number of days ahead to cover, starting now (1 or more).")] = 7, mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 5) -> dict[str, Any]:
+def apple_generate_weekly_briefing(days: Annotated[int, Field(description="Number of days ahead to cover, starting now (1 or more).")] = 7, mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 5) -> WeeklyBriefing:
     days_value = _coerce_int_arg("days", days, minimum=1)
     limit = _coerce_int_arg("mail_limit", mail_limit, minimum=1)
     return _build_weekly_briefing_payload(days_value, str(mail_query or "*"), limit)
@@ -3604,7 +3614,7 @@ def apple_generate_weekly_briefing(days: Annotated[int, Field(description="Numbe
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_triage_communications_task(mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 10, conversation_limit: Annotated[int, Field(description="Maximum number of recent Messages conversations to include (1 or more).")] = 10) -> dict[str, Any]:
+def apple_triage_communications_task(mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 10, conversation_limit: Annotated[int, Field(description="Maximum number of recent Messages conversations to include (1 or more).")] = 10) -> CommunicationsTriage:
     limit = _coerce_int_arg("mail_limit", mail_limit, minimum=1)
     conversations = _coerce_int_arg("conversation_limit", conversation_limit, minimum=1)
     return _build_triage_payload(str(mail_query or "*"), limit, conversations)

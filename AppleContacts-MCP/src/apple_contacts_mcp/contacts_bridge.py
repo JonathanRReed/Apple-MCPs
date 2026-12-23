@@ -26,6 +26,7 @@ LOOKUP_HANDLES_TIMEOUT_SECONDS = 5
 MAX_SCRIPT_OUTPUT_BYTES = 8 * 1024 * 1024
 MAX_CONTACTS_PER_REQUEST = 1000
 MAX_DIRECTORY_CONTACTS = 100_000
+MAX_LISTED_CANDIDATES = 5
 # Shared name words alone stay below the 0.9 that recommends a merge.
 MAX_NAME_WORD_CONFIDENCE = 0.85
 
@@ -198,21 +199,13 @@ class AppleContactsBridge:
         normalized_query = self._normalize_lookup_value(query)
         exact_matches = [contact for contact in matches if self._is_exact_match(contact, query_text, normalized_query)]
         if len(exact_matches) > 1:
-            raise ContactsBridgeError(
-                "AMBIGUOUS_CONTACT",
-                f"Multiple contacts matched '{query}'.",
-                "Use contacts_search_contacts first, then choose a specific contact_id.",
-            )
+            raise self._ambiguous_contact(query, exact_matches)
         if len(exact_matches) == 1:
             selected = exact_matches[0]
         elif len(matches) == 1:
             selected = matches[0]
         else:
-            raise ContactsBridgeError(
-                "AMBIGUOUS_CONTACT",
-                f"Multiple contacts matched '{query}'.",
-                "Use contacts_search_contacts first, then choose a specific contact_id.",
-            )
+            raise self._ambiguous_contact(query, matches)
 
         detail = self.get_contact(selected.contact_id, include_note=False)
         recipient_kind, recipient = self._choose_recipient(detail, channel, query=query)
@@ -221,6 +214,22 @@ class AppleContactsBridge:
             recipient_kind=recipient_kind,
             recipient_label=recipient.label,
             recipient_value=recipient.value,
+        )
+
+    def _ambiguous_contact(self, query: str, contacts: list[ContactSummary]) -> ContactsBridgeError:
+        candidates = []
+        for contact in contacts[:MAX_LISTED_CANDIDATES]:
+            # Only a phone or email the query already named is repeated here.
+            matched = next(
+                (f", {method.value}" for method in [*contact.phones, *contact.emails] if same_phone(query, method.value) or same_email(query, method.value)),
+                "",
+            )
+            candidates.append(f"{contact.name or 'Unnamed contact'} (contact_id: {contact.contact_id}{matched})")
+        extra = len(contacts) - len(candidates)
+        return ContactsBridgeError(
+            "AMBIGUOUS_CONTACT",
+            f"Multiple contacts matched '{query}': {'; '.join(candidates)}{f'; and {extra} more' if extra else ''}.",
+            "Pick one contact_id and pass it to contacts_get_contact, or retry with that person's full name, phone number, or email address.",
         )
 
     def create_contact(

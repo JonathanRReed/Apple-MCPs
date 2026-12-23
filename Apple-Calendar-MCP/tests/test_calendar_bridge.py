@@ -2313,9 +2313,44 @@ def test_list_events_pages_wide_window_and_stops_at_limit(monkeypatch, tmp_path)
     events = bridge.list_events("2026-01-01T00:00:00+00:00", "2026-04-01T00:00:00+00:00", limit=3)
     assert len(events) == 3
     assert [e.event_id for e in events] == ["spanning-event", "evt-1", "evt-2"]
-    assert len(seen_windows) == 2
-    for page_start, page_end in seen_windows:
-        assert (datetime.fromisoformat(page_end) - datetime.fromisoformat(page_start)).days <= 31
+    assert seen_windows == [
+        ("2026-01-01T00:00:00+00:00", "2026-02-01T00:00:00+00:00"),
+        ("2026-02-01T00:00:00+00:00", "2026-04-01T00:00:00+00:00"),
+    ]
+
+
+def test_wide_window_takes_two_native_reads_and_keeps_automation_paged(monkeypatch, tmp_path) -> None:
+    bridge = CalendarBridge(tmp_path / "source.swift", tmp_path)
+    native: list[tuple[str, str]] = []
+    automation: list[tuple[str, str]] = []
+
+    def page(start: str, end: str) -> dict[str, object]:
+        return {"items": [{**_EVENT_PAYLOAD, "event_id": f"at-{start}", "start": start, "end": start}]}
+
+    def read(command: str, request: str) -> dict[str, object] | None:
+        window = json.loads(request)
+        native.append((window["start"], window["end"]))
+        return page(*native[-1]) if len(native) == 1 or answers else None
+
+    def fallback(start: str, end: str, **kwargs) -> dict[str, object]:
+        automation.append((start, end))
+        return page(start, end)
+
+    monkeypatch.setattr(bridge, "_checked_helper_read", read)
+    monkeypatch.setattr(bridge, "_helper_read", read)
+    monkeypatch.setattr(bridge, "_fallback_events_payload", fallback)
+    wide = ("2026-01-01T00:00:00+00:00", "2026-12-31T00:00:00+00:00")
+
+    answers = True
+    assert len(bridge.list_events(*wide)) == 2
+    assert native == [(wide[0], "2026-02-01T00:00:00+00:00"), ("2026-02-01T00:00:00+00:00", wide[1])]
+    assert automation == []
+
+    answers = False
+    native.clear()
+    assert len(bridge.list_events(*wide)) == 12
+    assert len(native) == 2 and len(automation) == 11
+    assert all(datetime.fromisoformat(end) - datetime.fromisoformat(start) <= timedelta(days=31) for start, end in automation)
 
 
 def test_fallback_lists_midnight_at_page_boundary_once(monkeypatch, tmp_path):

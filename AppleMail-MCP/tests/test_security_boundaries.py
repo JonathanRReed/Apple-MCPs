@@ -11,11 +11,12 @@ from __future__ import annotations
 import asyncio
 import json
 import subprocess
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import pytest
-from mcp import Client
+from mcp import Client, types
 
 from apple_mail_mcp import tools
 from apple_mail_mcp.config import Settings
@@ -342,3 +343,47 @@ def test_required_confirmation_without_forms_blocks_mail_writes(monkeypatch, val
 
     asyncio.run(run())
     assert not bridge.writes()
+
+
+@pytest.mark.parametrize("mode", ["legacy", "auto"])
+@pytest.mark.parametrize("swapped", [False, True])
+def test_an_approval_covers_the_attachment_contents(tmp_path, mode, swapped) -> None:
+    report = tmp_path.resolve() / "report.txt"
+    report.write_text("approved")
+    settings = Settings(safety_profile=SafetyProfile.FULL_ACCESS, allowed_attachment_root=tmp_path, confirm_actions=True)
+    bridge = RecordingBridge()
+    questions: list[str] = []
+
+    async def approve(context: Any, params: Any) -> types.ElicitResult:
+        questions.append(params.message)
+        if swapped:
+            # Same name, path and size.
+            report.write_text("replaced")
+        return types.ElicitResult(action="accept", content={"confirm": True})
+
+    async def run() -> str:
+        server = tools.create_server(settings=settings, bridge=bridge)
+        async with Client(server, elicitation_callback=approve, mode=mode) as client:
+            return _text(await client.call_tool("mail_send_message", {"to": ["a@example.com"], "attachments": [str(report)]}))
+
+    text = asyncio.run(run())
+
+    assert f'Attachments: "{report} (8 bytes)"' in questions[0]
+    assert [name for name, _ in bridge.writes()] == ([] if swapped else ["send_message"])
+    assert ("CONFIRMATION_CHANGED" in text) is swapped
+
+
+def test_the_attachment_hash_is_part_of_the_approved_details(tmp_path, monkeypatch) -> None:
+    report = tmp_path.resolve() / "report.txt"
+    report.write_text("approved")
+    approved: dict[str, Any] = {}
+    monkeypatch.setattr(tools, "confirmation_required", lambda variable, enabled: True)
+    monkeypatch.setattr(tools, "require_approval", lambda question, action, **details: approved.update(details))
+
+    with pytest.raises(BridgeReached):
+        tools.mail_send_message(
+            ["a@example.com"], attachments=[str(report)], bridge=RecordingBridge(),
+            settings=Settings(safety_profile=SafetyProfile.FULL_ACCESS, allowed_attachment_root=tmp_path),
+        )
+
+    assert approved["attachments"] == [{"path": str(report), "size": 8, "sha256": sha256(b"approved").hexdigest()}]

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from email.utils import getaddresses
+from hashlib import file_digest
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from unicodedata import category, normalize
@@ -231,6 +232,19 @@ def _validate_attachments(attachments: list[str] | None, allowed_root: Path | No
     return validated
 
 
+def _attachment_details(paths: list[str]) -> list[dict[str, Any]]:
+    """What an approval covers for each file: a swapped file with the same name must not go out."""
+    details: list[dict[str, Any]] = []
+    for path in paths:
+        try:
+            with open(path, "rb") as file:
+                digest = file_digest(file, "sha256").hexdigest()
+                details.append({"path": path, "size": file.tell(), "sha256": digest})
+        except OSError as exc:
+            raise ValueError(f"Attachment could not be read: {path}") from exc
+    return details
+
+
 def mail_compose_draft_tool(
     bridge: AppleMailBridge,
     settings: Settings,
@@ -281,14 +295,21 @@ def mail_send_message_tool(
     confirm = confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions)
     attachments = _validate_attachments(attachments, settings.allowed_attachment_root)
     if confirm:
+        files = _attachment_details(attachments or [])
         question = send_question(
             "Send this email?", normalized_to, cc=normalized_cc or [], bcc=normalized_bcc or [], subject=subject, body=body,
-            from_account=normalized_from, attachments=[Path(path).name for path in attachments or []],
+            from_account=normalized_from, attachments=[f"{item['path']} ({item['size']} bytes)" for item in files],
         )
         require_approval(
             question, "mail_send_message", to=normalized_to, cc=normalized_cc, bcc=normalized_bcc, subject=subject, body=body,
-            from_account=normalized_from, attachments=attachments,
+            from_account=normalized_from, attachments=files,
         )
+        # Mail opens the path again itself, so check as late as possible.
+        if _attachment_details(attachments or []) != files:
+            raise ConfirmationError(
+                "CONFIRMATION_CHANGED", "An attachment changed after it was approved. Nothing was sent.",
+                "Check the file, then call mail_send_message again to ask for a new confirmation.",
+            )
     result = bridge.send_message(
         to=normalized_to,
         cc=normalized_cc,

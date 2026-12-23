@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 
+import jsonschema
 import pytest
 from mcp import types
+from mcp.server.mcpserver import MCPServer
 
 from apple_agent_mcp import tools as unified
 from apple_mcp_common.server import AppleMCPServer
@@ -99,3 +101,21 @@ def test_tools_that_save_preferences_are_not_read_only() -> None:
     tools_by_name = {tool.name: tool for tool in _list(unified.mcp)}
     for name in ("apple_detect_defaults", "apple_detect_digest_folder"):
         assert tools_by_name[name].annotations.read_only_hint is False, name
+
+
+def test_every_tool_refuses_an_unknown_argument_in_a_shape_its_schema_allows(monkeypatch) -> None:
+    async def must_not_run(self, name, arguments, context=None):
+        raise AssertionError(f"{name} ran with an unknown argument")
+
+    monkeypatch.setattr(MCPServer, "call_tool", must_not_run)
+
+    async def refuse_all() -> None:
+        for domain, tool in ALL_TOOLS:
+            result = await _all_servers()[domain].call_tool(tool.name, {"not_an_argument": 1})
+            assert isinstance(result, types.CallToolResult) and result.is_error is True, tool.name
+            assert isinstance(result.content[0], types.TextContent) and "UNKNOWN_ARGUMENT" in result.content[0].text, tool.name
+            # Some clients check structured content against the schema even on an error.
+            if result.structured_content is not None and tool.output_schema is not None:
+                jsonschema.validate(result.structured_content, tool.output_schema)
+
+    asyncio.run(refuse_all())

@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Literal
+from dataclasses import dataclass, field
+from typing import Annotated, Any, Literal
 
+import pytest
 from mcp import Client
+from mcp.server.mcpserver.utilities.func_metadata import ArgModelBase
 from mcp.types import CallToolResult, TextContent
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, Field, create_model
 
+from apple_mcp_common.confirmation import confirmation_required, require_approval
 from apple_mcp_common.server import AppleMCPServer, flag_failed_tool_result
 
 
@@ -72,3 +76,149 @@ def test_failed_payloads_set_is_error_on_the_wire() -> None:
             assert (await client.call_tool("dict_tool", {"fail": True})).is_error is True
 
     asyncio.run(scenario())
+
+
+class NestedError(BaseModel):
+    error_code: str
+    message: str
+    suggestion: str | None = None
+
+
+class NestedFailure(BaseModel):
+    ok: Literal[False] = False
+    error: NestedError
+
+
+@dataclass
+class FlatFailure:
+    ok: bool
+    error_code: str
+    message: str
+    suggestion: str | None = None
+
+
+@dataclass
+class Listing:
+    items: list[str] = field(default_factory=list)
+
+
+def _strict_server(calls: list[str]) -> AppleMCPServer:
+    server = AppleMCPServer("test")
+
+    @server.tool(structured_output=True)
+    def nested(message_id: str = "", limit: int = 1) -> Success | NestedFailure:
+        calls.append("nested")
+        return Success(value=limit)
+
+    @server.tool(structured_output=True)
+    def flat(message_id: str = "") -> Listing | FlatFailure:
+        calls.append("flat")
+        return Listing()
+
+    @server.tool(structured_output=True)
+    def success_only() -> Success:
+        calls.append("success_only")
+        return Success(value=1)
+
+    @server.tool(structured_output=True)
+    def approved(message_id: str = "") -> dict[str, Any]:
+        calls.append("approved")
+        if confirmation_required("TEST_CONFIRM", True):
+            require_approval("Go ahead?", "approved", message_id=message_id)
+        return {"ok": True}
+
+    @server.tool(structured_output=True)
+    def aliased(
+        copy: bool = False,
+        text: Annotated[str, Field(validation_alias=AliasChoices("text", "body"))] = "",
+    ) -> dict[str, Any]:
+        return {"ok": True, "copy": copy, "text": text}
+
+    return server
+
+
+def _refused(result: CallToolResult) -> dict[str, Any]:
+    assert result.is_error is True
+    return json.loads(next(item.text for item in result.content if isinstance(item, TextContent)))
+
+
+def test_unknown_arguments_are_refused_before_the_tool_runs() -> None:
+    calls: list[str] = []
+
+    async def scenario() -> None:
+        async with Client(_strict_server(calls)) as client:
+            result = await client.call_tool("nested", {"messageId": "m1", "zzz": 1, "limit": 2})
+            payload = _refused(result)
+            assert payload["ok"] is False
+            assert payload["error"]["error_code"] == "UNKNOWN_ARGUMENT"
+            assert "'messageId', 'zzz'" in payload["error"]["message"]
+            assert "Did you mean 'message_id' instead of 'messageId'?" in payload["error"]["suggestion"]
+            assert "message_id, limit" in payload["error"]["suggestion"]
+            assert result.structured_content == {"result": payload}
+
+            assert (await client.call_tool("nested", {"limit": 2})).is_error is False
+
+    asyncio.run(scenario())
+    assert calls == ["nested"]
+
+
+def test_unknown_argument_error_uses_the_shape_the_tool_declares() -> None:
+    calls: list[str] = []
+
+    async def scenario() -> None:
+        async with Client(_strict_server(calls)) as client:
+            flat = await client.call_tool("flat", {"zzz": 1})
+            assert _refused(flat)["error_code"] == "UNKNOWN_ARGUMENT"
+            assert flat.structured_content == {"result": _refused(flat)}
+
+            # The output schema has no error shape, so only the text can carry the error.
+            success_only = await client.call_tool("success_only", {"zzz": 1})
+            assert "takes no arguments" in _refused(success_only)["error"]["suggestion"]
+            assert success_only.structured_content is None
+
+    asyncio.run(scenario())
+    assert calls == []
+
+
+@pytest.mark.parametrize("mode", ["legacy", "auto"])
+def test_unknown_arguments_are_refused_before_asking_for_confirmation(mode) -> None:
+    calls: list[str] = []
+    asked: list[str] = []
+
+    async def answer(context, params):
+        asked.append(params.message)
+        raise AssertionError("must not ask")
+
+    async def scenario() -> None:
+        async with Client(_strict_server(calls), mode=mode, elicitation_callback=answer) as client:
+            assert _refused(await client.call_tool("approved", {"zzz": 1}))["error"]["error_code"] == "UNKNOWN_ARGUMENT"
+
+    asyncio.run(scenario())
+    assert calls == asked == []
+
+
+def test_declared_aliases_are_accepted() -> None:
+    server = _strict_server([])
+
+    async def scenario() -> None:
+        result = await server.call_tool("aliased", {"copy": True, "body": "hi"})
+        assert isinstance(result, CallToolResult)
+        assert result.structured_content == {"ok": True, "copy": True, "text": "hi"}
+        refused = await server.call_tool("aliased", {"field_copy": True})
+        assert isinstance(refused, CallToolResult)
+        assert "copy, text, body" in _refused(refused)["error"]["suggestion"]
+
+    asyncio.run(scenario())
+
+
+def test_tools_that_accept_any_argument_are_not_restricted() -> None:
+    server = _strict_server([])
+    tool = server._tool_manager.get_tool("nested")
+    assert tool is not None
+
+    tool.fn_metadata.arg_model = create_model("Open", __base__=ArgModelBase, __cls_kwargs__={"extra": "allow"}, limit=(int, 1))
+
+    result = asyncio.run(server.call_tool("nested", {"zzz": 1}))
+
+    assert isinstance(result, CallToolResult)
+    assert result.is_error is False

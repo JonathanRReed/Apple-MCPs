@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
+from difflib import get_close_matches
 from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.tools import Tool
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import CallToolResult, InputRequiredResult
+from mcp.types import CallToolResult, InputRequiredResult, TextContent
+from pydantic import AliasChoices, ValidationError
 from starlette.applications import Starlette
 
 from apple_mcp_common.confirmation import ConfirmationRounds
@@ -32,9 +36,56 @@ def flag_failed_tool_result(result: CallToolResult, *, wrapped: bool) -> CallToo
     return result
 
 
+def _accepted_arguments(tool: Tool) -> list[str] | None:
+    """The argument names a tool reads, or None when it takes any name."""
+    model = tool.fn_metadata.arg_model
+    if model.model_config.get("extra") == "allow":
+        return None
+    accepted: list[str] = []
+    for name, field in model.model_fields.items():
+        alias = field.validation_alias or name
+        choices = alias if isinstance(alias, AliasChoices) else AliasChoices(alias)
+        accepted.extend(str(path[0]) for path in choices.convert_to_aliases())
+    return accepted
+
+
+def _refuse_unknown_arguments(tool: Tool, arguments: dict[str, Any]) -> CallToolResult | None:
+    """Return an error for arguments the tool does not declare, which the SDK would silently drop."""
+    accepted = _accepted_arguments(tool)
+    if accepted is None:
+        return None
+    unknown = [name for name in arguments if name not in accepted]
+    if not unknown:
+        return None
+    hints = [
+        f"Did you mean {match[0]!r} instead of {name!r}?"
+        for name in unknown
+        if (match := get_close_matches(name, accepted, n=1))
+    ]
+    hints.append(f"Valid arguments: {', '.join(accepted)}." if accepted else "This tool takes no arguments.")
+    hints.append("Correct the arguments and call the tool again.")
+    detail = {
+        "error_code": "UNKNOWN_ARGUMENT",
+        "message": f"{tool.name} was not run because it does not accept: {', '.join(map(repr, unknown))}.",
+        "suggestion": " ".join(hints),
+    }
+    # Clients may check even an error against the output schema, so send structured content only in
+    # an error shape the tool declares: nested, or flat for Mail. The rest get the error as text.
+    nested = {"ok": False, "error": detail}
+    for payload in (nested, {"ok": False, **detail}):
+        try:
+            result = tool.fn_metadata.convert_result(payload)
+        except ValidationError:
+            continue
+        if isinstance(result, CallToolResult) and result.structured_content in (payload, {"result": payload}):
+            return result.model_copy(update={"is_error": True})
+    return CallToolResult(content=[TextContent(type="text", text=json.dumps(nested, indent=2))], is_error=True)
+
+
 class AppleMCPServer(MCPServer[Any]):
     """MCPServer whose ``ok: false`` tool results are reported with ``isError: true``.
 
+    A call with an argument the tool does not declare is refused before anything runs.
     Its Streamable HTTP app checks Host and Origin for every loopback host and
     requires bearer authentication before creating or serving an HTTP session.
     """
@@ -57,9 +108,12 @@ class AppleMCPServer(MCPServer[Any]):
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
     ) -> CallToolResult | InputRequiredResult:
+        tool = self._tool_manager.get_tool(name)
+        refusal = _refuse_unknown_arguments(tool, arguments) if tool is not None else None
+        if refusal is not None:
+            return refusal
         result = await self._confirmation_rounds.run(super().call_tool, name, arguments, context)
         if not isinstance(result, CallToolResult):
             return result
-        tool = self._tool_manager.get_tool(name)
         wrapped = tool is not None and tool.fn_metadata.wrap_output
         return flag_failed_tool_result(result, wrapped=wrapped)

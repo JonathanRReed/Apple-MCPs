@@ -486,7 +486,7 @@ _GUI_BUNDLE_ID_DESCRIPTION = (
 _FILE_PATH_DESCRIPTION = "Absolute path, or a path starting with ~, inside the Apple Files allowed roots (see files_list_allowed_roots)."
 _PREFERENCE_VALUE_DESCRIPTION = "Omit to keep the current value."
 _MAIL_QUERY_DESCRIPTION = "Apple Mail search text for the highlights section; '*' matches recent messages."
-_MAIL_LIMIT_DESCRIPTION = "Maximum number of Mail highlights to include (1 or more)."
+_MAIL_LIMIT_DESCRIPTION = "Maximum number of Mail highlights to include (1 or more). Unread mail comes first, from every account that has any."
 
 SERVER_INSTRUCTIONS = (
     "Use this server for unified Apple ecosystem access on macOS. "
@@ -3471,19 +3471,32 @@ def _summary_with_failures(summary: str, failed_sources: list[FailedSource]) -> 
     return f"{summary} This is incomplete. These sources could not be fully read: {names}. See failed_sources for the reasons."
 
 
-def _summarize_mail_results(query: str, limit: int, failed_sources: list[FailedSource] | None = None) -> list[MailHighlight]:
-    result = mail_search_messages(query=query, limit=limit)
-    if isinstance(result, MailErrorResponse):
-        if failed_sources is not None:
-            _add_failed_source(failed_sources, "mail", result)
-        return [{"error": result.message}]
-    if result.partial and failed_sources is not None:
+def _add_mail_gaps(failed_sources: list[FailedSource], result: MailMessageSearchResponse) -> None:
+    if result.partial:
         places = [f"{' / '.join(filter(None, (gap.account, gap.mailbox)))}: {gap.reason}" for gap in result.not_searched]
         _add_failed_source(failed_sources, "mail", {
             "error_code": "MAIL_PARTLY_READ",
             "message": f"Messages may be missing from these accounts or mailboxes. {' '.join(places)}",
             "suggestion": "Call mail_search_messages with the account and mailbox named in the message.",
         })
+
+
+def _summarize_mail_results(query: str, limit: int, failed_sources: list[FailedSource] | None = None) -> list[MailHighlight]:
+    """Unread matches first, with some from every account that has any, then the newest read ones."""
+    failed_sources = [] if failed_sources is None else failed_sources
+    unread = _mail_search_messages(query=query, unread_only=True, limit=limit, each_account=True)
+    if isinstance(unread, MailErrorResponse):
+        _add_failed_source(failed_sources, "mail", unread)
+        return [{"error": unread.message}]
+    _add_mail_gaps(failed_sources, unread)
+    found = list(unread.results)
+    if len(found) < limit:
+        recent = _mail_search_messages(query=query, limit=limit)
+        if isinstance(recent, MailErrorResponse):
+            _add_failed_source(failed_sources, "mail", recent)
+        else:
+            _add_mail_gaps(failed_sources, recent)
+            found += [item for item in recent.results if item.is_read][: limit - len(found)]
     return [
         {
             "message_id": item.message_id,
@@ -3493,7 +3506,7 @@ def _summarize_mail_results(query: str, limit: int, failed_sources: list[FailedS
             "mailbox": item.mailbox,
             "unread": not item.is_read,
         }
-        for item in result.results
+        for item in found
     ]
 
 

@@ -440,8 +440,12 @@ class AppleMailBridge:
         recipient: str | None = None,
         since: float | None = None,
         before: float | None = None,
+        each_account: bool = False,
     ) -> MessagePage:
-        """Return the newest matches from every mailbox searched. Without a limit, any gap is an error."""
+        """Return the newest matches from every mailbox searched. Without a limit, any gap is an error.
+
+        ``each_account`` keeps the newest match of every account, as far as the limit allows.
+        """
         if limit is None and query.strip() in {"", "*", "%"}:
             raise MailBridgeError("Wildcard Mail search requires a positive limit.")
         try:
@@ -485,7 +489,12 @@ class AppleMailBridge:
                 message.set_received_at(_parse_number(row[8]))
             found.setdefault(message.message_id, message)
         newest = sorted(found.values(), key=lambda item: item.received_at if item.received_at is not None else float("-inf"), reverse=True)
-        page = MessagePage(newest[:limit])
+        chosen = newest[:limit]
+        if each_account:
+            first = {item.account: item.message_id for item in reversed(newest)}
+            kept = {item.message_id for item in sorted(newest, key=lambda item: first[item.account] != item.message_id)[:limit]}
+            chosen = [item for item in newest if item.message_id in kept]
+        page = MessagePage(chosen)
         page.has_more = len(newest) > len(page)
         page.gaps = tuple(_group_gaps(gaps) if mailbox == ALL_MAILBOXES else gaps)
         return page

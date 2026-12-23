@@ -220,6 +220,18 @@ def test_the_newest_messages_of_every_account_are_merged(fake_mail) -> None:
     assert (result.count, result.has_more, result.partial, result.not_searched) == (6, True, False, [])
 
 
+def test_each_account_keeps_its_newest_message_within_the_limit(fake_mail) -> None:
+    busy = [message(number, 1000 - number) for number in range(1, 9)]
+    bridge, _ = fake_mail([box("Work", "INBOX", busy), box("Home", "INBOX", [message(21, 50), message(22, 40)]), box("Club", "INBOX", [message(31, 30)])], accounts=("Work", "Home", "Club"))
+
+    def search(limit: int):
+        return mail_search_messages("*", limit=limit, each_account=True, bridge=bridge, settings=Settings())
+
+    assert ids(search(5)) == [1, 2, 3, 21, 31]
+    assert ids(search(2)) == [1, 21], "with more accounts than room, the ones with the newest mail"
+    assert search(5).has_more is True
+
+
 def test_everything_that_fits_leaves_nothing_more(fake_mail) -> None:
     bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 100), message(2, 50)])])
 

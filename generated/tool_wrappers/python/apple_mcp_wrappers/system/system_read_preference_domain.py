@@ -12,7 +12,7 @@ async def system_read_preference_domain(
 ) -> Any:
     """Read Preference Domain
 
-    Read a macOS preference domain through defaults export for a production-safe, structured settings view.
+    Read a macOS preference domain through defaults export. Binary values and values whose key looks like a secret are redacted; redacted_count says how many.
 
     Example:
         await system_read_preference_domain(client, domain='example_domain', current_host=False)

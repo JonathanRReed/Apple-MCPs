@@ -645,3 +645,26 @@ def test_wildcard_search_refuses_unbounded_limit(monkeypatch) -> None:
     monkeypatch.setattr(bridge, "_run_script", lambda *a, **k: pytest.fail("osascript must not run"))
     with pytest.raises(MailBridgeError, match="positive limit"):
         bridge.search_messages("*", limit=None)
+
+
+def test_a_backslash_in_any_mail_text_is_not_a_line_break(monkeypatch) -> None:
+    account, mailbox = r"Work\new", r"Old\notes"
+    wire = {name: name.replace("\\", "\\\\") for name in (account, mailbox, r"C:\new")}
+    row = [wire[account], wire[mailbox], "42", wire[r"C:\new"], "a@example.com", wire[r"C:\new"], "", "date", "true", wire[r"C:\new"] + "\\nnext", wire[r"C:\new"]]
+    bridge = AppleMailBridge()
+    monkeypatch.setattr(bridge, "_run_script", lambda name, args: "\x1f".join(row))
+
+    message = bridge.get_message(encode_message_id(account, mailbox, "42"))
+
+    assert decode_message_id(message.message_id) == (account, mailbox, "42")
+    assert (message.subject, message.to, message.attachments[0].name) == (r"C:\new", [r"C:\new"], r"C:\new")
+    assert message.body_text == "C:\\new\nnext"
+
+
+def test_reply_recipients_and_move_target_are_read_as_mail_gave_them(monkeypatch) -> None:
+    bridge = AppleMailBridge()
+    monkeypatch.setattr(bridge, "_run_script", lambda name, args: 'a@example.com\x1f"c\\nd"@example.com\x1f')
+    assert bridge.reply_recipients(MESSAGE_ID, True) == (['a@example.com', '"c\\nd"@example.com'], [])
+
+    monkeypatch.setattr(bridge, "_run_script", lambda name, args: "true\x1fOld\\notes\x1e")
+    assert bridge.move_message(MESSAGE_ID, "Old\\notes").target_mailbox == "Old\\notes"

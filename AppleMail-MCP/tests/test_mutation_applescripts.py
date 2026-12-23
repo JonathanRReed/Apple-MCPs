@@ -554,3 +554,38 @@ def test_search_messages_bounds_wildcard_and_guards_thread_collisions(tmp_path):
     assert 'error "MAILBOX_AMBIGUOUS"' in code
     assert 'error "WILDCARD_LIMIT_REQUIRED"' in code
     compile_script("search_messages.applescript", tmp_path)
+
+
+TEXT_SCRIPTS = (
+    "search_messages.applescript", "get_message.applescript", "list_mailboxes.applescript", "compose_draft.applescript",
+    "send_message.applescript", "reply_message.applescript", "forward_message.applescript",
+)
+
+
+@pytest.mark.parametrize("name", TEXT_SCRIPTS)
+def test_text_survives_the_trip_from_mail_to_python(name, tmp_path):
+    from apple_mail_mcp.mail_bridge import _restore_text
+
+    original = "C:\\new\\readme \\\\server\\x \\\u0338 \\ line\ntab\t \x1d\x1e\x1f \u2028\u2029 \u200b caf\u00e9 \U0001f600 \\"
+    result = run_pure_handler(
+        compile_script(name, tmp_path),
+        "return subjectScript's sanitizeText(item 2 of argv)",
+        original,
+    )
+
+    assert result.returncode == 0, result.stderr
+    encoded = result.stdout.removesuffix("\n")
+    assert not set(encoded) & {"\n", "\r", "\x1d", "\x1e", "\x1f"}
+    assert _restore_text(encoded) == original
+
+
+def test_every_kind_of_line_ending_arrives_as_one_line_feed(tmp_path):
+    from apple_mail_mcp.mail_bridge import _restore_text
+
+    result = run_pure_handler(
+        compile_script("get_message.applescript", tmp_path),
+        "return subjectScript's sanitizeText(item 2 of argv)",
+        "a\r\nb\rc\nd",
+    )
+
+    assert _restore_text(result.stdout.removesuffix("\n")) == "a\nb\nc\nd"

@@ -4,6 +4,7 @@ from email.utils import getaddresses
 from importlib.resources import as_file, files
 from math import isfinite
 from pathlib import Path
+from re import sub
 from subprocess import CompletedProcess, TimeoutExpired, run
 from tempfile import TemporaryDirectory
 from unicodedata import normalize
@@ -140,8 +141,12 @@ DRAFT_TIMEOUT_SUGGESTION = (
 )
 
 
+_ESCAPES = {"\\": "\\", "n": "\n", "d": LIST_SEPARATOR, "e": RECORD_SEPARATOR, "f": FIELD_SEPARATOR}
+
+
 def _restore_text(value: str) -> str:
-    return value.replace("\\n", "\n")
+    """Undo sanitizeText from the AppleScript files."""
+    return sub(r"\\([\\ndef])", lambda match: _ESCAPES[match[1]], value)
 
 
 def _parse_bool(value: str) -> bool:
@@ -320,7 +325,7 @@ class AppleMailBridge:
                 continue
             account, mailbox_name, apple_id, subject, sender, date_received, is_read, preview = row[:8]
             message = MessageSummary(
-                message_id=encode_message_id(account, mailbox_name, apple_id),
+                message_id=encode_message_id(_restore_text(account), _restore_text(mailbox_name), apple_id),
                 subject=_restore_text(subject),
                 sender=_restore_text(sender),
                 date_received=_restore_text(date_received),
@@ -349,7 +354,7 @@ class AppleMailBridge:
         restored_body_text = _restore_text(body_text)
         attachments = [AttachmentRecord(name=name) for name in _split_list(attachments_raw)]
         message = MessageRecord(
-            message_id=encode_message_id(account_name, mailbox_name, apple_id),
+            message_id=encode_message_id(_restore_text(account_name), _restore_text(mailbox_name), apple_id),
             subject=_restore_text(subject),
             sender=_restore_text(sender),
             date_received=_restore_text(date_received),
@@ -377,7 +382,7 @@ class AppleMailBridge:
         reply_to = [addr for _, addr in getaddresses([address]) if addr]
         if not reply_to:
             raise MailBridgeError("Could not determine the reply address.")
-        return [*dict.fromkeys([*reply_to, *_split_list(to)])], _split_list(cc)
+        return [*dict.fromkeys([*reply_to, *filter(None, to.split(LIST_SEPARATOR))])], [*filter(None, cc.split(LIST_SEPARATOR))]
 
     def compose_draft(
         self,
@@ -605,7 +610,7 @@ class AppleMailBridge:
         return MoveRecord(
             message_id=message_id,
             moved=_parse_bool(moved_flag),
-            target_mailbox=_restore_text(dest_mailbox),
+            target_mailbox=dest_mailbox,
         )
 
     def delete_message(self, message_id: str) -> DeleteRecord:

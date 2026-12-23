@@ -42,6 +42,7 @@ FIELD_SEPARATOR = "\x1f"
 LIST_SEPARATOR = "\x1d"
 RECORD_SEPARATOR = "\x1e"
 BODY_PAGE_CHARACTERS = 50_000
+ALL_MAILBOXES = "*"  # search_messages.applescript knows it too
 
 
 class MailBridgeError(Exception):
@@ -219,6 +220,17 @@ def _gap_reason(reason: str) -> str:
     if reason.endswith("(-1712)"):
         return "The search ran out of time here. Search this account and mailbox alone, or add since to cover fewer days."
     return f"Mail could not read it: {reason}"
+
+
+def _group_gaps(gaps: list[SearchGap]) -> list[SearchGap]:
+    """Report the mailboxes of an account that failed for the same reason as one gap."""
+    grouped: dict[tuple[str, str], list[str]] = {}
+    for gap in gaps:
+        grouped.setdefault((gap.account, gap.reason), []).append(gap.mailbox or "")
+    return [
+        SearchGap(account, ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else ""), reason)
+        for (account, reason), names in grouped.items()
+    ]
 
 
 def _split_records(raw: str) -> list[list[str]]:
@@ -475,7 +487,7 @@ class AppleMailBridge:
         newest = sorted(found.values(), key=lambda item: item.received_at if item.received_at is not None else float("-inf"), reverse=True)
         page = MessagePage(newest[:limit])
         page.has_more = len(newest) > len(page)
-        page.gaps = tuple(gaps)
+        page.gaps = tuple(_group_gaps(gaps) if mailbox == ALL_MAILBOXES else gaps)
         return page
 
     def get_message(self, message_id: str, body_offset: int = 0) -> MessageRecord:

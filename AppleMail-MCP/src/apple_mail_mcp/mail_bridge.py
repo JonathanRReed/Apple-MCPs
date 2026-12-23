@@ -1,21 +1,47 @@
 from __future__ import annotations
 
+import ctypes
+import os
+import sys
 from email.utils import getaddresses
 from importlib.resources import as_file, files
-from math import isfinite
+from itertools import zip_longest
+from math import ceil, isfinite
+from os.path import splitext
 from pathlib import Path
+from re import sub
+from shutil import copyfileobj
 from subprocess import CompletedProcess, TimeoutExpired, run
 from tempfile import TemporaryDirectory
-from unicodedata import normalize
+from time import time
+from unicodedata import category, normalize
 from urllib.parse import quote, unquote
 
 from apple_mail_mcp.config import VISIBLE_DRAFTS_ENV_VAR, load_settings
-from apple_mail_mcp.models import AttachmentRecord, DeleteRecord, DraftRecord, ForwardRecord, MailboxRecord, MarkRecord, MessageRecord, MessageSummary, MoveRecord, ReplyRecord, SendRecord
+from apple_mail_mcp.models import (
+    AttachmentRecord,
+    AttachmentSaveRecord,
+    DeleteRecord,
+    DraftRecord,
+    FailedAttachment,
+    ForwardRecord,
+    MailboxRecord,
+    MarkRecord,
+    MessagePage,
+    MessageRecord,
+    MessageSummary,
+    MoveRecord,
+    ReplyRecord,
+    SavedAttachment,
+    SearchGap,
+    SendRecord,
+)
 from apple_mcp_common.apple_events import classify_apple_event_error
 
 FIELD_SEPARATOR = "\x1f"
 LIST_SEPARATOR = "\x1d"
 RECORD_SEPARATOR = "\x1e"
+BODY_PAGE_CHARACTERS = 50_000
 
 
 class MailBridgeError(Exception):
@@ -23,6 +49,12 @@ class MailBridgeError(Exception):
         super().__init__(message)
         self.suggestion = suggestion
         self.code = code
+
+
+class InvalidInputError(ValueError):
+    def __init__(self, message: str, suggestion: str) -> None:
+        super().__init__(message)
+        self.suggestion = suggestion
 
 
 class MailScriptTimeoutError(MailBridgeError):
@@ -54,6 +86,25 @@ class MailSendStatusUnknownError(MailBridgeError):
         self.suggestion = suggestion
 
 
+_FIND_MESSAGE = "Call mail_search_messages and pass a message_id exactly as it returns it. A message gets a new one when it moves."
+_FIND_NAMES = "Call mail_list_mailboxes and use an account and mailbox exactly as it returns them."
+_SAME_NAME = "Ask the user to rename one of them in Mail, then search again for a new message_id."
+# Codes raised by the AppleScript files, and what the agent should do next.
+_NEXT_STEPS = {
+    "MESSAGE_NOT_FOUND": _FIND_MESSAGE,
+    "MESSAGE_ID_MISMATCH": _FIND_MESSAGE,
+    "INVALID_MESSAGE_ID": _FIND_MESSAGE,
+    "ACCOUNT_NOT_FOUND": _FIND_NAMES,
+    "MAILBOX_NOT_FOUND": _FIND_NAMES,
+    "TARGET_ACCOUNT_NOT_FOUND": _FIND_NAMES,
+    "TARGET_MAILBOX_NOT_FOUND": _FIND_NAMES,
+    "ACCOUNT_AMBIGUOUS": f"Two Mail accounts share this name. {_SAME_NAME}",
+    "MAILBOX_AMBIGUOUS": f"Two mailboxes in this account share this name. {_SAME_NAME}",
+    "TARGET_ACCOUNT_AMBIGUOUS": f"Two Mail accounts share this name. {_SAME_NAME}",
+    "TARGET_MAILBOX_AMBIGUOUS": f"Two mailboxes in the target account share this name. {_SAME_NAME}",
+}
+
+
 def encode_message_id(account: str, mailbox: str, apple_id: str) -> str:
     return "|".join(quote(part, safe="") for part in (account, mailbox, apple_id))
 
@@ -61,7 +112,7 @@ def encode_message_id(account: str, mailbox: str, apple_id: str) -> str:
 def decode_message_id(message_id: str) -> tuple[str, str, str]:
     parts = message_id.split("|")
     if len(parts) != 3:
-        raise MailBridgeError(f"Invalid message_id: '{message_id}'.")
+        raise MailBridgeError(f"Invalid message_id: '{message_id}'.", _FIND_MESSAGE)
     account, mailbox, apple_id = (unquote(part) for part in parts)
     return account, mailbox, apple_id
 
@@ -140,20 +191,34 @@ DRAFT_TIMEOUT_SUGGESTION = (
 )
 
 
+_ESCAPES = {"\\": "\\", "n": "\n", "d": LIST_SEPARATOR, "e": RECORD_SEPARATOR, "f": FIELD_SEPARATOR}
+
+
 def _restore_text(value: str) -> str:
-    return value.replace("\\n", "\n")
+    """Undo sanitizeText from the AppleScript files."""
+    return sub(r"\\([\\ndef])", lambda match: _ESCAPES[match[1]], value)
 
 
 def _parse_bool(value: str) -> bool:
     return value.strip().lower() == "true"
 
 
-def _parse_received_at(value: str) -> float | None:
+def _parse_number(value: str) -> float | None:
     try:
         epoch = float(value)
     except ValueError:
         return None
     return epoch if isfinite(epoch) else None
+
+
+def _gap_reason(reason: str) -> str:
+    if reason == "NO_INBOX":
+        return "No inbox was found for this account. Call mail_list_mailboxes and pass its inbox name as mailbox."
+    if reason == "RECIPIENT_SCAN_LIMIT":
+        return "Only the newest 200 candidates were checked for the recipient. Add since, before, sender or query to reach older ones."
+    if reason.endswith("(-1712)"):
+        return "The search ran out of time here. Search this account and mailbox alone, or add since to cover fewer days."
+    return f"Mail could not read it: {reason}"
 
 
 def _split_records(raw: str) -> list[list[str]]:
@@ -188,6 +253,9 @@ def _has_control_characters(value: str) -> bool:
     return any(ord(char) < 32 or ord(char) == 127 or char in {"\u2028", "\u2029"} for char in value)
 
 
+_ONE_ADDRESS = 'Pass a list with one address per item, such as ["ann@example.com", "bob@example.com"].'
+
+
 def validate_recipients(values: list[str] | None, *, field_name: str = "recipients") -> list[str]:
     """Validate and normalize recipient addresses before delimiter serialization."""
     if values is None:
@@ -195,14 +263,14 @@ def validate_recipients(values: list[str] | None, *, field_name: str = "recipien
     normalized: list[str] = []
     for raw in values:
         if not isinstance(raw, str):
-            raise ValueError(f"{field_name} entries must be strings")
+            raise InvalidInputError(f"{field_name} entries must be strings", _ONE_ADDRESS)
         if _has_control_characters(raw):
-            raise ValueError(f"{field_name} entries must not contain control characters")
+            raise InvalidInputError(f"{field_name} entries must not contain control characters", _ONE_ADDRESS)
         cleaned = raw.strip()
         if not cleaned:
-            raise ValueError(f"{field_name} entries must not be empty")
+            raise InvalidInputError(f"{field_name} entries must not be empty", _ONE_ADDRESS)
         if len(getaddresses([cleaned])) > 1:
-            raise ValueError(f"{field_name} entries must each contain a single recipient address")
+            raise InvalidInputError(f"{field_name} entries must each contain a single recipient address", _ONE_ADDRESS)
         normalized.append(cleaned)
     return normalized
 
@@ -211,7 +279,7 @@ def validate_sender_account(from_account: str | None) -> str | None:
     if from_account is None:
         return None
     if _has_control_characters(from_account):
-        raise ValueError("from_account must not contain control characters")
+        raise InvalidInputError("from_account must not contain control characters", _FIND_NAMES)
     return from_account.strip() or None
 
 
@@ -219,6 +287,60 @@ def _split_list(raw: str) -> list[str]:
     if not raw:
         return []
     return [_restore_text(item) for item in raw.split(LIST_SEPARATOR) if item]
+
+
+def _attachment_records(names: str, types: str, sizes: str) -> list[AttachmentRecord]:
+    """Pair up Mail's three lists. An unnamed attachment is left out, as nothing can refer to it."""
+    records = []
+    columns = (raw.split(LIST_SEPARATOR) for raw in (names, types, sizes))
+    for index, (name, mime_type, size) in enumerate(zip_longest(*columns, fillvalue=""), start=1):
+        if name:
+            size_bytes = _parse_number(size)
+            record = AttachmentRecord(_restore_text(name), _restore_text(mime_type) or None, None if size_bytes is None else int(size_bytes))
+            record.index = index
+            records.append(record)
+    return records
+
+
+def safe_file_name(name: str) -> str:
+    """Turn a sender's file name into one that stays in its folder and shows its real extension."""
+    visible = "".join(char for char in name if category(char) not in {"Cc", "Cf", "Cs", "Zl", "Zp"})
+    cleaned = " ".join(sub(r"[/\\:]", "_", visible).split()).lstrip(". ") or "attachment"
+    stem, extension = splitext(cleaned)
+    if len(extension.encode()) > 40:
+        stem, extension = cleaned, ""
+    return stem.encode()[: 200 - len(extension.encode())].decode(errors="ignore") + extension
+
+
+def _quarantine(path: Path) -> None:
+    """Mark a file as downloaded, so macOS checks it before it opens."""
+    if sys.platform != "darwin":
+        return
+    libc = ctypes.CDLL(None, use_errno=True)
+    value = f"0081;{int(time()):x};Mail;".encode()
+    if libc.setxattr(os.fsencode(path), b"com.apple.quarantine", value, len(value), 0, 1) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+
+
+def _save_new_file(source: Path, folder: Path, name: str) -> Path:
+    """Copy into a file that did not exist before. An existing file or symlink gets a numbered neighbour."""
+    stem, extension = splitext(name)
+    for number in range(1, 1000):
+        path = folder / (name if number == 1 else f"{stem} ({number}){extension}")
+        try:
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            continue
+        try:
+            with os.fdopen(descriptor, "wb") as target, source.open("rb") as content:
+                _quarantine(path)
+                copyfileobj(content, target)
+        except OSError:
+            path.unlink(missing_ok=True)
+            raise
+        return path
+    raise OSError(f"Too many files are already named {name}")
 
 
 class AppleMailBridge:
@@ -282,7 +404,8 @@ class AppleMailBridge:
             # still complete. Report it the same way.
             if failure and failure.kind == "timeout":
                 raise MailScriptTimeoutError(f"AppleScript '{script_name}' hit an Apple Event timeout: {message}", failure.suggestion)
-            raise MailBridgeError(message, failure.suggestion if failure else None)
+            code = message.removesuffix(" (-2700)").rsplit(" ", 1)[-1]
+            raise MailBridgeError(message, failure.suggestion if failure else _NEXT_STEPS.get(code))
         return result.stdout.rstrip("\n\r")
 
     def list_mailboxes(self, account: str | None = None) -> list[MailboxRecord]:
@@ -300,46 +423,67 @@ class AppleMailBridge:
         unread_only: bool = False,
         limit: int | None = 10,
         account: str | None = None,
-    ) -> list[MessageSummary]:
+        *,
+        sender: str | None = None,
+        recipient: str | None = None,
+        since: float | None = None,
+        before: float | None = None,
+    ) -> MessagePage:
+        """Return the newest matches from every mailbox searched. Without a limit, any gap is an error."""
         if limit is None and query.strip() in {"", "*", "%"}:
             raise MailBridgeError("Wildcard Mail search requires a positive limit.")
         try:
             raw = self._run_script(
                 "search_messages.applescript",
-                [query, mailbox or "", "true" if unread_only else "false", "all" if limit is None else str(limit), account or ""],
+                [
+                    query, mailbox or "", "true" if unread_only else "false", "all" if limit is None else str(limit), account or "",
+                    # The script stops itself early enough to hand back what it has.
+                    str(max(1, int(self.script_timeout * 0.85))),
+                    sender or "", recipient or "",
+                    *("" if value is None else str(ceil(value)) for value in (since, before)),
+                ],
             )
         except MailBridgeError as exc:
             if account and "ACCOUNT_NOT_FOUND" in str(exc):
                 raise MailBridgeError(
-                    f"ACCOUNT_NOT_FOUND: No Mail account named '{account}'. Call mail_list_mailboxes to get valid account names."
+                    f"ACCOUNT_NOT_FOUND: No Mail account named '{account}'. Call mail_list_mailboxes to get valid account names.",
+                    _FIND_NAMES,
                 ) from exc
             raise
-        results: list[MessageSummary] = []
+        found: dict[str, MessageSummary] = {}
+        gaps: list[SearchGap] = []
         for row in _split_records(raw):
+            if len(row) == 3:
+                account_name, mailbox_name, reason = map(_restore_text, row)
+                gaps.append(SearchGap(account_name, mailbox_name or None, _gap_reason(reason)))
             if len(row) < 8:
                 continue
-            account, mailbox_name, apple_id, subject, sender, date_received, is_read, preview = row[:8]
+            account_name, mailbox_name, apple_id, subject, sender_text, date_received, is_read, preview = map(_restore_text, row[:8])
             message = MessageSummary(
-                message_id=encode_message_id(account, mailbox_name, apple_id),
-                subject=_restore_text(subject),
-                sender=_restore_text(sender),
-                date_received=_restore_text(date_received),
-                mailbox=_restore_text(mailbox_name),
-                account=_restore_text(account),
+                message_id=encode_message_id(account_name, mailbox_name, apple_id),
+                subject=subject,
+                sender=sender_text,
+                date_received=date_received,
+                mailbox=mailbox_name,
+                account=account_name,
                 is_read=_parse_bool(is_read),
-                preview=_restore_text(preview),
+                preview=preview,
             )
             if len(row) > 8:
-                message.received_at = _parse_received_at(row[8])
-            results.append(message)
-        return results
+                message.set_received_at(_parse_number(row[8]))
+            found.setdefault(message.message_id, message)
+        newest = sorted(found.values(), key=lambda item: item.received_at if item.received_at is not None else float("-inf"), reverse=True)
+        page = MessagePage(newest[:limit])
+        page.has_more = len(newest) > len(page)
+        page.gaps = tuple(gaps)
+        return page
 
-    def get_message(self, message_id: str) -> MessageRecord:
+    def get_message(self, message_id: str, body_offset: int = 0) -> MessageRecord:
         account, mailbox, apple_id = decode_message_id(message_id)
         raw = self._run_script("get_message.applescript", [account, mailbox, apple_id])
         rows = _split_records(raw)
         if not rows:
-            raise MailBridgeError(f"Message '{message_id}' was not found.")
+            raise MailBridgeError(f"Message '{message_id}' was not found.", _FIND_MESSAGE)
 
         row = rows[0]
         if len(row) < 11:
@@ -347,9 +491,11 @@ class AppleMailBridge:
 
         account_name, mailbox_name, apple_id, subject, sender, to_raw, cc_raw, date_received, is_read, body_text, attachments_raw = row[:11]
         restored_body_text = _restore_text(body_text)
-        attachments = [AttachmentRecord(name=name) for name in _split_list(attachments_raw)]
+        body_page = restored_body_text[body_offset : body_offset + BODY_PAGE_CHARACTERS]
+        next_offset = body_offset + len(body_page)
+        truncated = next_offset < len(restored_body_text)
         message = MessageRecord(
-            message_id=encode_message_id(account_name, mailbox_name, apple_id),
+            message_id=encode_message_id(_restore_text(account_name), _restore_text(mailbox_name), apple_id),
             subject=_restore_text(subject),
             sender=_restore_text(sender),
             date_received=_restore_text(date_received),
@@ -359,13 +505,51 @@ class AppleMailBridge:
             preview=restored_body_text[:240],
             to=_split_list(to_raw),
             cc=_split_list(cc_raw),
-            body_text=restored_body_text,
-            attachments=attachments,
+            body_text=body_page,
+            attachments=_attachment_records(attachments_raw, *(row[13:15] if len(row) > 14 else ("", ""))),
             body_unavailable=len(row) > 12 and _parse_bool(row[12]),
+            body_truncated=truncated,
+            body_next_offset=next_offset if truncated else None,
         )
         if len(row) > 11:
-            message.received_at = _parse_received_at(row[11])
+            message.set_received_at(_parse_number(row[11]))
         return message
+
+    def save_attachments(self, message_id: str, names: list[str] | None, folder: Path) -> AttachmentSaveRecord:
+        available = self.get_message(message_id).attachments
+        unknown = [name for name in names or [] if name not in {item.name for item in available}]
+        if unknown or not available:
+            listed = ", ".join(repr(item.name) for item in available)
+            raise InvalidInputError(
+                f"This message has no attachment named {unknown[0]!r}" if unknown else "This message has no attachments",
+                f"Pass names from this list: {listed}." if listed else "Call mail_get_message to check which message holds the file.",
+            )
+        wanted = {str(item.index): item.name for item in available if not names or item.name in names}
+        result = AttachmentSaveRecord(message_id=message_id, folder=str(folder))
+        account, mailbox, apple_id = decode_message_id(message_id)
+        with TemporaryDirectory(prefix="apple-mail-mcp-", ignore_cleanup_errors=True) as staging:
+            for index in wanted:
+                Path(staging, index).mkdir()
+            raw = self._run_script("save_attachments.applescript", [account, mailbox, apple_id, staging, *wanted])
+            failures = {row[0]: _restore_text(row[1]) for row in _split_records(raw) if len(row) == 2}
+            for index, name in wanted.items():
+                reason = failures.get(index, "Mail did not report on it.")
+                if not reason:
+                    try:
+                        path = _save_new_file(Path(staging, index, "attachment"), folder, safe_file_name(name))
+                        result.saved.append(SavedAttachment(name=name, path=str(path), size_bytes=path.stat().st_size))
+                        continue
+                    except OSError as exc:
+                        reason = exc.strerror or str(exc)
+                result.failed.append(FailedAttachment(name=name, reason=reason))
+        if not result.saved:
+            raise MailBridgeError(
+                "No attachment was saved. " + " ".join(f"{item.name}: {item.reason}" for item in result.failed),
+                "Ask the user to open the message in Mail so its attachments download, then call mail_save_attachments again.",
+                code="ATTACHMENT_SAVE_FAILED",
+            )
+        result.count = len(result.saved)
+        return result
 
     def reply_recipients(self, message_id: str, reply_all: bool) -> tuple[list[str], list[str]]:
         account, mailbox, apple_id = decode_message_id(message_id)
@@ -377,7 +561,7 @@ class AppleMailBridge:
         reply_to = [addr for _, addr in getaddresses([address]) if addr]
         if not reply_to:
             raise MailBridgeError("Could not determine the reply address.")
-        return [*dict.fromkeys([*reply_to, *_split_list(to)])], _split_list(cc)
+        return [*dict.fromkeys([*reply_to, *filter(None, to.split(LIST_SEPARATOR))])], [*filter(None, cc.split(LIST_SEPARATOR))]
 
     def compose_draft(
         self,
@@ -576,16 +760,16 @@ class AppleMailBridge:
             visible=None if sent else _draft_visible(rows[0], 3),
         )
 
-    def mark_message(self, message_id: str, is_read: bool) -> MarkRecord:
+    def mark_message(self, message_id: str, is_read: bool | None = None, is_flagged: bool | None = None) -> MarkRecord:
         account, mailbox, apple_id = decode_message_id(message_id)
         raw = self._run_script(
             "mark_message.applescript",
-            [account, mailbox, apple_id, "true" if is_read else "false"],
+            [account, mailbox, apple_id, *("" if value is None else str(value).lower() for value in (is_read, is_flagged))],
         )
         rows = _split_records(raw)
-        if not rows or len(rows[0]) < 1:
+        if not rows or len(rows[0]) < 2:
             raise MailBridgeError("Mark payload was incomplete.")
-        return MarkRecord(message_id=message_id, is_read=_parse_bool(rows[0][0]))
+        return MarkRecord(message_id=message_id, is_read=_parse_bool(rows[0][0]), is_flagged=_parse_bool(rows[0][1]))
 
     def move_message(
         self,
@@ -605,7 +789,7 @@ class AppleMailBridge:
         return MoveRecord(
             message_id=message_id,
             moved=_parse_bool(moved_flag),
-            target_mailbox=_restore_text(dest_mailbox),
+            target_mailbox=dest_mailbox,
         )
 
     def delete_message(self, message_id: str) -> DeleteRecord:

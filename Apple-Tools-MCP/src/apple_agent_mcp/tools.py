@@ -150,6 +150,9 @@ from apple_mail_mcp import config as mail_config
 from apple_mail_mcp import permissions as mail_permissions
 from apple_mail_mcp.mail_bridge import AppleMailBridge
 from apple_mail_mcp.models import (
+    AttachmentSaveRecord as MailAttachmentSaveRecord,
+)
+from apple_mail_mcp.models import (
     DeleteRecord as MailDeleteRecord,
 )
 from apple_mail_mcp.models import (
@@ -234,6 +237,9 @@ from apple_mail_mcp.tools import (
 )
 from apple_mail_mcp.tools import (
     mail_reply_message as _mail_reply_message,
+)
+from apple_mail_mcp.tools import (
+    mail_save_attachments as _mail_save_attachments,
 )
 from apple_mail_mcp.tools import (
     mail_search_messages as _mail_search_messages,
@@ -1274,6 +1280,10 @@ def mail_search_messages(
     unread_only: bool = False,
     limit: int | str = 10,
     account: str | None = None,
+    sender: str | None = None,
+    recipient: str | None = None,
+    since: str | None = None,
+    before: str | None = None,
 ) -> MailMessageSearchResponse | MailErrorResponse:
     return _mail_search_messages(
         query=query,
@@ -1281,11 +1291,19 @@ def mail_search_messages(
         unread_only=unread_only,
         limit=limit,
         account=account,
+        sender=sender,
+        recipient=recipient,
+        since=since,
+        before=before,
     )
 
 
-def mail_get_message(message_id: str) -> MailMessageRecord | MailErrorResponse:
-    return _mail_get_message(message_id=message_id)
+def mail_get_message(message_id: str, body_offset: int | str = 0) -> MailMessageRecord | MailErrorResponse:
+    return _mail_get_message(message_id=message_id, body_offset=body_offset)
+
+
+def mail_save_attachments(message_id: str, names: list[str] | None = None, folder: str | None = None) -> MailAttachmentSaveRecord | MailErrorResponse:
+    return _mail_save_attachments(message_id=message_id, names=names, folder=folder)
 
 
 def mail_get_thread(message_id: str, limit: int | str = 25) -> MailThreadRecord | MailErrorResponse:
@@ -1359,9 +1377,10 @@ def mail_forward_message(
 
 def mail_mark_message(
     message_id: str,
-    is_read: bool,
+    is_read: bool | None = None,
+    is_flagged: bool | None = None,
 ) -> MailMarkRecord | MailErrorResponse:
-    return _mail_mark_message(message_id, is_read=is_read)
+    return _mail_mark_message(message_id, is_read=is_read, is_flagged=is_flagged)
 
 
 def mail_move_message(
@@ -3444,6 +3463,13 @@ def _summarize_mail_results(query: str, limit: int, failed_sources: list[dict[st
         if failed_sources is not None:
             _add_failed_source(failed_sources, "mail", result)
         return [{"error": result.message}]
+    if result.partial and failed_sources is not None:
+        places = [f"{' / '.join(filter(None, (gap.account, gap.mailbox)))}: {gap.reason}" for gap in result.not_searched]
+        _add_failed_source(failed_sources, "mail", {
+            "error_code": "MAIL_PARTLY_READ",
+            "message": f"Messages may be missing from these accounts or mailboxes. {' '.join(places)}",
+            "suggestion": "Call mail_search_messages with the account and mailbox named in the message.",
+        })
     return [
         {
             "message_id": item.message_id,
@@ -3581,6 +3607,7 @@ UNIFIED_TOOL_FUNCTIONS: list[FunctionType] = [
     mail_list_mailboxes,
     mail_search_messages,
     mail_get_message,
+    mail_save_attachments,
     mail_get_thread,
     mail_compose_draft,
     mail_reply_message,

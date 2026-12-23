@@ -11,7 +11,7 @@ from mcp.shared.exceptions import MCPError
 from apple_agent_mcp import tools as unified
 from apple_agent_mcp.models import AssistantPreferences
 from apple_mail_mcp import tools as mail
-from apple_mail_mcp.models import DeleteRecord, ForwardRecord, MessageRecord, MoveRecord, ReplyRecord, SendRecord
+from apple_mail_mcp.models import DeleteRecord, ForwardRecord, MessagePage, MessageRecord, MoveRecord, ReplyRecord, SendRecord
 from apple_messages_mcp import tools as messages
 from apple_system_mcp import tools as system
 from apple_system_mcp.models import AppRecord
@@ -67,7 +67,7 @@ def bridges(monkeypatch, tmp_path):
             return source
 
         def search_messages(self, **kwargs):
-            return []
+            return MessagePage()
 
         def reply_recipients(self, message_id, reply_all):
             return ["reply@example.com"], ["copy@example.com"] if reply_all else []

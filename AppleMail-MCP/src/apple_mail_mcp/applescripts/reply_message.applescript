@@ -13,11 +13,14 @@ on sanitizeText(valueText)
         return ""
     end if
     set safeText to valueText as text
+    -- mail_bridge.py undoes these escapes. The backslash goes first.
+    set safeText to my replaceText(safeText, "\\", "\\\\")
+    set safeText to my replaceText(safeText, return & linefeed, "\\n")
     set safeText to my replaceText(safeText, return, "\\n")
     set safeText to my replaceText(safeText, linefeed, "\\n")
-    set safeText to my replaceText(safeText, (ASCII character 31), " ")
-    set safeText to my replaceText(safeText, (ASCII character 30), " ")
-    set safeText to my replaceText(safeText, (ASCII character 29), " ")
+    set safeText to my replaceText(safeText, (ASCII character 29), "\\d")
+    set safeText to my replaceText(safeText, (ASCII character 30), "\\e")
+    set safeText to my replaceText(safeText, (ASCII character 31), "\\f")
     return safeText
 end sanitizeText
 

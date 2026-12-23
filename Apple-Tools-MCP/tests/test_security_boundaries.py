@@ -46,7 +46,7 @@ from apple_agent_mcp.state import save_action_history
 from apple_calendar_mcp.models import CalendarInfo, EventDetail
 from apple_contacts_mcp.models import ContactDetail, ContactMethod, ContactSummary
 from apple_files_mcp.files_bridge import FilesBridge
-from apple_mail_mcp.models import MailboxRecord, MessageRecord
+from apple_mail_mcp.models import MailboxRecord, MessagePage, MessageRecord
 from apple_maps_mcp.maps_bridge import AppleMapsBridge
 from apple_mcp_common.safety import SAFETY_SETTING_TITLES
 from apple_messages_mcp.messages_automation_bridge import MessagesAutomationBridge
@@ -88,7 +88,7 @@ SCOPE_VARS = (
 
 WRITES = {
     "music": {"play", "pause", "next", "previous"},
-    "mail": {"compose_draft", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message"},
+    "mail": {"compose_draft", "save_attachments", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message"},
     "calendar": {"create_event", "update_event", "delete_event"},
     "contacts": {"create_contact", "update_contact", "delete_contact"},
     "files": {"create_folder", "move_path", "open_path", "reveal_in_finder", "set_tags", "add_tags", "remove_tags", "replace_text", "delete_path"},
@@ -146,6 +146,7 @@ ARGUMENTS: dict[str, Any] = {
     "value": "v",
 }
 EXTRA_ARGUMENTS: dict[str, dict[str, Any]] = {
+    "mail_mark_message": {"is_read": True},
     "apple_control_music": {"action": "pause"},
     "apple_tag_file": {"action": "set"},
     "apple_control_frontmost_app": {"action": "type_text", "bundle_id": "com.apple.TextEdit"},
@@ -223,7 +224,7 @@ def _note(*args: Any, **kwargs: Any) -> NoteDetail:
 
 
 READS: dict[str, dict[str, Any]] = {
-    "mail": {"get_message": _mail_message, "search_messages": [], "list_mailboxes": [MailboxRecord(account="Account", name="Archive")]},
+    "mail": {"get_message": _mail_message, "search_messages": MessagePage(), "list_mailboxes": [MailboxRecord(account="Account", name="Archive")]},
     "calendar": {
         "list_calendars": [CalendarInfo(calendar_id="c-work", name="Work", writable=True)],
         "get_event": lambda event_id, **_: EventDetail(event_id=event_id, title="E", calendar_id="c-work", calendar_name="Work", start=START, end=END, all_day=False),
@@ -429,8 +430,9 @@ def test_read_only_tools_reach_no_write_and_leave_saved_state_alone(sandbox) -> 
     assert not (sandbox["tmp"] / "state" / "preferences.json").exists()
 
 
-def test_full_access_control_reaches_a_write_through_every_gated_tool(sandbox, monkeypatch) -> None:
+def test_full_access_control_reaches_a_write_through_every_gated_tool(sandbox, monkeypatch, tmp_path) -> None:
     sandbox["set_mode"]("full_access")
+    monkeypatch.setenv("APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT", str(tmp_path))
     monkeypatch.setenv("APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS", "com.apple.TextEdit,com.apple.Safari")
     system_config.load_settings.cache_clear()
 

@@ -11,6 +11,7 @@ from apple_mail_mcp.models import (
     ForwardRecord,
     MailboxRecord,
     MarkRecord,
+    MessagePage,
     MessageRecord,
     MessageSummary,
     MoveRecord,
@@ -46,9 +47,10 @@ class FakeBridge:
         unread_only: bool = False,
         limit: int = 10,
         account: str | None = None,
-    ) -> list[MessageSummary]:
+        **filters: object,
+    ) -> MessagePage:
         self.search_calls = [*getattr(self, "search_calls", []), {"query": query, "mailbox": mailbox, "account": account}]
-        return [
+        return MessagePage([
             MessageSummary(
                 message_id="id-1",
                 subject=f"match:{query}",
@@ -59,9 +61,9 @@ class FakeBridge:
                 is_read=not unread_only,
                 preview="Project update",
             )
-        ][:limit]
+        ][:limit])
 
-    def get_message(self, message_id: str) -> MessageRecord:
+    def get_message(self, message_id: str, body_offset: int = 0) -> MessageRecord:
         return MessageRecord(
             message_id=message_id,
             subject="Project update",
@@ -147,8 +149,8 @@ class FakeBridge:
         self.forward_visible = visible
         return ForwardRecord(sent=send, subject=f"Fwd:{message_id}", to=to, from_account=from_account, draft=not send, visible=None if send else self.draft_window_open(visible))
 
-    def mark_message(self, message_id: str, is_read: bool) -> MarkRecord:
-        return MarkRecord(message_id=message_id, is_read=is_read)
+    def mark_message(self, message_id: str, is_read: bool | None = None, is_flagged: bool | None = None) -> MarkRecord:
+        return MarkRecord(message_id=message_id, is_read=bool(is_read), is_flagged=is_flagged)
 
     def move_message(
         self,
@@ -364,7 +366,7 @@ def test_subjectless_thread_archive_only_moves_anchor(subject):
         def __init__(self):
             self.moved = []
 
-        def get_message(self, message_id):
+        def get_message(self, message_id, body_offset=0):
             record = super().get_message(message_id)
             record.subject = subject
             return record
@@ -440,3 +442,21 @@ def test_draft_replies_and_forwards_follow_the_visible_drafts_setting(visible_dr
         assert "NOT sent" in result.note
         assert ("Drafts mailbox" in result.note) is hidden
         assert ("APPLE_MAIL_MCP_VISIBLE_DRAFTS" in result.note) is hidden
+
+
+def test_log_lines_hold_no_personal_content(caplog) -> None:
+    bridge, settings = FakeBridge(), Settings(safety_profile=SafetyProfile.FULL_ACCESS)
+    message_id = "Secret-account|Secret-mailbox|42"
+    fields = {"to": ["secret@example.com"], "cc": None, "bcc": None, "subject": "Secret-subject", "body": "Secret-body", "attachments": None}
+
+    with caplog.at_level("DEBUG", logger="apple_mail_mcp"):
+        mail_compose_draft_tool(bridge, settings, **fields)
+        mail_send_message_tool(bridge, settings, **fields)
+        mail_reply_message_tool(bridge, settings, message_id, "Secret-body")
+        mail_forward_message_tool(bridge, settings, message_id, ["secret@example.com"], "Secret-body")
+        mail_mark_message_tool(bridge, settings, message_id, True)
+        mail_move_message_tool(bridge, settings, message_id, "Secret-target")
+        mail_delete_message_tool(bridge, settings, message_id)
+
+    assert len(caplog.records) == 7
+    assert "secret" not in caplog.text.lower()

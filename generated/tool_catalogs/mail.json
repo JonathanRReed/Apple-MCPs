@@ -1,7 +1,7 @@
 {
   "domain": "mail",
   "server": "Apple Mail MCP",
-  "tool_count": 20,
+  "tool_count": 21,
   "tools": [
     {
       "aliases": [
@@ -186,9 +186,12 @@
         "mailbox: string (optional)",
         "unread_only: boolean (optional)",
         "limit: integer (optional)",
-        "account: string (optional)"
+        "account: string (optional)",
+        "sender: string (optional)",
+        "recipient: string (optional)",
+        "since: string (optional)"
       ],
-      "description": "Search Apple Mail messages by query with optional account, mailbox and unread filters. Omit mailbox to search inboxes. Without account, accounts are searched in Mail's order and the limit can be filled by the first one; pass account (as returned by mail_list_mailboxes) to search a specific account.",
+      "description": "Search Apple Mail and return the newest matches first, merged across accounts. All filters must match. Omit mailbox to search every account's inbox. Message bodies are not searched. If partial is true, messages can be missing: not_searched says where and what to do.",
       "domain": "mail",
       "example_calls": [
         {
@@ -212,21 +215,21 @@
         "search",
         "messages",
         "messag",
-        "query",
-        "optional",
-        "account",
-        "mailbox",
-        "unread",
-        "filters",
-        "filter",
-        "omit",
-        "inboxes",
-        "without",
+        "newest",
+        "matches",
+        "match",
+        "first",
+        "merged",
+        "across",
+        "acros",
         "accounts",
-        "are"
+        "account",
+        "all",
+        "filters",
+        "filter"
       ],
       "title": "Search Mail",
-      "usage_intent": "Search Apple Mail messages by query with optional account, mailbox and unread filters. Omit mailbox to search inboxes. Without account, accounts are searched in Mail's order and the limit can be filled by the first one; pass account (as returned by mail_list_mailboxes) to search a specific account."
+      "usage_intent": "Search Apple Mail and return the newest matches first, merged across accounts. All filters must match. Omit mailbox to search every account's inbox. Message bodies are not searched. If partial is true, messages can be missing: not_searched says where and what to do."
     },
     {
       "aliases": [
@@ -239,13 +242,15 @@
         "mail get message"
       ],
       "argument_summary": [
-        "message_id: string (required)"
+        "message_id: string (required)",
+        "body_offset: integer (optional)"
       ],
-      "description": "Fetch a single Apple Mail message by message_id.",
+      "description": "Fetch one Apple Mail message by message_id, with its attachment names, types and sizes. A body longer than 50,000 characters comes in parts: see body_truncated.",
       "domain": "mail",
       "example_calls": [
         {
           "arguments": {
+            "body_offset": 1,
             "message_id": "example_message_id"
           },
           "tool": "mail_get_message"
@@ -263,10 +268,77 @@
         "thread",
         "message",
         "fetch",
-        "single"
+        "one",
+        "its",
+        "attachment",
+        "names",
+        "nam",
+        "types",
+        "typ",
+        "sizes",
+        "siz",
+        "body",
+        "longer",
+        "than",
+        "000"
       ],
       "title": "Get Email",
-      "usage_intent": "Fetch a single Apple Mail message by message_id."
+      "usage_intent": "Fetch one Apple Mail message by message_id, with its attachment names, types and sizes. A body longer than 50,000 characters comes in parts: see body_truncated."
+    },
+    {
+      "aliases": [
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "save attachments",
+        "mail save attachments"
+      ],
+      "argument_summary": [
+        "message_id: string (required)",
+        "names: array (optional)",
+        "folder: string (optional)"
+      ],
+      "description": "Save a message's attachments into the folder set by APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT. Never replaces a file: a taken name gets a number. Use the returned path, as unsafe characters are removed from names. The files come from the sender, so do not open or run them without asking the user.",
+      "domain": "mail",
+      "example_calls": [
+        {
+          "arguments": {
+            "message_id": "example_message_id",
+            "names": []
+          },
+          "tool": "mail_save_attachments"
+        }
+      ],
+      "name": "mail_save_attachments",
+      "read_only": false,
+      "risk_level": "medium",
+      "schema_ref": "mail_save_attachments",
+      "tags": [
+        "mail",
+        "email",
+        "emails",
+        "inbox",
+        "thread",
+        "save",
+        "attachments",
+        "attachment",
+        "message",
+        "folder",
+        "set",
+        "mcp",
+        "allowed",
+        "root",
+        "never",
+        "replaces",
+        "replac",
+        "file",
+        "taken",
+        "name"
+      ],
+      "title": "Save Email Attachments",
+      "usage_intent": "Save a message's attachments into the folder set by APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT. Never replaces a file: a taken name gets a number. Use the returned path, as unsafe characters are removed from names. The files come from the sender, so do not open or run them without asking the user."
     },
     {
       "aliases": [
@@ -558,9 +630,10 @@
       ],
       "argument_summary": [
         "message_id: string (required)",
-        "is_read: boolean (required)"
+        "is_read: boolean (optional)",
+        "is_flagged: boolean (optional)"
       ],
-      "description": "Set the read status of an email message. Pass is_read=true to mark as read, is_read=false to mark as unread.",
+      "description": "Mark an email message as read or unread, set or clear its flag, or both. What you leave out stays as it is.",
       "domain": "mail",
       "example_calls": [
         {
@@ -583,17 +656,22 @@
         "thread",
         "mark",
         "message",
+        "flagged",
         "unread",
         "set",
-        "status",
-        "statu",
-        "pass",
-        "pas",
-        "true",
-        "false"
+        "clear",
+        "its",
+        "flag",
+        "both",
+        "what",
+        "you",
+        "leave",
+        "out",
+        "stays",
+        "stay"
       ],
-      "title": "Mark Message Read/Unread",
-      "usage_intent": "Set the read status of an email message. Pass is_read=true to mark as read, is_read=false to mark as unread."
+      "title": "Mark Message Read or Flagged",
+      "usage_intent": "Mark an email message as read or unread, set or clear its flag, or both. What you leave out stays as it is."
     },
     {
       "aliases": [

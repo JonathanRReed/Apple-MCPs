@@ -21,6 +21,7 @@ LOOKUP_SCRIPTS = (
     "mark_message.applescript",
     "reply_message.applescript",
     "forward_message.applescript",
+    "save_attachments.applescript",
 )
 SENDER_SCRIPTS = (
     "compose_draft.applescript",
@@ -121,7 +122,7 @@ def test_read_settles_a_duplicate_mailbox_name_by_message_id_but_mutations_do_no
     read = code_of("get_message.applescript")
     assert "my mailboxHoldingMessage((get every mailbox of sourceAccount whose name is mailboxName), numericMessageId)" in read
     assert "(get every message of candidateMailbox whose id is numericMessageId)" in read
-    for name in (set(LOOKUP_SCRIPTS) - {"get_message.applescript"}):
+    for name in set(LOOKUP_SCRIPTS) - {"get_message.applescript", "save_attachments.applescript"}:
         mutation = code_of(name)
         assert "mailboxHoldingMessage" not in mutation
         assert '"MAILBOX_NOT_FOUND", "MAILBOX_AMBIGUOUS")' in mutation
@@ -452,28 +453,6 @@ def test_received_date_becomes_the_same_instant_in_any_date_format(name, tmp_pat
     assert float(result.stdout) == datetime(2026, 2, 9, 9).timestamp()
 
 
-@pytest.mark.parametrize(
-    ("subject", "in_thread"),
-    [
-        ("Hi", True),
-        ("RE: hi  ", True),
-        ("Fwd: Re: Hi\t", True),
-        ("This week", False),
-        ("Hi there", False),
-    ],
-)
-def test_thread_scan_reads_further_only_for_subjects_that_can_be_in_the_thread(subject, in_thread, tmp_path):
-    result = run_pure_handler(
-        compile_script("search_messages.applescript", tmp_path),
-        "return subjectScript's is_thread_subject(item 2 of argv, item 3 of argv)",
-        subject, "Hi",
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == str(in_thread).lower()
-
-
-
 @pytest.mark.parametrize("compiled_script", ["reply_message.applescript"], indirect=True)
 @pytest.mark.parametrize(("actual", "unapproved"), [
     ('{"A@Example.com", "b@example.com"}', ""),
@@ -545,12 +524,48 @@ def test_send_and_forward_verify_recipients_before_sending(name, tmp_path):
     assert "RECIPIENT_MISMATCH" in mismatch.stderr
 
 
-def test_search_messages_bounds_wildcard_and_guards_thread_collisions(tmp_path):
-    code = "\n".join(line.split("--", 1)[0] for line in (SCRIPTS / "search_messages.applescript").read_text().splitlines())
-    assert "(every message of theMailbox)" not in code
-    assert "messages 1 thru fetchCount of theMailbox" in code
-    assert "date received ≥ lowerBound" in code
-    assert 'error "ACCOUNT_AMBIGUOUS"' in code
-    assert 'error "MAILBOX_AMBIGUOUS"' in code
-    assert 'error "WILDCARD_LIMIT_REQUIRED"' in code
-    compile_script("search_messages.applescript", tmp_path)
+def test_the_script_hands_over_the_whole_body():
+    code = (SCRIPTS / "get_message.applescript").read_text()
+    assert "50000" not in code
+
+
+def test_mark_leaves_a_status_alone_when_it_was_not_given():
+    code = (SCRIPTS / "mark_message.applescript").read_text()
+    assert re.search(r'if readFlag is not "" then set read status of targetMessage to \(readFlag is "true"\)', code)
+    assert re.search(r'if flaggedFlag is not "" then set flagged status of targetMessage to \(flaggedFlag is "true"\)', code)
+    assert len(re.findall(r"\bset (?:read|flagged) status of", code)) == 2
+
+
+TEXT_SCRIPTS = (
+    "search_messages.applescript", "get_message.applescript", "list_mailboxes.applescript", "compose_draft.applescript",
+    "send_message.applescript", "reply_message.applescript", "forward_message.applescript",
+)
+
+
+@pytest.mark.parametrize("name", TEXT_SCRIPTS)
+def test_text_survives_the_trip_from_mail_to_python(name, tmp_path):
+    from apple_mail_mcp.mail_bridge import _restore_text
+
+    original = "C:\\new\\readme \\\\server\\x \\\u0338 \\ line\ntab\t \x1d\x1e\x1f \u2028\u2029 \u200b caf\u00e9 \U0001f600 \\"
+    result = run_pure_handler(
+        compile_script(name, tmp_path),
+        "return subjectScript's sanitizeText(item 2 of argv)",
+        original,
+    )
+
+    assert result.returncode == 0, result.stderr
+    encoded = result.stdout.removesuffix("\n")
+    assert not set(encoded) & {"\n", "\r", "\x1d", "\x1e", "\x1f"}
+    assert _restore_text(encoded) == original
+
+
+def test_every_kind_of_line_ending_arrives_as_one_line_feed(tmp_path):
+    from apple_mail_mcp.mail_bridge import _restore_text
+
+    result = run_pure_handler(
+        compile_script("get_message.applescript", tmp_path),
+        "return subjectScript's sanitizeText(item 2 of argv)",
+        "a\r\nb\rc\nd",
+    )
+
+    assert _restore_text(result.stdout.removesuffix("\n")) == "a\nb\nc\nd"

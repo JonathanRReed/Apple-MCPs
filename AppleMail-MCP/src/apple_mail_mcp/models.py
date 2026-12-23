@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import re
+from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from typing import Annotated, Any
 
@@ -32,12 +34,38 @@ class AttachmentRecord:
     mime_type: str | None = None
     size_bytes: int | None = None
 
+    def __post_init__(self) -> None:
+        # Mail's position of the attachment in its message, from 1. Not in the output schema.
+        self.index = 0
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "mime_type": self.mime_type,
             "size_bytes": self.size_bytes,
         }
+
+
+@dataclass
+class SavedAttachment:
+    name: str
+    path: str
+    size_bytes: int
+
+
+@dataclass
+class FailedAttachment:
+    name: str
+    reason: str
+
+
+@dataclass
+class AttachmentSaveRecord:
+    message_id: str
+    folder: str
+    saved: list[SavedAttachment] = field(default_factory=list)
+    failed: list[FailedAttachment] = field(default_factory=list)
+    count: int = 0
 
 
 @dataclass
@@ -50,10 +78,18 @@ class MessageSummary:
     account: str
     is_read: bool
     preview: str
+    date_received_iso: Annotated[str | None, Field(description="date_received as ISO 8601 with the Mac's UTC offset.")] = None
 
     def __post_init__(self) -> None:
         # Dataclass fields appear in the MCP output schema.
         self.received_at: float | None = None
+
+    def set_received_at(self, epoch: float | None) -> None:
+        self.received_at = epoch
+        if epoch is not None:
+            # A broken header can hold a date outside the years Python supports.
+            with suppress(ValueError, OverflowError, OSError):
+                self.date_received_iso = datetime.fromtimestamp(epoch).astimezone().isoformat(timespec="seconds")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -65,6 +101,7 @@ class MessageSummary:
             "account": self.account,
             "is_read": self.is_read,
             "preview": self.preview,
+            "date_received_iso": self.date_received_iso,
         }
 
 
@@ -75,6 +112,8 @@ class MessageRecord(MessageSummary):
     body_text: str = ""
     attachments: list[AttachmentRecord] = field(default_factory=list)
     body_unavailable: Annotated[bool, Field(description="True if the body could not be read. You can try again.")] = False
+    body_truncated: Annotated[bool, Field(description="True if more of the body follows body_text. Call mail_get_message again with body_offset set to body_next_offset.")] = False
+    body_next_offset: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         result = super().to_dict()
@@ -85,6 +124,8 @@ class MessageRecord(MessageSummary):
                 "body_text": self.body_text,
                 "attachments": [attachment.to_dict() for attachment in self.attachments],
                 "body_unavailable": self.body_unavailable,
+                "body_truncated": self.body_truncated,
+                "body_next_offset": self.body_next_offset,
             }
         )
         return result
@@ -157,9 +198,26 @@ class MailboxListResponse:
 
 
 @dataclass
+class SearchGap:
+    account: str
+    mailbox: str | None
+    reason: str
+
+
+class MessagePage(list[MessageSummary]):
+    """Search results, newest first, with what the search did not cover."""
+
+    has_more: bool = False
+    gaps: tuple[SearchGap, ...] = ()
+
+
+@dataclass
 class MessageSearchResponse:
     results: list[MessageSummary] = field(default_factory=list)
     count: int = 0
+    has_more: Annotated[bool, Field(description="True if more messages matched than were returned. Raise limit, or set before to the last result's date_received_iso.")] = False
+    partial: Annotated[bool, Field(description="True if part of the search did not finish, so messages can be missing. See not_searched.")] = False
+    not_searched: Annotated[list[SearchGap], Field(description="Accounts and mailboxes that were not fully searched, and what to do about each.")] = field(default_factory=list)
 
 
 @dataclass
@@ -220,11 +278,13 @@ class ForwardRecord:
 class MarkRecord:
     message_id: str
     is_read: bool
+    is_flagged: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "message_id": self.message_id,
             "is_read": self.is_read,
+            "is_flagged": self.is_flagged,
         }
 
 

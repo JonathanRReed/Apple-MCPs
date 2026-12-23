@@ -645,3 +645,140 @@ def test_wildcard_search_refuses_unbounded_limit(monkeypatch) -> None:
     monkeypatch.setattr(bridge, "_run_script", lambda *a, **k: pytest.fail("osascript must not run"))
     with pytest.raises(MailBridgeError, match="positive limit"):
         bridge.search_messages("*", limit=None)
+
+
+def test_a_backslash_in_any_mail_text_is_not_a_line_break(monkeypatch) -> None:
+    account, mailbox = r"Work\new", r"Old\notes"
+    wire = {name: name.replace("\\", "\\\\") for name in (account, mailbox, r"C:\new")}
+    row = [wire[account], wire[mailbox], "42", wire[r"C:\new"], "a@example.com", wire[r"C:\new"], "", "date", "true", wire[r"C:\new"] + "\\nnext", wire[r"C:\new"]]
+    bridge = AppleMailBridge()
+    monkeypatch.setattr(bridge, "_run_script", lambda name, args: "\x1f".join(row))
+
+    message = bridge.get_message(encode_message_id(account, mailbox, "42"))
+
+    assert decode_message_id(message.message_id) == (account, mailbox, "42")
+    assert (message.subject, message.to, message.attachments[0].name) == (r"C:\new", [r"C:\new"], r"C:\new")
+    assert message.body_text == "C:\\new\nnext"
+
+
+def test_reply_recipients_and_move_target_are_read_as_mail_gave_them(monkeypatch) -> None:
+    bridge = AppleMailBridge()
+    monkeypatch.setattr(bridge, "_run_script", lambda name, args: 'a@example.com\x1f"c\\nd"@example.com\x1f')
+    assert bridge.reply_recipients(MESSAGE_ID, True) == (['a@example.com', '"c\\nd"@example.com'], [])
+
+    monkeypatch.setattr(bridge, "_run_script", lambda name, args: "true\x1fOld\\notes\x1e")
+    assert bridge.move_message(MESSAGE_ID, "Old\\notes").target_mailbox == "Old\\notes"
+
+
+@pytest.mark.parametrize("code, next_step", [
+    ("MESSAGE_NOT_FOUND", "mail_search_messages"),
+    ("INVALID_MESSAGE_ID", "mail_search_messages"),
+    ("MAILBOX_NOT_FOUND", "mail_list_mailboxes"),
+    ("TARGET_MAILBOX_AMBIGUOUS", "rename"),
+])
+def test_a_missing_message_or_mailbox_says_what_to_do_next(monkeypatch, code, next_step) -> None:
+    monkeypatch.setattr(mail_bridge, "run", lambda command, **kwargs: mail_bridge.CompletedProcess(command, 1, "", f"1:2: execution error: {code} (-2700)"))
+
+    result = mail_get_message(MESSAGE_ID, bridge=AppleMailBridge())
+
+    assert code in result.message and next_step in result.suggestion
+
+
+def test_a_malformed_or_empty_lookup_says_what_to_do_next(monkeypatch) -> None:
+    bridge = AppleMailBridge()
+    monkeypatch.setattr(bridge, "_run_script", lambda name, args: "")
+
+    assert "mail_search_messages" in mail_get_message("broken-id", bridge=bridge).suggestion
+    assert "mail_search_messages" in mail_get_message(MESSAGE_ID, bridge=bridge).suggestion
+
+
+@pytest.mark.parametrize("call, next_step", [
+    (lambda: mail_search_messages("*", limit="many"), "whole number"),
+    (lambda: mail_get_thread(MESSAGE_ID, limit=0), "whole number"),
+    (lambda: mail_send_message(["a@example.com, b@example.com"], settings=FULL_ACCESS), "one address per item"),
+    (lambda: mail_compose_draft(["a@example.com"], from_account="x\n", settings=FULL_ACCESS), "mail_list_mailboxes"),
+    (lambda: mail_compose_draft(["a@example.com"], attachments=["/tmp/x"], settings=FULL_ACCESS), "Mail attachment folder"),
+])
+def test_invalid_input_says_what_to_do_next(call, next_step) -> None:
+    result = call()
+
+    assert result.error_code == "INVALID_INPUT"
+    assert next_step in result.suggestion
+
+
+def test_a_thread_that_was_not_read_in_full_is_not_archived(monkeypatch) -> None:
+    from apple_mail_mcp.tools import mail_archive_thread
+
+    bridge = AppleMailBridge()
+    calls: list[str] = []
+
+    def fake_run_script(script_name: str, args: list[str]) -> str:
+        calls.append(script_name)
+        return GET_MESSAGE_ROW if script_name == "get_message.applescript" else "Work\x1fINBOX\x1fMail got an error. (-10000)"
+
+    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+    result = mail_archive_thread(MESSAGE_ID, bridge=bridge, settings=FULL_ACCESS)
+
+    assert result.error_code == "THREAD_ARCHIVE_FAILED" and "(-10000)" in result.suggestion
+    assert "move_message.applescript" not in calls
+
+
+def test_a_long_body_says_it_was_cut_and_can_be_read_to_the_end(monkeypatch) -> None:
+    body = "".join(f"{number:05d}\U0001f600" for number in range(18_000))
+    bridge = AppleMailBridge()
+    monkeypatch.setattr(bridge, "_run_script", lambda name, args: GET_MESSAGE_ROW.replace("Body", body))
+
+    first = mail_get_message(MESSAGE_ID, bridge=bridge)
+    assert (len(first.body_text), first.body_truncated, first.body_next_offset) == (50_000, True, 50_000)
+
+    text, page = first.body_text, first
+    while page.body_truncated:
+        page = mail_get_message(MESSAGE_ID, body_offset=page.body_next_offset, bridge=bridge)
+        text += page.body_text
+    assert text == body
+    assert page.body_next_offset is None and page.preview == body[:240]
+    assert mail_get_message(MESSAGE_ID, body_offset=-1, bridge=bridge).error_code == "INVALID_INPUT"
+
+
+def test_get_message_lists_attachment_types_and_sizes(monkeypatch) -> None:
+    def attachments(names, types, sizes):
+        row = GET_MESSAGE_ROW.removesuffix("\x1e") + "\x1f".join([names, "100", "false", types, sizes])
+        bridge = AppleMailBridge()
+        monkeypatch.setattr(bridge, "_run_script", lambda name, args: row)
+        return [(item.name, item.mime_type, item.size_bytes) for item in mail_get_message(MESSAGE_ID, bridge=bridge).attachments]
+
+    assert attachments("a.pdf\x1d\x1db.png", "application/pdf\x1dtext/plain\x1d", "12\x1d3\x1d4.5E+3") == [
+        ("a.pdf", "application/pdf", 12), ("b.png", None, 4500),
+    ]
+    # Mail can fail to give the types while it still gives the names.
+    assert attachments("a.pdf\x1db.png", "", "") == [("a.pdf", None, None), ("b.png", None, None)]
+
+
+@pytest.mark.parametrize("arguments, sent, reported", [
+    ({"is_read": True}, ["true", ""], (True, False)),
+    ({"is_flagged": True}, ["", "true"], (False, True)),
+    ({"is_read": False, "is_flagged": False}, ["false", "false"], (False, False)),
+])
+def test_mark_message_changes_only_what_was_asked(monkeypatch, arguments, sent, reported) -> None:
+    from apple_mail_mcp.tools import mail_mark_message
+
+    bridge = AppleMailBridge()
+    calls: list[list[str]] = []
+
+    def fake_run_script(script_name: str, args: list[str]) -> str:
+        calls.append(args)
+        return "\x1f".join(str(value).lower() for value in reported) + "\x1e"
+
+    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+    result = mail_mark_message(MESSAGE_ID, **arguments, bridge=bridge, settings=SAFE_MANAGE)
+
+    assert calls == [["Work", "INBOX", "42", *sent]]
+    assert (result.is_read, result.is_flagged) == reported
+
+
+def test_mark_message_needs_something_to_change() -> None:
+    from apple_mail_mcp.tools import mail_mark_message
+
+    result = mail_mark_message(MESSAGE_ID, bridge=AppleMailBridge(), settings=SAFE_MANAGE)
+
+    assert result.error_code == "INVALID_INPUT" and "is_flagged" in result.suggestion

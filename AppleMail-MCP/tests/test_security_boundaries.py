@@ -11,15 +11,16 @@ from __future__ import annotations
 import asyncio
 import json
 import subprocess
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import pytest
-from mcp import Client
+from mcp import Client, types
 
 from apple_mail_mcp import tools
 from apple_mail_mcp.config import Settings
-from apple_mail_mcp.models import MessageRecord, SafetyProfile
+from apple_mail_mcp.models import MessagePage, MessageRecord, SafetyProfile
 from apple_mail_mcp.permissions import _ALLOWED_TOOLS, SAFETY_ENV_VAR, SafetyPolicyError
 
 READ_METHODS = {"list_mailboxes", "search_messages", "get_message"}
@@ -62,7 +63,9 @@ class RecordingBridge:
             self.calls.append((name, kwargs))
             if name == "get_message":
                 return _message(args[0] if args else kwargs["message_id"])
-            if name in {"search_messages", "list_mailboxes"}:
+            if name == "search_messages":
+                return MessagePage()
+            if name == "list_mailboxes":
                 return []
             raise BridgeReached(f"Mail bridge write reached: {name}")
 
@@ -124,7 +127,7 @@ def _mutating(tool) -> bool:
 def _sweep(profile: SafetyProfile) -> tuple[RecordingBridge, dict[str, str]]:
     """Call every non-read-only registered tool through an MCP client."""
     bridge = RecordingBridge()
-    server = tools.create_server(settings=Settings(safety_profile=profile), bridge=bridge)
+    server = tools.create_server(settings=Settings(safety_profile=profile, allowed_attachment_root=Path(__file__).parent), bridge=bridge)
     outcomes: dict[str, str] = {}
 
     async def run() -> None:
@@ -132,7 +135,10 @@ def _sweep(profile: SafetyProfile) -> tuple[RecordingBridge, dict[str, str]]:
             for tool in (await client.list_tools()).tools:
                 if not _mutating(tool):
                     continue
-                result = await client.call_tool(tool.name, _arguments(tool.input_schema))
+                arguments = _arguments(tool.input_schema)
+                if tool.name == "mail_mark_message":
+                    arguments["is_read"] = True
+                result = await client.call_tool(tool.name, arguments)
                 outcomes[tool.name] = _text(result)
 
     asyncio.run(run())
@@ -188,6 +194,38 @@ def test_moving_a_message_into_outbox_is_refused_in_a_mode_that_sends_nothing(pr
     assert bridge.writes() == []
 
 
+DISGUISES = {
+    "nested": "[Gmail]/{}",
+    "trailing-slash": "{}/",
+    "zero-width-prefix": "\u200b{}",
+    "word-joiner-suffix": "{}\u2060",
+    "bidi-mark": "\u200e{}\u202c",
+    "soft-hyphen": "{}\u00ad",
+    "combining-joiner": "{}\u034f",
+    "tatweel": "{}\u0640",
+    "hangul-filler": "{}\u3164",
+}
+
+
+def _full_width(name: str) -> str:
+    return "".join(chr(ord(char) + 0xFEE0) for char in name)
+
+
+@pytest.mark.parametrize("disguise", [*DISGUISES, "full-width"])
+def test_a_disguised_outbox_or_trash_name_is_still_recognised(monkeypatch, disguise) -> None:
+    def named(name: str) -> str:
+        return _full_width(name) if disguise == "full-width" else DISGUISES[disguise].format(name)
+
+    monkeypatch.setattr(tools, "confirmation_required", lambda variable, enabled: enabled)
+    asking = Settings(safety_profile=SafetyProfile.FULL_ACCESS, confirm_actions=True)
+
+    with pytest.raises(SafetyPolicyError):
+        tools._ensure_not_outbox(Settings(safety_profile=SafetyProfile.SAFE_MANAGE), named("Outbox"))
+    assert tools._move_needs_approval(asking, named("Outbox"))
+    assert tools._move_needs_approval(asking, named("Trash"))
+    assert not tools._move_needs_approval(asking, named("Archive"))
+
+
 def test_outbox_refusal_reaches_the_client_with_the_setting_to_change() -> None:
     bridge = RecordingBridge()
     server = tools.create_server(settings=Settings(safety_profile=SafetyProfile.SAFE_MANAGE), bridge=bridge)
@@ -212,7 +250,7 @@ def test_other_mailboxes_and_full_access_still_move() -> None:
 def test_full_access_control_reaches_every_write() -> None:
     bridge, _ = _sweep(SafetyProfile.FULL_ACCESS)
     reached = {name for name, _ in bridge.writes()}
-    assert reached >= {"compose_draft", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message"}
+    assert reached >= {"compose_draft", "send_message", "reply_message", "forward_message", "mark_message", "move_message", "delete_message", "save_attachments"}
     assert all(kwargs["send"] is True for name, kwargs in bridge.calls if name in {"reply_message", "forward_message"})
 
 
@@ -310,3 +348,70 @@ def test_required_confirmation_without_forms_blocks_mail_writes(monkeypatch, val
 
     asyncio.run(run())
     assert not bridge.writes()
+
+
+@pytest.mark.parametrize("mode", ["legacy", "auto"])
+@pytest.mark.parametrize("swapped", [False, True])
+def test_an_approval_covers_the_attachment_contents(tmp_path, mode, swapped) -> None:
+    report = tmp_path.resolve() / "report.txt"
+    report.write_text("approved")
+    settings = Settings(safety_profile=SafetyProfile.FULL_ACCESS, allowed_attachment_root=tmp_path, confirm_actions=True)
+    bridge = RecordingBridge()
+    questions: list[str] = []
+
+    async def approve(context: Any, params: Any) -> types.ElicitResult:
+        questions.append(params.message)
+        if swapped:
+            # Same name, path and size.
+            report.write_text("replaced")
+        return types.ElicitResult(action="accept", content={"confirm": True})
+
+    async def run() -> str:
+        server = tools.create_server(settings=settings, bridge=bridge)
+        async with Client(server, elicitation_callback=approve, mode=mode) as client:
+            return _text(await client.call_tool("mail_send_message", {"to": ["a@example.com"], "attachments": [str(report)]}))
+
+    text = asyncio.run(run())
+
+    assert questions[0].endswith('Attachments: "report.txt"')
+    assert [name for name, _ in bridge.writes()] == ([] if swapped else ["send_message"])
+    assert ("CONFIRMATION_CHANGED" in text) is swapped
+
+
+def test_the_send_question_shows_attachment_paths_inside_the_allowed_folder(tmp_path, monkeypatch) -> None:
+    # The longest list of plain names that the 600-character limit allowed in 1.3.0.
+    files = [tmp_path / f"quarterly-report-{number:05}.pdf" for number in range(20)]
+    nested = tmp_path / "2026" / files[0].name
+    nested.parent.mkdir()
+    for file in (*files, nested):
+        file.touch()
+    questions: list[str] = []
+    monkeypatch.setattr(tools, "confirmation_required", lambda variable, enabled: True)
+    monkeypatch.setattr(tools, "require_approval", lambda question, action, **details: questions.append(question))
+
+    for attachments in (files, [nested]):
+        with pytest.raises(BridgeReached):
+            tools.mail_send_message(
+                ["a@example.com"], attachments=[str(file) for file in attachments], bridge=RecordingBridge(),
+                settings=Settings(safety_profile=SafetyProfile.FULL_ACCESS, allowed_attachment_root=tmp_path),
+            )
+
+    assert sum(len(file.name) + 4 for file in files) == 600
+    assert questions[0].endswith("Attachments: " + ", ".join(f'"{file.name}"' for file in files))
+    assert questions[1].endswith(f'Attachments: "2026/{nested.name}"')
+
+
+def test_the_attachment_hash_is_part_of_the_approved_details(tmp_path, monkeypatch) -> None:
+    report = tmp_path.resolve() / "report.txt"
+    report.write_text("approved")
+    approved: dict[str, Any] = {}
+    monkeypatch.setattr(tools, "confirmation_required", lambda variable, enabled: True)
+    monkeypatch.setattr(tools, "require_approval", lambda question, action, **details: approved.update(details))
+
+    with pytest.raises(BridgeReached):
+        tools.mail_send_message(
+            ["a@example.com"], attachments=[str(report)], bridge=RecordingBridge(),
+            settings=Settings(safety_profile=SafetyProfile.FULL_ACCESS, allowed_attachment_root=tmp_path),
+        )
+
+    assert approved["attachments"] == [{"path": str(report), "size": 8, "sha256": sha256(b"approved").hexdigest()}]

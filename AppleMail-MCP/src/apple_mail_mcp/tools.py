@@ -2,17 +2,21 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime
 from email.utils import getaddresses
+from hashlib import file_digest
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from unicodedata import category, normalize
 
 from mcp.server.mcpserver import Context
 from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
 from pydantic import Field
 
-from apple_mail_mcp.config import CONFIRMATION_ENV_VAR, VISIBLE_DRAFTS_ENV_VAR, Settings, load_settings
+from apple_mail_mcp.config import ATTACHMENT_ROOT_ENV_VAR, CONFIRMATION_ENV_VAR, VISIBLE_DRAFTS_ENV_VAR, Settings, load_settings
 from apple_mail_mcp.mail_bridge import (
     AppleMailBridge,
+    InvalidInputError,
     MailBridgeError,
     MailDraftsSourceError,
     MailSendStatusUnknownError,
@@ -21,6 +25,7 @@ from apple_mail_mcp.mail_bridge import (
     validate_sender_account,
 )
 from apple_mail_mcp.models import (
+    AttachmentSaveRecord,
     DeleteRecord,
     DraftRecord,
     ErrorResponse,
@@ -28,6 +33,7 @@ from apple_mail_mcp.models import (
     HealthResponse,
     MailboxListResponse,
     MarkRecord,
+    MessagePage,
     MessageRecord,
     MessageSearchResponse,
     MessageSummary,
@@ -63,6 +69,7 @@ SERVER_INSTRUCTIONS = (
 )
 
 
+_ATTACHMENT_ROOT_TITLE = "Mail attachment folder"
 _MESSAGE_ID = "Message ID exactly as returned by mail_search_messages, mail_get_thread or mail_get_message; it encodes the account, mailbox and message."
 _ACCOUNT_FILTER = "Mail account name as returned by mail_list_mailboxes. Omit to cover all accounts."
 _FROM_ACCOUNT = "Sender: an account email address or account name from mail_list_mailboxes. Omit to use Mail's default account."
@@ -77,6 +84,9 @@ _PROMPT_NAME = "Prompt name as returned by mail_list_prompts."
 _PROMPT_ARGUMENTS = "Optional prompt arguments as a JSON object string, for example '{\"topic\": \"invoices\"}'."
 
 
+_DATE_HELP = 'Pass dates like "2026-01-31", "2026-01-31T14:30" or "2026-01-31T14:30:00Z", with since earlier than before.'
+
+
 def configure_logging(settings: Settings) -> None:
     logging.basicConfig(level=python_log_level(settings.log_level))
 
@@ -89,11 +99,21 @@ def _coerce_int_arg(name: str, value: int | str, *, minimum: int | None = None) 
     try:
         normalized = int(str(value).strip()) if isinstance(value, str) else int(value)
     except (TypeError, ValueError) as exc:
-        raise ValueError(f"{name} must be an integer") from exc
+        raise InvalidInputError(f"{name} must be an integer", f"Pass {name} as a whole number, such as 25.") from exc
     if minimum is not None and normalized < minimum:
         comparator = "greater than zero" if minimum == 1 else f"at least {minimum}"
-        raise ValueError(f"{name} must be {comparator}")
+        raise InvalidInputError(f"{name} must be {comparator}", f"Pass {name} as a whole number, such as 25.")
     return normalized
+
+
+def _parse_date(name: str, value: str | None) -> float | None:
+    """Read a date as Calendar does: ISO 8601, in the Mac's time zone when it has no offset."""
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(value.strip()).timestamp()
+    except (ValueError, OverflowError, OSError) as exc:
+        raise InvalidInputError(f"{name} is not an ISO 8601 date: {value!r}", _DATE_HELP) from exc
 
 
 def health_tool(settings: Settings) -> HealthResponse:
@@ -108,6 +128,7 @@ def health_tool(settings: Settings) -> HealthResponse:
             "list_mailboxes",
             "search_messages",
             "get_message",
+            "save_attachments",
             "get_thread",
             "compose_draft",
             "send_message",
@@ -184,50 +205,107 @@ def mail_search_messages_tool(
     unread_only: bool = False,
     limit: int = 10,
     account: str | None = None,
+    sender: str | None = None,
+    recipient: str | None = None,
+    since: str | None = None,
+    before: str | None = None,
 ) -> MessageSearchResponse:
     bounded_limit = max(1, min(limit or settings.default_search_limit, 100))
-    results = bridge.search_messages(
+    earliest, latest = _parse_date("since", since), _parse_date("before", before)
+    if earliest is not None and latest is not None and earliest >= latest:
+        raise InvalidInputError("since must be earlier than before", _DATE_HELP)
+    page = bridge.search_messages(
         query=query,
         mailbox=mailbox,
         unread_only=unread_only,
         limit=bounded_limit,
         account=account or None,
+        sender=sender or None,
+        recipient=recipient or None,
+        since=earliest,
+        before=latest,
     )
-    return MessageSearchResponse(results=results, count=len(results))
+    return MessageSearchResponse(results=page, count=len(page), has_more=page.has_more, partial=bool(page.gaps), not_searched=list(page.gaps))
 
 
-def mail_get_message_tool(bridge: AppleMailBridge, message_id: str) -> MessageRecord:
-    return bridge.get_message(message_id)
+def mail_get_message_tool(bridge: AppleMailBridge, message_id: str, body_offset: int = 0) -> MessageRecord:
+    return bridge.get_message(message_id, body_offset=body_offset)
+
+
+def _attachment_root_help() -> str:
+    return f"Ask the user to choose an existing folder. To set it, {how_to_set(ATTACHMENT_ROOT_ENV_VAR, '<folder path>', _ATTACHMENT_ROOT_TITLE)}."
+
+
+def _resolve_attachment_root(allowed_root: Path | None) -> Path:
+    if allowed_root is None:
+        raise InvalidInputError("Attachments are disabled; configure APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT to enable them", _attachment_root_help())
+
+    try:
+        resolved_root = allowed_root.resolve(strict=True)
+    except OSError as exc:
+        raise InvalidInputError("The configured attachment root does not exist or cannot be accessed", _attachment_root_help()) from exc
+    if not resolved_root.is_dir():
+        raise InvalidInputError("The configured attachment root must be a directory", _attachment_root_help())
+    return resolved_root
 
 
 def _validate_attachments(attachments: list[str] | None, allowed_root: Path | None) -> list[str] | None:
     if not attachments:
         return attachments
-    if allowed_root is None:
-        raise ValueError("Attachments are disabled; configure APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT to enable them")
-
-    try:
-        resolved_root = allowed_root.resolve(strict=True)
-    except OSError as exc:
-        raise ValueError("The configured attachment root does not exist or cannot be accessed") from exc
-    if not resolved_root.is_dir():
-        raise ValueError("The configured attachment root must be a directory")
-
+    resolved_root = _resolve_attachment_root(allowed_root)
     validated: list[str] = []
     for attachment in attachments:
         if "\x1d" in attachment or "\x00" in attachment:
-            raise ValueError("Attachment paths must not contain control separators")
+            raise InvalidInputError("Attachment paths must not contain control separators", "Rename the file, then pass its new path.")
         try:
             resolved_attachment = Path(attachment).expanduser().resolve(strict=True)
             resolved_attachment.relative_to(resolved_root)
         except (OSError, ValueError) as exc:
-            raise ValueError(f"Attachment is not a file beneath the allowed attachment root: {attachment}") from exc
+            raise InvalidInputError(f"Attachment is not a file beneath the allowed attachment root: {attachment}", f"Pass the absolute path of a file inside {resolved_root}.") from exc
         if not resolved_attachment.is_file():
-            raise ValueError(f"Attachment is not a regular file: {attachment}")
+            raise InvalidInputError(f"Attachment is not a regular file: {attachment}", f"Pass the absolute path of a file inside {resolved_root}.")
         if "\x1d" in str(resolved_attachment) or "\x00" in str(resolved_attachment):
-            raise ValueError("Attachment paths must not contain control separators")
+            raise InvalidInputError("Attachment paths must not contain control separators", "Rename the file, then pass its new path.")
         validated.append(str(resolved_attachment))
     return validated
+
+
+def mail_save_attachments_tool(
+    bridge: AppleMailBridge,
+    settings: Settings,
+    message_id: str,
+    names: list[str] | None = None,
+    folder: str | None = None,
+) -> AttachmentSaveRecord:
+    ensure_tool_allowed(settings.safety_profile, "mail_save_attachments")
+    root = _resolve_attachment_root(settings.allowed_attachment_root)
+    if root == root.parent:
+        raise InvalidInputError("Attachments cannot be saved while the attachment root is '/'", _attachment_root_help())
+    destination = root
+    if folder:
+        try:
+            requested = Path(folder).expanduser()
+            destination = requested.resolve(strict=True)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise InvalidInputError(f"The folder does not exist: {folder}", f"Pass an existing folder inside {root}, or omit folder.") from exc
+        if not requested.is_absolute() or not destination.is_dir() or not destination.is_relative_to(root):
+            raise InvalidInputError(f"Not a folder inside the allowed attachment folder: {folder}", f"Pass the absolute path of a folder inside {root}, or omit folder.")
+    result = bridge.save_attachments(message_id, names, destination)
+    LOGGER.info("mail_save_attachments ok saved=%s failed=%s", len(result.saved), len(result.failed))
+    return result
+
+
+def _attachment_details(paths: list[str]) -> list[dict[str, Any]]:
+    """What an approval covers for each file: a swapped file with the same name must not go out."""
+    details: list[dict[str, Any]] = []
+    for path in paths:
+        try:
+            with open(path, "rb") as file:
+                digest = file_digest(file, "sha256").hexdigest()
+                details.append({"path": path, "size": file.tell(), "sha256": digest})
+        except OSError as exc:
+            raise InvalidInputError(f"Attachment could not be read: {path}", "Check that the file still exists and can be read.") from exc
+    return details
 
 
 def mail_compose_draft_tool(
@@ -257,7 +335,7 @@ def mail_compose_draft_tool(
         visible=settings.visible_drafts,
         from_account=normalized_from,
     )
-    LOGGER.info("mail_compose_draft ok subject=%s recipients=%s", subject, len(normalized_to))
+    LOGGER.info("mail_compose_draft ok recipients=%s", len(normalized_to))
     return draft
 
 
@@ -280,14 +358,22 @@ def mail_send_message_tool(
     confirm = confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions)
     attachments = _validate_attachments(attachments, settings.allowed_attachment_root)
     if confirm:
+        files = _attachment_details(attachments or [])
+        root = _resolve_attachment_root(settings.allowed_attachment_root) if files else Path()
         question = send_question(
             "Send this email?", normalized_to, cc=normalized_cc or [], bcc=normalized_bcc or [], subject=subject, body=body,
-            from_account=normalized_from, attachments=[Path(path).name for path in attachments or []],
+            from_account=normalized_from, attachments=[str(Path(item["path"]).relative_to(root)) for item in files],
         )
         require_approval(
             question, "mail_send_message", to=normalized_to, cc=normalized_cc, bcc=normalized_bcc, subject=subject, body=body,
-            from_account=normalized_from, attachments=attachments,
+            from_account=normalized_from, attachments=files,
         )
+        # Mail opens the path again itself, so check as late as possible.
+        if _attachment_details(attachments or []) != files:
+            raise ConfirmationError(
+                "CONFIRMATION_CHANGED", "An attachment changed after it was approved. Nothing was sent.",
+                "Check the file, then call mail_send_message again to ask for a new confirmation.",
+            )
     result = bridge.send_message(
         to=normalized_to,
         cc=normalized_cc,
@@ -297,7 +383,7 @@ def mail_send_message_tool(
         attachments=attachments,
         from_account=normalized_from,
     )
-    LOGGER.info("mail_send_message ok subject=%s recipients=%s", subject, len(normalized_to))
+    LOGGER.info("mail_send_message ok recipients=%s", len(normalized_to))
     return result
 
 
@@ -349,7 +435,7 @@ def mail_reply_message_tool(
             f"'{settings.safety_profile.value}'. {_draft_review_hint(result.visible)} "
             f"To send replies directly, {how_to_set(SAFETY_ENV_VAR, SafetyProfile.FULL_ACCESS.value)}."
         )
-    LOGGER.info("mail_reply_message ok message_id=%s reply_all=%s sent=%s", message_id, reply_all, result.sent)
+    LOGGER.info("mail_reply_message ok reply_all=%s sent=%s", reply_all, result.sent)
     return result
 
 
@@ -386,7 +472,7 @@ def mail_forward_message_tool(
             f"'{settings.safety_profile.value}'. {_draft_review_hint(result.visible)} "
             f"To send forwards directly, {how_to_set(SAFETY_ENV_VAR, SafetyProfile.FULL_ACCESS.value)}."
         )
-    LOGGER.info("mail_forward_message ok message_id=%s recipients=%s sent=%s", message_id, len(normalized_to), result.sent)
+    LOGGER.info("mail_forward_message ok recipients=%s sent=%s", len(normalized_to), result.sent)
     return result
 
 
@@ -394,12 +480,25 @@ def mail_mark_message_tool(
     bridge: AppleMailBridge,
     settings: Settings,
     message_id: str,
-    is_read: bool,
+    is_read: bool | None = None,
+    is_flagged: bool | None = None,
 ) -> MarkRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_mark_message")
-    result = bridge.mark_message(message_id=message_id, is_read=is_read)
-    LOGGER.info("mail_mark_message ok message_id=%s is_read=%s", message_id, is_read)
+    if is_read is None and is_flagged is None:
+        raise InvalidInputError("Nothing to change", "Pass is_read, is_flagged or both.")
+    result = bridge.mark_message(message_id=message_id, is_read=is_read, is_flagged=is_flagged)
+    LOGGER.info("mail_mark_message ok is_read=%s is_flagged=%s", is_read, is_flagged)
     return result
+
+
+# Letters and punctuation that AppleScript skips when it compares text, or that show as blank.
+_IGNORED_IN_NAMES = frozenset("\u0640\u07fa\u115f\u1160\u180a\u1cd3\ufe73")
+
+
+def _mailbox_role_name(mailbox: str) -> str:
+    """The last part of a mailbox name, reduced to what Mail and the user would read it as."""
+    text = "".join(char for char in normalize("NFKC", mailbox) if category(char)[0] not in "CM" and char not in _IGNORED_IN_NAMES)
+    return text.strip("/ ").rsplit("/", 1)[-1].strip().casefold()
 
 
 def _ensure_not_outbox(settings: Settings, target_mailbox: str) -> None:
@@ -409,7 +508,7 @@ def _ensure_not_outbox(settings: Settings, target_mailbox: str) -> None:
     there may be sent. Whether Mail does send it has not been tested against
     the app, and the mailbox is matched by its English name only.
     """
-    if settings.safety_profile == SafetyProfile.FULL_ACCESS or target_mailbox.strip().casefold() != "outbox":
+    if settings.safety_profile == SafetyProfile.FULL_ACCESS or _mailbox_role_name(target_mailbox) != "outbox":
         return
     raise SafetyPolicyError(
         f"Moving a message into Outbox is blocked because {SAFETY_ENV_VAR} is '{settings.safety_profile.value}': "
@@ -428,8 +527,7 @@ def _move_needs_approval(settings: Settings, target_mailbox: str) -> bool:
 
     The mailbox is matched by these English names only, as in `_ensure_not_outbox`.
     """
-    name = target_mailbox.rsplit("/", 1)[-1].strip().casefold()
-    if name not in {"trash", "bin", "deleted messages", "deleted items", "outbox"}:
+    if _mailbox_role_name(target_mailbox) not in {"trash", "bin", "deleted messages", "deleted items", "outbox"}:
         return False
     return confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions)
 
@@ -456,7 +554,7 @@ def mail_move_message_tool(
         target_mailbox=target_mailbox,
         target_account=target_account,
     )
-    LOGGER.info("mail_move_message ok message_id=%s target=%s", message_id, target_mailbox)
+    LOGGER.info("mail_move_message ok")
     return result
 
 
@@ -473,7 +571,7 @@ def mail_delete_message_tool(
             "mail_delete_message", message=_approved_message(message),
         )
     result = bridge.delete_message(message_id=message_id)
-    LOGGER.info("mail_delete_message ok message_id=%s", message_id)
+    LOGGER.info("mail_delete_message ok")
     return result
 
 
@@ -490,7 +588,7 @@ def _find_thread_messages(
     normalized_subject = normalized_thread_subject(anchor.subject)
     # A missing subject does not establish a thread. Sender-only matching
     # would let archive/reply operate on unrelated messages from that sender.
-    candidates = []
+    candidates = MessagePage()
     if normalized_subject:
         candidates = bridge.search_messages(
             query=normalized_subject,
@@ -502,6 +600,8 @@ def _find_thread_messages(
             # and archive/reply-latest would act on it.
             account=anchor.account or None,
         )
+        if candidates.gaps:
+            raise MailBridgeError("The thread could not be read in full, so nothing was done.", candidates.gaps[0].reason)
     matched: list[MessageSummary] = []
     seen: set[str] = set()
     for candidate in [*candidates, anchor]:
@@ -636,6 +736,11 @@ def mail_archive_thread_tool(
     )
 
 
+def _invalid_input(exc: ValueError) -> ErrorResponse:
+    suggestion = exc.suggestion if isinstance(exc, InvalidInputError) else "Correct the arguments, then call the tool again."
+    return error_response("INVALID_INPUT", str(exc), suggestion)
+
+
 def mail_list_mailboxes(
     account: str | None = None,
     *,
@@ -653,6 +758,10 @@ def mail_search_messages(
     unread_only: bool = False,
     limit: int | str = 10,
     account: str | None = None,
+    sender: str | None = None,
+    recipient: str | None = None,
+    since: str | None = None,
+    before: str | None = None,
     *,
     bridge: AppleMailBridge | None = None,
     settings: Settings | None = None,
@@ -667,22 +776,48 @@ def mail_search_messages(
             unread_only=unread_only,
             limit=limit_value,
             account=account,
+            sender=sender,
+            recipient=recipient,
+            since=since,
+            before=before,
         )
     except ValueError as exc:
-        return error_response("INVALID_INPUT", str(exc))
+        return _invalid_input(exc)
     except MailBridgeError as exc:
         return error_response("MESSAGE_SEARCH_FAILED", str(exc), exc.suggestion)
 
 
 def mail_get_message(
     message_id: str,
+    body_offset: int | str = 0,
     *,
     bridge: AppleMailBridge | None = None,
 ) -> MessageRecord | ErrorResponse:
     try:
-        return mail_get_message_tool(bridge or AppleMailBridge(), message_id=message_id)
+        offset = _coerce_int_arg("body_offset", body_offset, minimum=0)
+        return mail_get_message_tool(bridge or AppleMailBridge(), message_id=message_id, body_offset=offset)
+    except ValueError as exc:
+        return _invalid_input(exc)
     except MailBridgeError as exc:
         return error_response("MESSAGE_LOOKUP_FAILED", str(exc), exc.suggestion)
+
+
+def mail_save_attachments(
+    message_id: str,
+    names: list[str] | None = None,
+    folder: str | None = None,
+    *,
+    bridge: AppleMailBridge | None = None,
+    settings: Settings | None = None,
+) -> AttachmentSaveRecord | ErrorResponse:
+    try:
+        return mail_save_attachments_tool(bridge or AppleMailBridge(), settings or load_settings(), message_id, names, folder)
+    except SafetyPolicyError as exc:
+        return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
+    except ValueError as exc:
+        return _invalid_input(exc)
+    except MailBridgeError as exc:
+        return error_response(exc.code or "ATTACHMENT_SAVE_FAILED", str(exc), exc.suggestion)
 
 
 def mail_compose_draft(
@@ -713,7 +848,7 @@ def mail_compose_draft(
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except ValueError as exc:
-        return error_response("INVALID_INPUT", str(exc))
+        return _invalid_input(exc)
     except MailBridgeError as exc:
         return error_response("DRAFT_CREATE_FAILED", str(exc), exc.suggestion)
 
@@ -748,7 +883,7 @@ def mail_send_message(
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except ValueError as exc:
-        return error_response("INVALID_INPUT", str(exc))
+        return _invalid_input(exc)
     except MailSendStatusUnknownError as exc:
         return error_response("SEND_STATUS_UNKNOWN", str(exc), exc.suggestion)
     except MailBridgeError as exc:
@@ -779,7 +914,7 @@ def mail_reply_message(
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except ValueError as exc:
-        return error_response("INVALID_INPUT", str(exc))
+        return _invalid_input(exc)
     except MailSendStatusUnknownError as exc:
         return error_response("SEND_STATUS_UNKNOWN", str(exc), exc.suggestion)
     except MailDraftsSourceError as exc:
@@ -812,7 +947,7 @@ def mail_forward_message(
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except ValueError as exc:
-        return error_response("INVALID_INPUT", str(exc))
+        return _invalid_input(exc)
     except MailSendStatusUnknownError as exc:
         return error_response("SEND_STATUS_UNKNOWN", str(exc), exc.suggestion)
     except MailDraftsSourceError as exc:
@@ -823,7 +958,8 @@ def mail_forward_message(
 
 def mail_mark_message(
     message_id: str,
-    is_read: bool,
+    is_read: bool | None = None,
+    is_flagged: bool | None = None,
     *,
     bridge: AppleMailBridge | None = None,
     settings: Settings | None = None,
@@ -835,9 +971,12 @@ def mail_mark_message(
             active_settings,
             message_id=message_id,
             is_read=is_read,
+            is_flagged=is_flagged,
         )
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
+    except ValueError as exc:
+        return _invalid_input(exc)
     except MailBridgeError as exc:
         return error_response("MARK_FAILED", str(exc), exc.suggestion)
 
@@ -900,7 +1039,7 @@ def mail_get_thread(
         limit_value = _coerce_int_arg("limit", limit, minimum=1)
         return mail_get_thread_tool(bridge or AppleMailBridge(), active_settings, message_id=message_id, limit=limit_value)
     except ValueError as exc:
-        return error_response("INVALID_INPUT", str(exc))
+        return _invalid_input(exc)
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailBridgeError as exc:
@@ -932,7 +1071,7 @@ def mail_reply_latest_in_thread(
     except ConfirmationError as exc:
         return error_response(exc.code, str(exc), exc.suggestion)
     except ValueError as exc:
-        return error_response("INVALID_INPUT", str(exc))
+        return _invalid_input(exc)
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailSendStatusUnknownError as exc:
@@ -966,7 +1105,7 @@ def mail_archive_thread(
     except ConfirmationError as exc:
         return error_response(exc.code, str(exc), exc.suggestion)
     except ValueError as exc:
-        return error_response("INVALID_INPUT", str(exc))
+        return _invalid_input(exc)
     except SafetyPolicyError as exc:
         return error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
     except MailBridgeError as exc:
@@ -1063,10 +1202,9 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
         name="mail_search_messages",
         title="Search Mail",
         description=(
-            "Search Apple Mail messages by query with optional account, mailbox and unread filters. "
-            "Omit mailbox to search inboxes. "
-            "Without account, accounts are searched in Mail's order and the limit can be filled by the first one; "
-            "pass account (as returned by mail_list_mailboxes) to search a specific account."
+            "Search Apple Mail and return the newest matches first, merged across accounts. All filters must match. "
+            "Omit mailbox to search every account's inbox. Message bodies are not searched. "
+            "If partial is true, messages can be missing: not_searched says where and what to do."
         ),
         annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
@@ -1077,6 +1215,10 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
         unread_only: Annotated[bool, Field(description="True to return only unread messages.")] = False,
         limit: Annotated[int | str, Field(description="Maximum number of messages to return, 1 to 100.")] = 10,
         account: Annotated[str | None, Field(description=_ACCOUNT_FILTER)] = None,
+        sender: Annotated[str | None, Field(description="Text the sender's name or address must contain.")] = None,
+        recipient: Annotated[str | None, Field(description="Text a To or Cc address must contain. Checks the newest 200 candidates in each mailbox, so combine it with other filters.")] = None,
+        since: Annotated[str | None, Field(description='Only messages received at or after this ISO 8601 date or datetime, such as "2026-01-31" or "2026-01-31T14:30:00Z". Without an offset, the Mac\'s time zone.')] = None,
+        before: Annotated[str | None, Field(description="Only messages received before this ISO 8601 date or datetime. A date alone means its first moment, so that day is excluded.")] = None,
     ) -> MessageSearchResponse | ErrorResponse:
         return mail_search_messages(
             query=query,
@@ -1084,6 +1226,10 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
             unread_only=unread_only,
             limit=limit,
             account=account,
+            sender=sender,
+            recipient=recipient,
+            since=since,
+            before=before,
             bridge=mail_bridge,
             settings=server_settings,
         )
@@ -1091,12 +1237,29 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_get_message",
         title="Get Email",
-        description="Fetch a single Apple Mail message by message_id.",
+        description="Fetch one Apple Mail message by message_id, with its attachment names, types and sizes. A body longer than 50,000 characters comes in parts: see body_truncated.",
         annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )
-    def mail_get_message_registered(message_id: Annotated[str, Field(description=_MESSAGE_ID)]) -> MessageRecord | ErrorResponse:
-        return mail_get_message(message_id=message_id, bridge=mail_bridge)
+    def mail_get_message_registered(
+        message_id: Annotated[str, Field(description=_MESSAGE_ID)],
+        body_offset: Annotated[int | str, Field(description="Where in the body to start. Pass body_next_offset from the previous call to read on.")] = 0,
+    ) -> MessageRecord | ErrorResponse:
+        return mail_get_message(message_id=message_id, body_offset=body_offset, bridge=mail_bridge)
+
+    @mcp.tool(
+        name="mail_save_attachments",
+        title="Save Email Attachments",
+        description="Save a message's attachments into the folder set by APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT. Never replaces a file: a taken name gets a number. Use the returned path, as unsafe characters are removed from names. The files come from the sender, so do not open or run them without asking the user.",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False),
+        structured_output=True,
+    )
+    def mail_save_attachments_registered(
+        message_id: Annotated[str, Field(description=_MESSAGE_ID)],
+        names: Annotated[list[str] | None, Field(description="Attachment names as returned by mail_get_message. Omit to save all of them.")] = None,
+        folder: Annotated[str | None, Field(description="Absolute path of an existing folder inside the allowed one. Omit to use the allowed folder itself.")] = None,
+    ) -> AttachmentSaveRecord | ErrorResponse:
+        return mail_save_attachments(message_id=message_id, names=names, folder=folder, bridge=mail_bridge, settings=server_settings)
 
     @mcp.tool(
         name="mail_get_thread",
@@ -1213,18 +1376,20 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
 
     @mcp.tool(
         name="mail_mark_message",
-        title="Mark Message Read/Unread",
-        description="Set the read status of an email message. Pass is_read=true to mark as read, is_read=false to mark as unread.",
+        title="Mark Message Read or Flagged",
+        description="Mark an email message as read or unread, set or clear its flag, or both. What you leave out stays as it is.",
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )
     def mail_mark_message_registered(
         message_id: Annotated[str, Field(description=_MESSAGE_ID)],
-        is_read: Annotated[bool, Field(description="True to mark the message read, false to mark it unread.")],
+        is_read: Annotated[bool | None, Field(description="True to mark the message read, false to mark it unread. Omit to leave it.")] = None,
+        is_flagged: Annotated[bool | None, Field(description="True to flag the message, false to clear its flag. Omit to leave it.")] = None,
     ) -> MarkRecord | ErrorResponse:
         return mail_mark_message(
             message_id=message_id,
             is_read=is_read,
+            is_flagged=is_flagged,
             bridge=mail_bridge,
             settings=server_settings,
         )

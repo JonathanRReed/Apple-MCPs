@@ -30,15 +30,12 @@ on run argv
     set mailboxName to item 2 of argv
     set appleId to item 3 of argv
     set numericMessageId to my parseMessageID(appleId)
+    -- Each is "true", "false", or "" to leave it as it is.
     set readFlag to item 4 of argv
+    set flaggedFlag to item 5 of argv
 
     set fieldSeparator to ASCII character 31
     set recordSeparator to ASCII character 30
-
-    set shouldBeRead to true
-    if readFlag is "false" then
-        set shouldBeRead to false
-    end if
 
     tell application "Mail"
         -- Resolve concrete Mail objects and look the message up by id in one
@@ -55,8 +52,11 @@ on run argv
         end try
         if (id of targetMessage) is not numericMessageId then error "MESSAGE_ID_MISMATCH"
 
-        set read status of targetMessage to shouldBeRead
+        if readFlag is not "" then set read status of targetMessage to (readFlag is "true")
+        if flaggedFlag is not "" then set flagged status of targetMessage to (flaggedFlag is "true")
 
-        return my boolText(shouldBeRead) & recordSeparator
+        if readFlag is "" then set readFlag to my boolText(read status of targetMessage)
+        if flaggedFlag is "" then set flaggedFlag to my boolText(flagged status of targetMessage)
+        return readFlag & fieldSeparator & flaggedFlag & recordSeparator
     end tell
 end run

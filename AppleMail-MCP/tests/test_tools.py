@@ -440,3 +440,21 @@ def test_draft_replies_and_forwards_follow_the_visible_drafts_setting(visible_dr
         assert "NOT sent" in result.note
         assert ("Drafts mailbox" in result.note) is hidden
         assert ("APPLE_MAIL_MCP_VISIBLE_DRAFTS" in result.note) is hidden
+
+
+def test_log_lines_hold_no_personal_content(caplog) -> None:
+    bridge, settings = FakeBridge(), Settings(safety_profile=SafetyProfile.FULL_ACCESS)
+    message_id = "Secret-account|Secret-mailbox|42"
+    fields = {"to": ["secret@example.com"], "cc": None, "bcc": None, "subject": "Secret-subject", "body": "Secret-body", "attachments": None}
+
+    with caplog.at_level("DEBUG", logger="apple_mail_mcp"):
+        mail_compose_draft_tool(bridge, settings, **fields)
+        mail_send_message_tool(bridge, settings, **fields)
+        mail_reply_message_tool(bridge, settings, message_id, "Secret-body")
+        mail_forward_message_tool(bridge, settings, message_id, ["secret@example.com"], "Secret-body")
+        mail_mark_message_tool(bridge, settings, message_id, True)
+        mail_move_message_tool(bridge, settings, message_id, "Secret-target")
+        mail_delete_message_tool(bridge, settings, message_id)
+
+    assert len(caplog.records) == 7
+    assert "secret" not in caplog.text.lower()

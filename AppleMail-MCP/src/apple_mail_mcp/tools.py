@@ -272,7 +272,7 @@ def mail_compose_draft_tool(
         visible=settings.visible_drafts,
         from_account=normalized_from,
     )
-    LOGGER.info("mail_compose_draft ok subject=%s recipients=%s", subject, len(normalized_to))
+    LOGGER.info("mail_compose_draft ok recipients=%s", len(normalized_to))
     return draft
 
 
@@ -319,7 +319,7 @@ def mail_send_message_tool(
         attachments=attachments,
         from_account=normalized_from,
     )
-    LOGGER.info("mail_send_message ok subject=%s recipients=%s", subject, len(normalized_to))
+    LOGGER.info("mail_send_message ok recipients=%s", len(normalized_to))
     return result
 
 
@@ -371,7 +371,7 @@ def mail_reply_message_tool(
             f"'{settings.safety_profile.value}'. {_draft_review_hint(result.visible)} "
             f"To send replies directly, {how_to_set(SAFETY_ENV_VAR, SafetyProfile.FULL_ACCESS.value)}."
         )
-    LOGGER.info("mail_reply_message ok message_id=%s reply_all=%s sent=%s", message_id, reply_all, result.sent)
+    LOGGER.info("mail_reply_message ok reply_all=%s sent=%s", reply_all, result.sent)
     return result
 
 
@@ -408,7 +408,7 @@ def mail_forward_message_tool(
             f"'{settings.safety_profile.value}'. {_draft_review_hint(result.visible)} "
             f"To send forwards directly, {how_to_set(SAFETY_ENV_VAR, SafetyProfile.FULL_ACCESS.value)}."
         )
-    LOGGER.info("mail_forward_message ok message_id=%s recipients=%s sent=%s", message_id, len(normalized_to), result.sent)
+    LOGGER.info("mail_forward_message ok recipients=%s sent=%s", len(normalized_to), result.sent)
     return result
 
 
@@ -420,7 +420,7 @@ def mail_mark_message_tool(
 ) -> MarkRecord:
     ensure_tool_allowed(settings.safety_profile, "mail_mark_message")
     result = bridge.mark_message(message_id=message_id, is_read=is_read)
-    LOGGER.info("mail_mark_message ok message_id=%s is_read=%s", message_id, is_read)
+    LOGGER.info("mail_mark_message ok is_read=%s", is_read)
     return result
 
 
@@ -487,7 +487,7 @@ def mail_move_message_tool(
         target_mailbox=target_mailbox,
         target_account=target_account,
     )
-    LOGGER.info("mail_move_message ok message_id=%s target=%s", message_id, target_mailbox)
+    LOGGER.info("mail_move_message ok")
     return result
 
 
@@ -504,7 +504,7 @@ def mail_delete_message_tool(
             "mail_delete_message", message=_approved_message(message),
         )
     result = bridge.delete_message(message_id=message_id)
-    LOGGER.info("mail_delete_message ok message_id=%s", message_id)
+    LOGGER.info("mail_delete_message ok")
     return result
 
 

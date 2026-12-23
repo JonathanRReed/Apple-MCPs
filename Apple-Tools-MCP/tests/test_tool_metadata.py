@@ -108,8 +108,12 @@ def test_hints_cover_effects_the_name_does_not_show() -> None:
     # Opening a script or an app runs it, and the digest folder replaces the saved one.
     for name in ("apple_open_file_path", "apple_ensure_digest_folder"):
         assert hints[name].destructive_hint is True, name
-    # These can reach other people: a read receipt, or a change or cancellation sent to invitees.
-    for name in ("messages_mark_conversation_read", "calendar_update_event", "calendar_delete_event"):
+    # These can reach other people: a read receipt, a change or cancellation sent to invitees,
+    # or a move into Outbox, which Mail may send.
+    for name in (
+        "messages_mark_conversation_read", "calendar_update_event", "calendar_delete_event",
+        "mail_move_message", "mail_archive_thread", "apple_archive_message",
+    ):
         assert hints[name].open_world_hint is True, name
     # On a repeating reminder, a second call may complete the next occurrence.
     assert hints["reminders_complete_reminder"].idempotent_hint is False

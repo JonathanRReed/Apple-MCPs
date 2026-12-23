@@ -1382,7 +1382,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
         name="mail_move_message",
         title="Move Message",
         description="Move an email message to a different mailbox. Optionally specify target_account if the mailbox is in a different account.",
-        annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=False),
+        annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=True),
         structured_output=True,
     )
     def mail_move_message_registered(
@@ -1442,7 +1442,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
         name="mail_archive_thread",
         title="Archive Thread",
         description="Move related messages in the same mailbox thread to the target archive mailbox.",
-        annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
+        annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
         structured_output=True,
     )
     def mail_archive_thread_registered(

@@ -2202,7 +2202,7 @@ def apple_send_communication(
 @mcp.tool(
     title="Apple Archive Message",
     description="Move a message to the preferred archive mailbox, or auto-detect an archive mailbox if no preference exists yet.",
-    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
+    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def apple_archive_message(

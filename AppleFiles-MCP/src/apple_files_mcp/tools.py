@@ -236,11 +236,11 @@ def files_search_files(
     query: Annotated[str, Field(description="Case-insensitive text to match anywhere in file and folder names (not file contents).")],
     base_path: Annotated[str | None, Field(description="Optional folder inside the allowed roots to search under. Omit to search every allowed root.")] = None,
     limit: Annotated[int, Field(description="Maximum number of matches to return.")] = 25,
-) -> FileListResponse | ErrorResponse:
+) -> RecentFilesResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_search_files")
-        entries = _bridge().search_files(query=query, base_path=base_path, limit=limit)
-        return FileListResponse(base_path=base_path or "allowed-roots", entries=entries, count=len(entries))
+        entries, skipped_roots = _bridge().search_files(query=query, base_path=base_path, limit=limit)
+        return RecentFilesResponse(base_path=base_path or "allowed-roots", entries=entries, count=len(entries), skipped_roots=skipped_roots)
     except (SafetyError, FilesBridgeError) as exc:
         return _error_response(exc.error_code, exc.message, getattr(exc, "suggestion", None))
 

@@ -10,6 +10,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -208,24 +210,96 @@ class FilesBridge:
         entries = [self._entry(item) for item in directory.iterdir()]
         return sorted(entries, key=lambda entry: (not entry.is_directory, entry.name.lower()))
 
-    def search_files(self, query: str, base_path: str | None = None, limit: int = 25) -> list[FileEntry]:
+    def search_files(self, query: str, base_path: str | None = None, limit: int = 25) -> tuple[list[FileEntry], list[SkippedRoot]]:
         needle = query.strip().lower()
         if not needle:
             raise FilesBridgeError("INVALID_INPUT", "query must not be empty", "Provide part of a file or folder name.")
+        self._validate_path(needle)
         roots = [self._ensure_allowed(base_path)] if base_path else list(self.allowed_roots)
         if limit <= 0:
+            return [], []
+        found, skipped = self._search_roots(needle, roots, limit)
+        entries: list[FileEntry] = []
+        for path_text in dict.fromkeys(found):
+            try:
+                entries.append(self._entry(self._ensure_allowed(path_text, follow_leaf=False)))
+            except (FilesBridgeError, OSError):
+                continue
+        return entries[:limit], skipped
+
+    def _search_roots(self, needle: str, roots: list[Path], limit: int) -> tuple[list[str], list[SkippedRoot]]:
+        """Matching paths, and what was not searched."""
+        indexed: list[str] = []
+
+        def seconds() -> int:
+            for root in roots:
+                if len(indexed) < limit:
+                    indexed.extend(self._spotlight_names(root, needle))
+            return 0 if len(indexed) >= limit else 3 if indexed else 8
+
+        output, finished = self._walk(["search", needle, str(limit), *map(str, roots)], seconds)
+        if len(indexed) >= limit:
+            return indexed, []
+        # A killed walk can leave half a line.
+        results = [json.loads(line) for line in output.splitlines(keepends=True) if line.endswith("\n")]
+        skipped = [SkippedRoot(path=item[0], reason=item[1]) for item in results if isinstance(item, list)]
+        if not finished:
+            skipped = [SkippedRoot(path=str(root), reason="timeout") for root in roots]
+        return [*(item for item in results if isinstance(item, str)), *indexed], skipped
+
+    def _spotlight_names(self, root: Path, needle: str) -> list[str]:
+        escaped = "".join(f"\\{character}" if character in '\\"*?\'' else character for character in needle)
+        try:
+            completed = subprocess.run(
+                ["/usr/bin/mdfind", "-0", "-onlyin", str(root), f'kMDItemFSName == "*{escaped}*"c'], capture_output=True, check=True, timeout=3
+            )
+        except (OSError, subprocess.SubprocessError):
             return []
-        matches: list[FileEntry] = []
-        for root in roots:
-            for current_root, dirnames, filenames in os.walk(root):
-                dirnames[:] = [name for name in dirnames if not name.startswith(".")]
-                for name in [*dirnames, *filenames]:
-                    if needle in name.lower():
-                        path = Path(current_root) / name
-                        matches.append(self._entry(path))
-                        if len(matches) >= limit:
-                            return matches
-        return matches
+        paths = (os.fsdecode(raw) for raw in completed.stdout.split(b"\0"))
+        # Like the walk: nothing inside a hidden folder, and no hidden folders.
+        return [
+            path
+            for path in paths
+            if path.startswith(f"{root}/")
+            and "/." not in os.path.dirname(path)[len(str(root)) :]
+            and needle in os.path.basename(path).lower()
+            and not (os.path.basename(path).startswith(".") and os.path.isdir(path))
+        ]
+
+    def _walk(self, arguments: list[str], seconds: Callable[[], float]) -> tuple[str, bool]:
+        """Run the walk in its own process and return its output, and whether it wrote all of it.
+
+        A walk of a large folder outlives any useful timeout. If it is still running after a
+        moment, ``seconds`` asks Spotlight and decides how long the walk may take in all.
+        """
+        scanner = Path(__file__).with_name("_recent_files_scan.py")
+        started = time.monotonic()
+        try:
+            process = subprocess.Popen([sys.executable, "-I", "-S", str(scanner), *arguments], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        except FileNotFoundError as exc:
+            raise FilesBridgeError("COMMAND_NOT_FOUND", "Missing Python executable.", "Check the server installation.") from exc
+        except OSError as exc:
+            raise FilesBridgeError("COMMAND_FAILED", f"Could not start the file scan: {exc}", "Retry the request.") from exc
+        with process:
+            try:
+                output, errors = process.communicate(timeout=0.3)
+            except subprocess.TimeoutExpired:
+                try:
+                    allowed = seconds()
+                    output, errors = process.communicate(timeout=max(0.0, allowed - (time.monotonic() - started)))
+                except subprocess.TimeoutExpired:
+                    process.terminate()  # It answers with what it has seen so far.
+                    try:
+                        output, errors = process.communicate(timeout=1)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        output, errors = process.communicate()
+                except BaseException:
+                    process.kill()
+                    raise
+        if process.returncode > 0:
+            raise FilesBridgeError("COMMAND_FAILED", errors.strip() or "The file scan failed.", "Retry the request.")
+        return output, process.returncode == 0
 
     def file_info(self, path: str) -> FileEntry:
         return self._entry(self._ensure_allowed(path))
@@ -333,18 +407,27 @@ class FilesBridge:
     def _recent_candidates(self, root: Path, limit: int) -> tuple[list[tuple[int | None, str]], Literal["timeout", "error"] | None]:
         """Recent files under ``root``, and why the walk that checks them did not finish, if it did not.
 
-        A walk of a large folder outlives any useful timeout, so Spotlight answers for it.
-        Spotlight says nothing about folders it does not index, so only a finished walk
-        proves that no file is missing. The walk gets its full time when Spotlight finds
-        too little, as it does on a volume or folder that is not indexed.
+        A walk of a large folder outlives any useful timeout, so Spotlight answers for it
+        while the walk is still running. Spotlight says nothing about folders it does not
+        index, so only a finished walk proves that no file is missing. The walk gets its
+        full time when Spotlight finds too little, as it does on a volume that is not indexed.
         """
-        indexed = self._spotlight_files(root, limit)
+        indexed: list[tuple[int, str]] = []
+
+        def seconds() -> int:
+            indexed.extend(self._spotlight_files(root, limit))
+            return 1 if len(indexed) >= limit else 8
+
         try:
-            return self._recent_files_for_root(root, 2 if len(indexed) >= limit else 8), None
+            output, finished = self._walk(["recent", str(limit), str(root)], seconds)
         except FilesBridgeError as exc:
-            if exc.error_code not in {"COMMAND_TIMEOUT", "COMMAND_FAILED"}:
+            if exc.error_code != "COMMAND_FAILED":
                 raise
-            return [*indexed], "timeout" if exc.error_code == "COMMAND_TIMEOUT" else "error"
+            return [*(indexed or self._spotlight_files(root, limit))], "error"
+        walked: list[tuple[int | None, str]] = [(modified, path) for modified, path in json.loads(output)] if finished else []
+        if finished and (not walked or walked[-1][0] != -1):
+            return walked, None
+        return [*walked[:-1], *indexed], "timeout"
 
     def _spotlight_files(self, root: Path, limit: int) -> list[tuple[int, str]]:
         files: list[tuple[int, str]] = []
@@ -368,27 +451,6 @@ class FilesBridge:
             if len(files) >= limit:
                 break
         return files
-
-    def _recent_files_for_root(self, root: Path, timeout: int) -> list[tuple[int | None, str]]:
-        scanner = Path(__file__).with_name("_recent_files_scan.py")
-        try:
-            completed = subprocess.run(
-                [sys.executable, "-I", "-S", str(scanner), str(root)],
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=timeout,
-            )
-        except FileNotFoundError as exc:
-            raise FilesBridgeError("COMMAND_NOT_FOUND", "Missing Python executable.", "Check the server installation.") from exc
-        except OSError as exc:
-            raise FilesBridgeError("COMMAND_FAILED", f"Could not start the recent file scan: {exc}", "Retry the request.") from exc
-        except subprocess.CalledProcessError as exc:
-            stderr = exc.stderr.strip() or exc.stdout.strip()
-            raise FilesBridgeError("COMMAND_FAILED", stderr or f"Recent file scan failed for {root}.", "Retry the request.") from exc
-        except subprocess.TimeoutExpired as exc:
-            raise FilesBridgeError("COMMAND_TIMEOUT", f"Recent file scan timed out for {root}.", "Retry the request with fewer allowed roots.") from exc
-        return [(modified_ts, path) for modified_ts, path in json.loads(completed.stdout)]
 
     def open_path(self, path: str) -> str:
         target = self._ensure_allowed(path)

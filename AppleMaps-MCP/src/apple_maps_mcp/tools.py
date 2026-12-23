@@ -136,7 +136,7 @@ def maps_search_places(
 
 @mcp.tool(
     title="Get Directions",
-    description="Get Apple Maps route details between an origin and destination.",
+    description="Get the distance and travel time between two places in Apple Maps. For transit it cannot give the lines or stops: open maps_url for those.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True),
     structured_output=True,
 )

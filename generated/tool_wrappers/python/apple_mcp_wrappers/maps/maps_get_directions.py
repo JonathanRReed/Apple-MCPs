@@ -13,7 +13,7 @@ async def maps_get_directions(
 ) -> Any:
     """Get Directions
 
-    Get Apple Maps route details between an origin and destination.
+    Get the distance and travel time between two places in Apple Maps. For transit it cannot give the lines or stops: open maps_url for those.
 
     Example:
         await maps_get_directions(client, origin='example_origin', destination='example_destination')

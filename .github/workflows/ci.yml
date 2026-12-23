@@ -169,11 +169,11 @@ jobs:
           echo "All package test suites passed."
 
   generated-drift:
-    # Regenerates generated/ and fails if the committed artifacts are stale.
-    # Runs on macOS to match the environment the artifacts are authored on.
+    # Fails if a tool changed but scripts/tool_snapshot.json did not.
+    # Branch protection requires this job by its display name, so keep the name.
     name: Generated artifacts drift
-    runs-on: macos-15
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Check out repo
@@ -187,21 +187,10 @@ jobs:
           enable-cache: true
 
       - name: Sync workspace
-        run: uv sync --all-packages
+        run: uv sync --all-packages --all-extras
 
-      - name: Regenerate tool search artifacts
-        run: uv run --no-sync python scripts/generate_tool_search_artifacts.py
-
-      - name: Fail on drift in generated/
-        run: |
-          if [ -n "$(git status --porcelain -- generated)" ]; then
-            echo "generated/ is stale. Regenerate with:"
-            echo "  uv run python scripts/generate_tool_search_artifacts.py"
-            git status --porcelain -- generated
-            git diff -- generated
-            exit 1
-          fi
-          echo "generated/ is up to date."
+      - name: Compare tools with the snapshot
+        run: uv run --no-sync python -m pytest scripts/tests/test_tool_snapshot.py -q
 
   apple-tools-conformance:
     name: Apple-Tools Conformance

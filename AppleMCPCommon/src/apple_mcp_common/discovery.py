@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import json
-import keyword
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Annotated, Any
 
 from mcp import types
@@ -91,13 +88,11 @@ class SearchFirstDiscovery:
     clients can still discover the catalog incrementally.
     """
 
-    WRAPPER_ROOT_PACKAGE = "apple_mcp_wrappers"
     mcp: MCPServer
     server_name: str
     domain: str
     list_all_tools: Callable[[], Awaitable[list[types.Tool]]]
     metadata: Mapping[str, ToolSearchMetadata] = field(default_factory=dict)
-    wrapper_namespace: str | None = None
     discovery_tool_names: tuple[str, str] = ("search_tools", "get_tool_info")
 
     def register(self) -> SearchFirstDiscovery:
@@ -186,15 +181,6 @@ class SearchFirstDiscovery:
             metadata = self.metadata.get(tool.name, ToolSearchMetadata())
             catalog.append(self._catalog_entry(tool, metadata))
         return catalog
-
-    async def export_catalog(self) -> dict[str, Any]:
-        tools = await self.catalog_entries()
-        return {
-            "server": self.server_name,
-            "domain": self.domain,
-            "tool_count": len(tools),
-            "tools": tools,
-        }
 
     def search_catalog(
         self,
@@ -446,179 +432,6 @@ class SearchFirstDiscovery:
     def _title_from_name(self, name: str) -> str:
         return name.replace("_", " ").title()
 
-    async def write_catalog_json(self, output_path: Path) -> Path:
-        payload = await self.export_catalog()
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
-        return output_path
-
-    async def generate_python_wrappers(self, output_dir: Path) -> list[Path]:
-        catalog = await self.catalog_entries()
-        tool_definitions = await self.list_all_tools()
-        tools_by_name = {tool.name: tool for tool in tool_definitions}
-        output_dir.mkdir(parents=True, exist_ok=True)
-        root_package_dir = output_dir / self.WRAPPER_ROOT_PACKAGE
-        root_package_dir.mkdir(parents=True, exist_ok=True)
-        package_name = self.wrapper_namespace or self.domain
-        package_dir = root_package_dir / package_name
-        package_dir.mkdir(parents=True, exist_ok=True)
-        created_paths: list[Path] = []
-        root_init_path = root_package_dir / "__init__.py"
-        root_init_path.write_text(
-            "from __future__ import annotations\n\n"
-            "from .index import WRAPPER_INDEX\n\n"
-            '__all__ = ["WRAPPER_INDEX"]\n',
-            encoding="utf-8",
-        )
-        created_paths.append(root_init_path)
-        init_lines = ["from __future__ import annotations", "", "from .client import MCPToolCaller", ""]
-        client_path = package_dir / "client.py"
-        client_path.write_text(
-            "from __future__ import annotations\n\n"
-            "import json\n\n"
-            "from typing import Any, Protocol\n\n\n"
-            "class MCPToolCaller(Protocol):\n"
-            "    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any: ...\n\n\n"
-            "def _coerce_tool_result(result: Any) -> Any:\n"
-            '    structured = getattr(result, "structuredContent", None)\n'
-            "    if structured is not None:\n"
-            "        return structured\n"
-            '    content = getattr(result, "content", None) or []\n'
-            "    chunks: list[str] = []\n"
-            "    for item in content:\n"
-            '        text = getattr(item, "text", None)\n'
-            "        if text:\n"
-            "            chunks.append(text)\n"
-            "    if not chunks:\n"
-            "        return result\n"
-            '    text_payload = "".join(chunks)\n'
-            "    try:\n"
-            "        return json.loads(text_payload)\n"
-            "    except json.JSONDecodeError:\n"
-            "        return text_payload\n\n\n"
-            "async def call_tool_json(client: MCPToolCaller, name: str, arguments: dict[str, Any]) -> Any:\n"
-            "    result = await client.call_tool(name, arguments)\n"
-            "    return _coerce_tool_result(result)\n",
-            encoding="utf-8",
-        )
-        created_paths.append(client_path)
-        index_entries: list[str] = []
-        exported_functions: list[str] = []
-        for entry in catalog:
-            if entry["name"] in self.discovery_tool_names:
-                continue
-            file_name = f"{entry['name']}.py"
-            function_name = self._safe_identifier(entry["name"])
-            module_path = package_dir / file_name
-            schema = tools_by_name[entry["name"]].input_schema
-            parameters_block, arguments_dict = self._python_wrapper_signature(schema)
-            example = entry["example_calls"][0]["arguments"] if entry["example_calls"] else {}
-            module_path.write_text(
-                self._render_wrapper_module(
-                    function_name=function_name,
-                    tool_name=entry["name"],
-                    title=entry["title"],
-                    description=entry["description"],
-                    parameters_block=parameters_block,
-                    arguments_dict=arguments_dict,
-                    example=example,
-                ),
-                encoding="utf-8",
-            )
-            created_paths.append(module_path)
-            init_lines.append(f"from .{entry['name']} import {function_name}")
-            index_entries.append(f'    "{package_name}/{entry["name"]}": "{self.WRAPPER_ROOT_PACKAGE}/{package_name}/{file_name}",')
-            exported_functions.append(function_name)
-        init_lines.append("")
-        init_lines.append("__all__ = [")
-        init_lines.extend(f'    "{name}",' for name in exported_functions)
-        init_lines.append("]")
-        init_path = package_dir / "__init__.py"
-        init_path.write_text("\n".join(init_lines) + "\n", encoding="utf-8")
-        created_paths.append(init_path)
-        index_path = root_package_dir / "index.py"
-        index_lines = ["from __future__ import annotations", "", "WRAPPER_INDEX = {"]
-        if index_path.exists():
-            existing = index_path.read_text(encoding="utf-8")
-            existing_entries = [line for line in existing.splitlines() if line.startswith('    "')]
-            index_lines.extend(existing_entries)
-        index_lines.extend(index_entries)
-        index_lines = list(dict.fromkeys(index_lines))
-        index_lines.append("}")
-        index_path.write_text("\n".join(index_lines) + "\n", encoding="utf-8")
-        created_paths.append(index_path)
-        return created_paths
-
-    def _python_wrapper_signature(self, schema: Mapping[str, Any]) -> tuple[str, str]:
-        properties = schema.get("properties", {}) if isinstance(schema, Mapping) else {}
-        required = set(schema.get("required", [])) if isinstance(schema, Mapping) else set()
-        parameters = ["client: MCPToolCaller"]
-        argument_lines: list[str] = []
-        for name, definition in properties.items():
-            annotation = self._python_annotation(definition)
-            safe_name = self._safe_identifier(name)
-            if name in required:
-                parameters.append(f"{safe_name}: {annotation}")
-            else:
-                parameters.append(f"{safe_name}: {annotation} | None = None")
-            argument_lines.append(f'        "{name}": {safe_name},')
-        argument_dict = "\n".join(argument_lines)
-        return ",\n    ".join(parameters), argument_dict
-
-    def _python_annotation(self, definition: Mapping[str, Any]) -> str:
-        if definition.get("enum"):
-            return "str"
-        schema_type = self._schema_type_name(definition)
-        return {
-            "string": "str",
-            "integer": "int",
-            "number": "float",
-            "boolean": "bool",
-            "array": "list[Any]",
-            "object": "dict[str, Any]",
-        }.get(schema_type, "Any")
-
-    def _render_wrapper_module(
-        self,
-        *,
-        function_name: str,
-        tool_name: str,
-        title: str,
-        description: str,
-        parameters_block: str,
-        arguments_dict: str,
-        example: Mapping[str, Any],
-    ) -> str:
-        example_arguments = ", ".join(f"{self._safe_identifier(key)}={value!r}" for key, value in example.items())
-        return (
-            "from __future__ import annotations\n\n"
-            "from typing import Any\n\n"
-            "from .client import MCPToolCaller, call_tool_json\n\n\n"
-            f"async def {function_name}(\n"
-            f"    {parameters_block}\n"
-            ") -> Any:\n"
-            f'    """{title}\n\n'
-            f"    {description}\n\n"
-            f"    Example:\n"
-            f"        await {function_name}(client"
-            + (f", {example_arguments}" if example_arguments else "")
-            + ")\n"
-            '    """\n'
-            "    arguments = {\n"
-            f"{arguments_dict}\n"
-            "    }\n"
-            "    payload = {key: value for key, value in arguments.items() if value is not None}\n"
-            f'    return await call_tool_json(client, "{tool_name}", payload)\n'
-        )
-
-    def _safe_identifier(self, value: str) -> str:
-        identifier = re.sub(r"[^a-zA-Z0-9_]", "_", value)
-        if identifier and identifier[0].isdigit():
-            identifier = f"tool_{identifier}"
-        if keyword.iskeyword(identifier):
-            identifier = f"{identifier}_tool"
-        return identifier
-
 
 def install_search_first_discovery(
     mcp: MCPServer,
@@ -627,7 +440,6 @@ def install_search_first_discovery(
     domain: str,
     list_all_tools: Callable[[], Awaitable[list[types.Tool]]] | None = None,
     metadata: Mapping[str, ToolSearchMetadata] | None = None,
-    wrapper_namespace: str | None = None,
 ) -> SearchFirstDiscovery:
     discovery = SearchFirstDiscovery(
         mcp=mcp,
@@ -635,6 +447,5 @@ def install_search_first_discovery(
         domain=domain,
         list_all_tools=list_all_tools or mcp.list_tools,
         metadata=metadata or {},
-        wrapper_namespace=wrapper_namespace,
     )
     return discovery.register()

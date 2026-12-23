@@ -3,7 +3,6 @@ target-version = "py311"
 extend-exclude = [
   ".build",
   ".venv",
-  "generated",
 ]
 
 [lint]

@@ -188,6 +188,38 @@ def test_moving_a_message_into_outbox_is_refused_in_a_mode_that_sends_nothing(pr
     assert bridge.writes() == []
 
 
+DISGUISES = {
+    "nested": "[Gmail]/{}",
+    "trailing-slash": "{}/",
+    "zero-width-prefix": "\u200b{}",
+    "word-joiner-suffix": "{}\u2060",
+    "bidi-mark": "\u200e{}\u202c",
+    "soft-hyphen": "{}\u00ad",
+    "combining-joiner": "{}\u034f",
+    "tatweel": "{}\u0640",
+    "hangul-filler": "{}\u3164",
+}
+
+
+def _full_width(name: str) -> str:
+    return "".join(chr(ord(char) + 0xFEE0) for char in name)
+
+
+@pytest.mark.parametrize("disguise", [*DISGUISES, "full-width"])
+def test_a_disguised_outbox_or_trash_name_is_still_recognised(monkeypatch, disguise) -> None:
+    def named(name: str) -> str:
+        return _full_width(name) if disguise == "full-width" else DISGUISES[disguise].format(name)
+
+    monkeypatch.setattr(tools, "confirmation_required", lambda variable, enabled: enabled)
+    asking = Settings(safety_profile=SafetyProfile.FULL_ACCESS, confirm_actions=True)
+
+    with pytest.raises(SafetyPolicyError):
+        tools._ensure_not_outbox(Settings(safety_profile=SafetyProfile.SAFE_MANAGE), named("Outbox"))
+    assert tools._move_needs_approval(asking, named("Outbox"))
+    assert tools._move_needs_approval(asking, named("Trash"))
+    assert not tools._move_needs_approval(asking, named("Archive"))
+
+
 def test_outbox_refusal_reaches_the_client_with_the_setting_to_change() -> None:
     bridge = RecordingBridge()
     server = tools.create_server(settings=Settings(safety_profile=SafetyProfile.SAFE_MANAGE), bridge=bridge)

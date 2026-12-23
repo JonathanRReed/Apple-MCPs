@@ -5,6 +5,7 @@ import logging
 from email.utils import getaddresses
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from unicodedata import category, normalize
 
 from mcp.server.mcpserver import Context
 from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
@@ -402,6 +403,16 @@ def mail_mark_message_tool(
     return result
 
 
+# Letters and punctuation that AppleScript skips when it compares text, or that show as blank.
+_IGNORED_IN_NAMES = frozenset("\u0640\u07fa\u115f\u1160\u180a\u1cd3\ufe73")
+
+
+def _mailbox_role_name(mailbox: str) -> str:
+    """The last part of a mailbox name, reduced to what Mail and the user would read it as."""
+    text = "".join(char for char in normalize("NFKC", mailbox) if category(char)[0] not in "CM" and char not in _IGNORED_IN_NAMES)
+    return text.strip("/ ").rsplit("/", 1)[-1].strip().casefold()
+
+
 def _ensure_not_outbox(settings: Settings, target_mailbox: str) -> None:
     """Refuse a move into Outbox in a mode that sends no mail.
 
@@ -409,7 +420,7 @@ def _ensure_not_outbox(settings: Settings, target_mailbox: str) -> None:
     there may be sent. Whether Mail does send it has not been tested against
     the app, and the mailbox is matched by its English name only.
     """
-    if settings.safety_profile == SafetyProfile.FULL_ACCESS or target_mailbox.strip().casefold() != "outbox":
+    if settings.safety_profile == SafetyProfile.FULL_ACCESS or _mailbox_role_name(target_mailbox) != "outbox":
         return
     raise SafetyPolicyError(
         f"Moving a message into Outbox is blocked because {SAFETY_ENV_VAR} is '{settings.safety_profile.value}': "
@@ -428,8 +439,7 @@ def _move_needs_approval(settings: Settings, target_mailbox: str) -> bool:
 
     The mailbox is matched by these English names only, as in `_ensure_not_outbox`.
     """
-    name = target_mailbox.rsplit("/", 1)[-1].strip().casefold()
-    if name not in {"trash", "bin", "deleted messages", "deleted items", "outbox"}:
+    if _mailbox_role_name(target_mailbox) not in {"trash", "bin", "deleted messages", "deleted items", "outbox"}:
         return False
     return confirmation_required(CONFIRMATION_ENV_VAR, settings.confirm_actions)
 

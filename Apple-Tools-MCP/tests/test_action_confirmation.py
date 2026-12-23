@@ -102,6 +102,9 @@ def bridges(monkeypatch, tmp_path):
         def resolve_attachment(self, file_path):
             return Path(file_path)
 
+        def attachment_fingerprint(self, attachment):
+            return 5, "digest"
+
         def participant_addresses_for_chat(self, chat_id):
             return [PHONE, "+15551234568"] if chat_id == "group" else [PHONE]
 

@@ -493,13 +493,16 @@ def messages_send_attachment(
         ensure_action_allowed("messages_send_attachment")
         confirm = confirmation_required(CONFIRMATION_ENV_VAR, load_settings().confirm_sends)
         bridge = _automation_bridge()
+        approved: dict[str, str] = {}
         if confirm:
             attachment = bridge.resolve_attachment(file_path)
             file_path = str(attachment)
-            question = send_question("Send this Messages attachment?", [recipient], body=text, attachments=[attachment.name])
+            size, sha256 = bridge.attachment_fingerprint(attachment)
+            approved["approved_sha256"] = sha256
+            question = send_question("Send this Messages attachment?", [recipient], body=text, attachments=[f"{size:,} bytes, {file_path}"])
             require_approval(question, "messages_send_attachment", recipient=recipient, file_path=file_path,
-                             text=text, service=service_name)
-        result = bridge.send_attachment(recipient=recipient, file_path=file_path, text=text, service_name=service_name)
+                             sha256=sha256, text=text, service=service_name)
+        result = bridge.send_attachment(recipient=recipient, file_path=file_path, text=text, service_name=service_name, **approved)
         return SendResponse(**result)
     except ConfirmationError as exc:
         return _error_response(exc.code, str(exc), exc.suggestion)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import platform
 import shutil
@@ -169,7 +170,7 @@ class MessagesAutomationBridge:
         }
 
     def send_attachment(
-        self, recipient: str, file_path: str, text: str | None = None, service_name: str | None = None
+        self, recipient: str, file_path: str, text: str | None = None, service_name: str | None = None, *, approved_sha256: str | None = None
     ) -> SendResult:
         if not recipient.strip():
             raise MessagesAutomationBridgeError("INVALID_INPUT", "recipient must not be empty", "Provide an explicit iMessage address or phone number.")
@@ -188,6 +189,19 @@ class MessagesAutomationBridge:
             suggestion = exc.apple_event_failure.suggestion if exc.apple_event_failure else "It is safe to retry."
             raise MessagesAutomationBridgeError(exc.error_code, f"Nothing was sent: {exc.message}", suggestion) from exc
         staged = self._stage_attachment(attachment)
+        if approved_sha256 is not None:
+            try:
+                changed = self.attachment_fingerprint(staged)[1] != approved_sha256
+            except MessagesAutomationBridgeError:
+                shutil.rmtree(staged.parent, ignore_errors=True)
+                raise
+            if changed:
+                shutil.rmtree(staged.parent, ignore_errors=True)
+                raise MessagesAutomationBridgeError(
+                    "CONFIRMATION_CHANGED",
+                    f"The file changed after it was approved: {attachment}. Nothing was sent.",
+                    "Ask for a new confirmation.",
+                )
         script = f'''
         tell application "Messages"
 {self._account_selection(wanted)}
@@ -477,6 +491,19 @@ class MessagesAutomationBridge:
         if not stat.S_ISREG(file_stat.st_mode):
             raise MessagesAutomationBridgeError("FILE_NOT_FOUND", f"No file at: {resolved}", "Check the path; only a single file can be sent.")
         return resolved
+
+    @staticmethod
+    def attachment_fingerprint(attachment: Path) -> tuple[int, str]:
+        """Return the size and SHA-256 of a regular file, read through one descriptor."""
+        try:
+            descriptor = os.open(attachment, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            with os.fdopen(descriptor, "rb") as handle:
+                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                    raise MessagesAutomationBridgeError("FILE_NOT_FOUND", f"No file at: {attachment}", "Check the path; only a single file can be sent.")
+                digest = hashlib.file_digest(handle, "sha256").hexdigest()
+                return handle.tell(), digest
+        except OSError as exc:
+            raise MessagesAutomationBridgeError("FILE_NOT_FOUND", f"Could not read: {attachment}", "Check the path and its folder's permissions.") from exc
 
     @staticmethod
     def _service_preference(service_name: str | None, services: list[str] | None) -> tuple[list[str], str | None]:

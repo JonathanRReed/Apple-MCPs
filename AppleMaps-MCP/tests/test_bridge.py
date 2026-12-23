@@ -52,3 +52,28 @@ def test_run_helper_maps_timeout_to_structured_error(monkeypatch) -> None:
         bridge.search_places("coffee")
 
     assert exc_info.value.error_code == "HELPER_TIMEOUT"
+
+
+@pytest.mark.parametrize(
+    ("stderr", "expected"),
+    [
+        ('{"error_code":"ROUTE_NOT_FOUND","message":"No route.","ok":false,"suggestion":"Try walking."}', ("ROUTE_NOT_FOUND", "No route.", "Try walking.")),
+        ('{"error_code":"PLACE_NOT_FOUND","message":"No place.","ok":false}', ("PLACE_NOT_FOUND", "No place.", None)),
+        ("dyld: crashed", ("HELPER_FAILED", "dyld: crashed", "Retry the request.")),
+        ("[]", ("HELPER_FAILED", "[]", "Retry the request.")),
+        ("", ("HELPER_FAILED", "Apple Maps helper failed.", "Retry the request.")),
+    ],
+)
+def test_a_helper_failure_keeps_its_own_code_and_advice(monkeypatch, stderr, expected) -> None:
+    bridge = AppleMapsBridge(Path("/tmp/apple_maps_bridge.swift"), Path("/tmp/apple-maps-bridge"))
+    monkeypatch.setattr(bridge, "_ensure_helper", lambda: bridge.helper_binary)
+
+    def fake_run(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, "apple-maps-bridge", output="", stderr=stderr)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    with pytest.raises(MapsBridgeError) as exc_info:
+        bridge.directions("A", "B", "transit")
+
+    assert (exc_info.value.error_code, exc_info.value.message, exc_info.value.suggestion) == expected

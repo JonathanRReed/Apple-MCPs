@@ -71,7 +71,12 @@ class AppleMapsBridge:
             ) from exc
         except subprocess.CalledProcessError as exc:
             stderr = exc.stderr.strip() or exc.stdout.strip()
-            raise MapsBridgeError("HELPER_FAILED", stderr or "Apple Maps helper failed.", "Retry the request.") from exc
+            try:
+                failure = json.loads(stderr)
+                error = MapsBridgeError(failure["error_code"], failure["message"], failure.get("suggestion"))
+            except (ValueError, TypeError, KeyError):
+                error = MapsBridgeError("HELPER_FAILED", stderr or "Apple Maps helper failed.", "Retry the request.")
+            raise error from exc
         try:
             return json.loads(result.stdout)
         except json.JSONDecodeError as exc:

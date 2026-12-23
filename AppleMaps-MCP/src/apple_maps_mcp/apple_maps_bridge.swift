@@ -105,25 +105,41 @@ struct AppleMapsBridge {
         request.transportType = transportType(transport)
 
         let directions = MKDirections(request: request)
-        let routeResponse = try await withTimeout(
-            errorCode: "DIRECTIONS_TIMEOUT",
-            message: "Apple Maps directions timed out.",
-            suggestion: "Retry the request, or confirm Maps services are available on this Mac."
-        ) {
-            try await directions.calculate()
-        }
-
-        guard let route = routeResponse.routes.first else {
-            throw BridgeFailure(errorCode: "ROUTE_NOT_FOUND", message: "Apple Maps did not return a route.", suggestion: "Try a different transport mode or place query.")
+        let timeoutSuggestion = "Retry the request, or confirm Maps services are available on this Mac."
+        let distance: Double
+        let travelTime: Double
+        let notices: [String]
+        do {
+            if request.transportType == .transit {
+                // MapKit gives a travel time for transit, but never a route.
+                let estimate = try await withTimeout(errorCode: "DIRECTIONS_TIMEOUT", message: "Apple Maps directions timed out.", suggestion: timeoutSuggestion) {
+                    try await directions.calculateETA()
+                }
+                (distance, travelTime, notices) = (estimate.distance, estimate.expectedTravelTime, [])
+            } else {
+                let response = try await withTimeout(errorCode: "DIRECTIONS_TIMEOUT", message: "Apple Maps directions timed out.", suggestion: timeoutSuggestion) {
+                    try await directions.calculate()
+                }
+                guard let route = response.routes.first else { throw MKError(.directionsNotFound) }
+                (distance, travelTime, notices) = (route.distance, route.expectedTravelTime, route.advisoryNotices)
+            }
+        } catch let error as MKError {
+            // MapKit reports "no route" as either of these.
+            if error.code == .directionsNotFound || error.code == .placemarkNotFound {
+                throw BridgeFailure(errorCode: "ROUTE_NOT_FOUND", message: "Apple Maps found no \(transport) route between these places.", suggestion: "Try another transport mode, or use a more specific place name or address.")
+            }
+            let details = error as NSError
+            let message = [details.localizedDescription, details.localizedFailureReason].compactMap { $0 }.joined(separator: ": ")
+            throw BridgeFailure(errorCode: "DIRECTIONS_FAILED", message: message, suggestion: "Try another transport mode or place. If every request fails, wait a minute and retry.")
         }
 
         return DirectionsPayload(
             origin: placeRecord(originItem),
             destination: placeRecord(destinationItem),
             transport: transport,
-            distance_meters: route.distance,
-            expected_travel_time_seconds: route.expectedTravelTime,
-            advisory_notices: route.advisoryNotices
+            distance_meters: distance,
+            expected_travel_time_seconds: travelTime,
+            advisory_notices: notices
         )
     }
 

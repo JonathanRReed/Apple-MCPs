@@ -879,6 +879,27 @@ def test_archive_uses_the_default_the_user_saved(monkeypatch, workflow_services,
     assert state_file.read_bytes() == before
 
 
+@pytest.mark.parametrize(("env", "arguments", "error_code"), [
+    ({"APPLE_MAIL_MCP_SAFETY_PROFILE": "safe_readonly"}, {}, "SAFETY_POLICY_BLOCK"),
+    ({"APPLE_MAIL_MCP_SAFETY_PROFILE": "safe_manage"}, {"archive_mailbox": "Outbox"}, "SAFETY_POLICY_BLOCK"),
+    ({"APPLE_MAIL_MCP_CONFIRM_ACTIONS": "1"}, {"archive_mailbox": "Trash"}, "CONFIRMATION_UNAVAILABLE"),
+])
+def test_archive_preview_refuses_what_the_archive_would_refuse(monkeypatch, workflow_services, env, arguments, error_code) -> None:
+    from apple_mail_mcp.tools import mail_move_message
+
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    # The real move, on a bridge that cannot reach Mail.
+    monkeypatch.setattr(tools, "mail_move_message", lambda *args, **kwargs: mail_move_message(*args, **kwargs, bridge=SimpleNamespace()))
+
+    preview = tools.apple_preview_archive_message("msg-1", **arguments)
+    archived = tools.apple_archive_message("msg-1", **arguments)
+
+    assert preview.ok is False
+    assert preview.error.error_code == error_code
+    assert preview == archived
+
+
 def test_saved_archive_account_scopes_default_detection(workflow_services) -> None:
     state_file, _ = workflow_services
     tools.apple_update_preferences(default_archive_account="B")

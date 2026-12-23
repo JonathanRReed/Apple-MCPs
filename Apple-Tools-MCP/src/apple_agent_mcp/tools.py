@@ -190,6 +190,13 @@ from apple_mail_mcp.models import (
 from apple_mail_mcp.models import (
     ThreadRecord as MailThreadRecord,
 )
+from apple_mail_mcp.tools import (
+    _ensure_not_outbox,
+    _move_needs_approval,
+    mail_draft_reply_prompt_text,
+    mail_inbox_triage_prompt_text,
+    mailboxes_resource_tool,
+)
 from apple_mail_mcp.tools import create_server as create_mail_server
 from apple_mail_mcp.tools import (
     mail_archive_thread as _mail_archive_thread,
@@ -199,11 +206,6 @@ from apple_mail_mcp.tools import (
 )
 from apple_mail_mcp.tools import (
     mail_delete_message as _mail_delete_message,
-)
-from apple_mail_mcp.tools import (
-    mail_draft_reply_prompt_text,
-    mail_inbox_triage_prompt_text,
-    mailboxes_resource_tool,
 )
 from apple_mail_mcp.tools import (
     mail_forward_message as _mail_forward_message,
@@ -253,6 +255,7 @@ from apple_maps_mcp.tools import (
     maps_permission_guide as standalone_maps_permission_guide,
 )
 from apple_maps_mcp.tools import mcp as maps_server
+from apple_mcp_common.confirmation import ConfirmationError
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.runtime import client_answers_forms, notify_resource_updated, notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import untrusted_content_note
@@ -925,6 +928,30 @@ def _resolve_archive_target(
             ),
         )
     return (target_mailbox, target_account), None
+
+
+def _plan_archive(
+    message_id: str, archive_mailbox: str | None, archive_account: str | None,
+) -> tuple[MailMessageRecord, str, str | None] | AppleErrorResponse:
+    """The message and destination of an archive, or the error the move would give, for the preview and the archive alike."""
+    preferences = _get_preferences()
+    message = mail_get_message(message_id)
+    if isinstance(message, MailErrorResponse):
+        return _apple_error_response(message.error_code, message.message, message.suggestion)
+    resolved, error = _resolve_archive_target(preferences, message.account, archive_mailbox=archive_mailbox, archive_account=archive_account)
+    if error is not None:
+        return error
+    target_mailbox, target_account = resolved
+    settings = mail_config.load_settings()
+    try:
+        mail_permissions.ensure_tool_allowed(settings.safety_profile, "mail_move_message")
+        _ensure_not_outbox(settings, target_mailbox)
+        _move_needs_approval(settings, target_mailbox)  # raises when this client cannot show the form
+    except mail_permissions.SafetyPolicyError as exc:
+        return _apple_error_response("SAFETY_POLICY_BLOCK", str(exc), exc.suggestion)
+    except ConfirmationError as exc:
+        return _apple_error_response(exc.code, str(exc), exc.suggestion)
+    return message, target_mailbox, target_account
 
 
 def _resolve_reminder_target(
@@ -1872,14 +1899,10 @@ def apple_preview_archive_message(
     archive_account: Annotated[str | None, Field(description=_ARCHIVE_ACCOUNT_DESCRIPTION)] = None,
 ) -> ActionPreviewResponse | AppleErrorResponse:
     try:
-        message = mail_get_message(message_id)
-        if isinstance(message, MailErrorResponse):
-            return _apple_error_response(message.error_code, message.message, message.suggestion)
-        preferences = _get_preferences()
-        resolved, error = _resolve_archive_target(preferences, message.account, archive_mailbox=archive_mailbox, archive_account=archive_account)
-        if error is not None:
-            return error
-        target_mailbox, target_account = resolved
+        plan = _plan_archive(message_id, archive_mailbox, archive_account)
+        if isinstance(plan, AppleErrorResponse):
+            return plan
+        message, target_mailbox, target_account = plan
         account_label = f"{target_account} / " if target_account else ""
         return ActionPreviewResponse(
             action_type="archive_message",
@@ -2139,14 +2162,10 @@ def apple_archive_message(
     archive_account: Annotated[str | None, Field(description=_ARCHIVE_ACCOUNT_DESCRIPTION)] = None,
 ) -> ArchiveWithWarningsResponse | MailMoveRecord | AppleErrorResponse:
     try:
-        preferences = _get_preferences()
-        message = mail_get_message(message_id)
-        if isinstance(message, MailErrorResponse):
-            return _apple_error_response(message.error_code, message.message, message.suggestion)
-        resolved, error = _resolve_archive_target(preferences, message.account, archive_mailbox=archive_mailbox, archive_account=archive_account)
-        if error is not None:
-            return error
-        target_mailbox, target_account = resolved
+        plan = _plan_archive(message_id, archive_mailbox, archive_account)
+        if isinstance(plan, AppleErrorResponse):
+            return plan
+        message, target_mailbox, target_account = plan
         result = mail_move_message(message_id=message_id, target_mailbox=target_mailbox, target_account=target_account)
         if isinstance(result, MailErrorResponse):
             return _apple_error_response(result.error_code, result.message, result.suggestion)

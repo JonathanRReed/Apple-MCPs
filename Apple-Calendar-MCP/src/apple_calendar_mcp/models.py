@@ -98,6 +98,7 @@ class EventListResponse(BaseModel):
     ok: Literal[True] = True
     events: list[EventSummary]
     count: int
+    unread_calendars: list[str] = Field(default_factory=list, description="Calendars that could not be read, so their events are missing from this list")
 
 
 class EventResponse(BaseModel):

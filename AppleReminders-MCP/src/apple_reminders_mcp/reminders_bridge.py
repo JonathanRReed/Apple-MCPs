@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,22 @@ class RemindersBridgeError(Exception):
         self.error_code = error_code
         self.message = message
         self.suggestion = suggestion
+
+
+def _with_local_offset(value: str | None) -> str | None:
+    """Add the Mac's UTC offset on that date to a datetime without one; leave anything else for the helper."""
+    if value is None:
+        return None
+    try:
+        date.fromisoformat(value.strip())
+        return value
+    except ValueError:
+        pass
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+        return value if parsed.tzinfo else parsed.astimezone().isoformat(timespec="seconds")
+    except (ValueError, OverflowError):
+        return value
 
 
 # macOS only shows a Reminders prompt for an app whose Info.plist explains the access,
@@ -76,8 +93,8 @@ class RemindersBridge:
             "include_completed": include_completed,
             "limit": limit,
             "search": search,
-            "due_after": due_after,
-            "due_before": due_before,
+            "due_after": _with_local_offset(due_after),
+            "due_before": _with_local_offset(due_before),
         }
         payload = self._run_helper("list-reminders", json.dumps(request))
         return [ReminderSummary.model_validate(item) for item in payload.get("items", [])]
@@ -108,9 +125,9 @@ class RemindersBridge:
             "title": title,
             "list_id": list_id,
             "notes": combined_notes or None,
-            "due_date": due_date,
+            "due_date": _with_local_offset(due_date),
             "due_all_day": due_all_day,
-            "remind_at": remind_at,
+            "remind_at": _with_local_offset(remind_at),
             "priority": priority,
         }
         if parent_reminder_id is not None:
@@ -139,11 +156,11 @@ class RemindersBridge:
         if list_id is not None:
             request["list_id"] = list_id
         if due_date is not None:
-            request["due_date"] = due_date
+            request["due_date"] = _with_local_offset(due_date)
         if due_all_day is not None:
             request["due_all_day"] = due_all_day
         if remind_at is not None:
-            request["remind_at"] = remind_at
+            request["remind_at"] = _with_local_offset(remind_at)
         if priority is not None:
             request["priority"] = priority
         if completed is not None:

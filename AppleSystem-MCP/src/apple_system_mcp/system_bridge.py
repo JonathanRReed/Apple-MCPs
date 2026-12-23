@@ -540,10 +540,10 @@ class SystemBridge:
         percentage_match = re.search(r"(\d+)%", raw)
         percentage = int(percentage_match.group(1)) if percentage_match else None
         charging = None
-        if "charging" in raw.lower():
-            charging = True
-        elif "discharging" in raw.lower():
+        if re.search(r"\b(discharging|not charging|charged)\b", raw, re.IGNORECASE):
             charging = False
+        elif re.search(r"\b(charging|finishing charge)\b", raw, re.IGNORECASE):
+            charging = True
         power_source = "AC Power" if "AC Power" in raw else ("Battery Power" if "Battery Power" in raw else None)
         return BatteryStatus(percentage=percentage, power_source=power_source, charging=charging, raw=raw)
 

@@ -1,5 +1,6 @@
 import json
 import os
+import plistlib
 import subprocess
 import sys
 from pathlib import Path
@@ -219,8 +220,6 @@ def test_replace_text_failed_rename_keeps_original_and_removes_only_its_own_temp
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Finder metadata requires macOS")
 def test_replace_text_keeps_finder_tags(tmp_path) -> None:
-    import plistlib
-
     target = tmp_path / "report.txt"
     target.write_text("before")
     tags = plistlib.dumps(["Work\n4"], fmt=plistlib.FMT_BINARY)
@@ -229,3 +228,50 @@ def test_replace_text_keeps_finder_tags(tmp_path) -> None:
     FilesBridge((tmp_path,)).replace_text(str(target), "before", "after")
     actual = subprocess.check_output(["/usr/bin/xattr", "-px", name, str(target)], text=True)
     assert bytes.fromhex(actual) == tags
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Finder tags require macOS")
+def test_listings_show_finder_tags(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    root = (tmp_path / "allowed").resolve()
+    root.mkdir()
+    outside = tmp_path / "outside.txt"
+    name = "com.apple.metadata:_kMDItemUserTags"
+    for path, tags in ((root / "tagged.txt", ["Work\n4", "Été"]), (root / "plain.txt", None), (outside, ["Private"])):
+        path.touch()
+        if tags:
+            subprocess.run(["/usr/bin/xattr", "-wx", name, plistlib.dumps(tags, fmt=plistlib.FMT_BINARY).hex(), str(path)], check=True)
+    (root / "broken.txt").touch()
+    subprocess.run(["/usr/bin/xattr", "-w", name, "not a plist", str(root / "broken.txt")], check=True)
+    # A link must not reveal the tags of a file outside the allowed roots.
+    (root / "link.txt").symlink_to(outside)
+    monkeypatch.setattr(tools, "_bridge", lambda: FilesBridge((root,)))
+
+    result = tools.files_list_directory(str(root))
+
+    assert {entry.name: entry.tags for entry in result.entries} == {
+        "broken.txt": None,
+        "link.txt": [],
+        "plain.txt": [],
+        "tagged.txt": ["Work", "Été"],
+    }
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read every folder")
+def test_recent_files_reports_unreadable_subfolders(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    root = (tmp_path / "allowed").resolve()
+    locked = root / "a" / "locked"
+    locked.mkdir(parents=True)
+    (locked / "hidden-from-us.txt").touch()
+    (root / "visible.txt").touch()
+    (root / "link").symlink_to(root / "a", target_is_directory=True)
+    monkeypatch.setattr(tools, "_bridge", lambda: FilesBridge((root,)))
+    locked.chmod(0)
+    try:
+        result = tools.files_recent_files()
+    finally:
+        locked.chmod(0o700)
+
+    assert [entry.name for entry in result.entries] == ["visible.txt"]
+    assert [(item.path, item.reason) for item in result.skipped_roots] == [(str(locked), "error")]

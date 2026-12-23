@@ -624,3 +624,21 @@ def test_gui_list_menu_bar_items_requires_allowlisted_non_refused_target(monkeyp
         assert refused.value.error_code == "TERMINAL_TARGET_REFUSED"
     finally:
         load_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("line", "charging"),
+    [
+        ("64%; charging; 1:10 remaining present: true", True),
+        ("99%; finishing charge; 0:05 remaining present: true", True),
+        ("64%; discharging; 5:05 remaining present: true", False),
+        ("100%; charged; 0:00 remaining present: true", False),
+        ("80%; AC attached; not charging present: true", False),
+        ("64%; (no estimate) present: true", None),
+    ],
+)
+def test_battery_charging_state(monkeypatch, line, charging) -> None:
+    bridge = SystemBridge()
+    monkeypatch.setattr(bridge, "_run", lambda *args, **kw: f"Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1234567)\t{line}\n")
+
+    assert bridge.battery().charging is charging

@@ -21,6 +21,7 @@ def event(calendar_id, name, start="2026-09-25T10:00:00+00:00"):
 
 class ScopeBridge:
     def __init__(self):
+        self.unread_calendars: list[str] = []
         self.calendars = [CalendarInfo(calendar_id="private", name="Private"), CalendarInfo(calendar_id="work", name="Work")]
         self.events = [event("private", "Private"), event("work", "Work")]
         self.queries = []

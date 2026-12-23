@@ -67,6 +67,7 @@ on note_json(accountId, accountName, folderId, folderName, noteRef, includeBody)
 	set titleText to ""
 	set bodyHtml to ""
 	set plainText to ""
+	set bodyReadFailed to true
 	set createdEpoch to 0
 	set modifiedEpoch to 0
 		set sharedValue to false
@@ -76,7 +77,10 @@ on note_json(accountId, accountName, folderId, folderName, noteRef, includeBody)
 		end try
 	try
 		tell application "Notes" to set rawBodyHtml to body of n
-		set bodyHtml to my safe_text(rawBodyHtml)
+		if rawBodyHtml is not missing value then
+			set bodyHtml to my safe_text(rawBodyHtml)
+			set bodyReadFailed to (bodyHtml is "" and rawBodyHtml is not "")
+		end if
 	end try
 	try
 		tell application "Notes" to set rawPlainText to plaintext of n
@@ -106,6 +110,7 @@ on note_json(accountId, accountName, folderId, folderName, noteRef, includeBody)
 		quote & "attachment_count" & quote & ":0," & ¬
 		quote & "plaintext" & quote & ":" & my json_string(plainText) & "," & ¬
 		quote & "body_html" & quote & ":" & my json_string(bodyHtml) & "," & ¬
+		quote & "body_read_failed" & quote & ":" & my json_boolean(bodyReadFailed) & "," & ¬
 		quote & "attachments" & quote & ":[]}"
 end note_json
 

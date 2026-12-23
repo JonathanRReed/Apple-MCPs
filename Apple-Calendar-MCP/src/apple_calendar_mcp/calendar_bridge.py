@@ -90,7 +90,7 @@ def match_calendar(calendars: Sequence[CalendarInfo], requested: str) -> Calenda
     if matches:
         candidates = "; ".join(
             f"'{calendar.name}' (source: {calendar.source_title or 'unknown'}, calendar_id: {calendar.calendar_id}, "
-            f"{'writable' if calendar.writable else 'read-only'})"
+            f"{'access unknown' if calendar.writable is None else 'writable' if calendar.writable else 'read-only'})"
             for calendar in matches
         )
         raise CalendarBridgeError(
@@ -136,6 +136,8 @@ class CalendarBridge:
         self.helper_source = helper_source
         self.helper_build_dir = helper_build_dir
         self.helper_binary: Path | None = None
+        # Calendars the last list_events call could not read through automation.
+        self.unread_calendars: list[str] = []
 
     def helper_available(self) -> tuple[bool, bool]:
         source_available = self.helper_source.exists()
@@ -163,7 +165,7 @@ class CalendarBridge:
                 name=str(item.get("title", "")),
                 source_title=self._optional_text(item.get("source_title")),
                 color_hex=self._optional_text(item.get("color_hex")),
-                writable=bool(item.get("allows_content_modifications", False)),
+                writable=item["allows_content_modifications"] if isinstance(item.get("allows_content_modifications"), bool) else None,
             )
             for item in calendars
             if isinstance(item, dict)
@@ -204,6 +206,7 @@ class CalendarBridge:
                 windows.append((cursor.isoformat(), page_end.isoformat()))
                 cursor = page_end
 
+        self.unread_calendars = []
         use_fallback = self._helper_read_blocked()
         collected: list[dict[str, object]] = []
         for page_start, page_end in windows:
@@ -587,7 +590,7 @@ class CalendarBridge:
         except CalendarBridgeError:
             return calendar_id
         calendar = match_calendar(self._calendar_infos(payload), calendar_id)
-        if not calendar.writable:
+        if calendar.writable is False:
             raise CalendarBridgeError(
                 "CALENDAR_READ_ONLY",
                 f"Calendar '{calendar.name}' (source: {calendar.source_title or 'unknown'}) does not allow modifications.",
@@ -727,12 +730,14 @@ function run(argv) {
   const app = Application("Calendar");
   const items = app.calendars().map(function(cal) {
     const name = cal.name();
+    let writable = null;
+    try { writable = cal.writable(); } catch (_) {}
     return {
       calendar_id: name,
       title: name,
       source_title: null,
       color_hex: null,
-      allows_content_modifications: null
+      allows_content_modifications: writable
     };
   });
   return JSON.stringify({items: items});
@@ -1353,6 +1358,8 @@ function run(argv) {
                     raise
                 if exc.error_code in {"APPLESCRIPT_FALLBACK_FAILED", "APPLESCRIPT_FALLBACK_TIMEOUT"}:
                     skipped = exc
+                    if calendar.name not in self.unread_calendars:
+                        self.unread_calendars.append(calendar.name)
                     continue
                 raise
             read_calendar = True

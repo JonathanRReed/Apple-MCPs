@@ -146,3 +146,23 @@ def test_list_folders_compares_parent_class_inside_notes_context() -> None:
     fallback = script[script.index("on folder_json(") :]
     fallback = fallback[: fallback.index("end folder_json")]
     assert 'tell application "Notes"' in fallback and "is folder" in fallback
+
+
+@on_macos
+@pytest.mark.parametrize(
+    ("fields", "body_html", "plaintext", "failed"),
+    [
+        ('body:"<div>Kept</div>", plaintext:"Kept"', "<div>Kept</div>", "Kept", False),
+        ('body:"", plaintext:""', "", "", False),
+        ('plaintext:"Kept"', "", "Kept", True),
+        ("shared:false", "", "", True),
+        ('body:missing value, plaintext:"Kept"', "", "Kept", True),
+    ],
+)
+def test_get_note_says_when_the_body_could_not_be_read(tmp_path, fields, body_html, plaintext, failed) -> None:
+    names = ("note_json", "date_to_epoch", "safe_text", "json_boolean", "json_string", "replace_text")
+    handlers = _handlers("get_note", *names).replace('tell application "Notes"', "tell current application")
+    run_body = f'return my note_json("acc-1", "iCloud", "fld-1", "Notes", {{id:"note-1", name:"Title", {fields}}}, true)'
+    note = _run_probe(tmp_path, run_body, handlers)
+
+    assert (note["body_html"], note["plaintext"], note["body_read_failed"]) == (body_html, plaintext, failed)

@@ -249,3 +249,43 @@ def test_two_owners_of_a_number_with_extension_are_ambiguous(monkeypatch) -> Non
         bridge.resolve_message_recipient("555-123-4567 x5")
 
     assert error.value.error_code == "AMBIGUOUS_CONTACT"
+
+
+def test_ambiguous_name_lists_candidates_without_their_methods(monkeypatch) -> None:
+    people = [contact_item(f"id-{index}", phone=f"+1 555 010 000{index}") | {"first_name": "Alex", "name": f"Alex {index}"} for index in range(7)]
+    bridge = bridge_with(monkeypatch, people)
+    monkeypatch.setattr(bridge, "search_contacts", lambda query, limit: [bridge._normalize_summary(item) for item in people])
+
+    with pytest.raises(ContactsBridgeError) as error:
+        bridge.resolve_message_recipient("Alex")
+
+    assert error.value.error_code == "AMBIGUOUS_CONTACT"
+    assert "Alex 0 (contact_id: id-0); Alex 1 (contact_id: id-1)" in error.value.message
+    assert "id-4" in error.value.message and "id-5" not in error.value.message
+    assert "and 2 more" in error.value.message
+    assert "555" not in error.value.message
+
+
+def test_ambiguous_partial_name_lists_candidates(monkeypatch) -> None:
+    people = [contact_item("one"), contact_item("two")]
+    bridge = bridge_with(monkeypatch, people)
+    monkeypatch.setattr(bridge, "search_contacts", lambda query, limit: [bridge._normalize_summary(item) for item in people])
+
+    with pytest.raises(ContactsBridgeError) as error:
+        bridge.resolve_message_recipient("Pers")
+
+    assert "Person one (contact_id: one); Person two (contact_id: two)" in error.value.message
+
+
+@pytest.mark.parametrize(
+    ("stored", "query", "channel"),
+    [({"phone": "+1 555 123 4567"}, "5551234567", "phone"), ({"email": "Desk@example.com"}, "desk@example.com", "email")],
+)
+def test_ambiguous_method_names_the_stored_method_that_matched(monkeypatch, stored, query, channel) -> None:
+    bridge = bridge_with(monkeypatch, [contact_item("one", **stored), contact_item("two", **stored)])
+
+    with pytest.raises(ContactsBridgeError) as error:
+        bridge.resolve_message_recipient(query, channel=channel)
+
+    value = next(iter(stored.values()))
+    assert f"Person one (contact_id: one, {value}); Person two (contact_id: two, {value})" in error.value.message

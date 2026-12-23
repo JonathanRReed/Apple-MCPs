@@ -10,7 +10,9 @@ from urllib.parse import quote, unquote
 import pytest
 
 from apple_calendar_mcp import calendar_bridge as calendar_bridge_module
-from apple_calendar_mcp.calendar_bridge import CalendarBridge, CalendarBridgeError
+from apple_calendar_mcp import tools
+from apple_calendar_mcp.calendar_bridge import CalendarBridge, CalendarBridgeError, match_calendar
+from apple_calendar_mcp.models import CalendarInfo
 
 _EVENT_PAYLOAD = {
     "event_id": "event-123",
@@ -2293,3 +2295,64 @@ def test_native_occurrence_id_never_falls_back_to_automation(monkeypatch, code, 
 def test_legacy_uid_with_a_date_suffix_still_allows_automation():
     bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
     assert bridge._should_use_fallback(CalendarBridgeError("PERMISSION_DENIED", "unavailable"), "abc@2026-10-12T07:00:00Z")
+
+
+def test_automation_calendar_listing_reports_the_real_writable_value(monkeypatch, tmp_path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    bridge = CalendarBridge(tmp_path / "source.swift", tmp_path)
+    stub = """
+function calendar(name, writable) { return {name: function () { return name; }, writable: writable}; }
+function Application() {
+  return {calendars: function () {
+    return [
+      calendar("Work", function () { return true; }),
+      calendar("Holidays", function () { return false; }),
+      calendar("Odd", function () { throw new Error("no access"); })
+    ];
+  }};
+}
+"""
+
+    def jxa(script, *args, timeout=None):
+        path = tmp_path / "calendars.js"
+        path.write_text(stub + script + "\nconsole.log(run([]));")
+        completed = subprocess.run([node, str(path)], capture_output=True, text=True, check=True)
+        return json.loads(completed.stdout)
+
+    monkeypatch.setattr(bridge, "calendar_access_status", lambda: {"can_read_events": False})
+    monkeypatch.setattr(bridge, "_run_jxa", jxa)
+
+    assert [(item.name, item.writable) for item in bridge.list_calendars()] == [("Work", True), ("Holidays", False), ("Odd", None)]
+
+
+def test_calendar_with_unknown_access_is_not_called_read_only() -> None:
+    calendars = [CalendarInfo(calendar_id="a", name="Home"), CalendarInfo(calendar_id="b", name="Home", writable=False)]
+    with pytest.raises(CalendarBridgeError) as failure:
+        match_calendar(calendars, "Home")
+
+    assert "calendar_id: a, access unknown)" in failure.value.message
+    assert "calendar_id: b, read-only)" in failure.value.message
+
+
+def test_wide_automation_listing_names_the_calendars_it_could_not_read(monkeypatch, tmp_path) -> None:
+    bridge = CalendarBridge(tmp_path / "source.swift", tmp_path)
+    monkeypatch.setattr(bridge, "calendar_access_status", lambda: {"can_read_events": False})
+    monkeypatch.setattr(bridge, "_fallback_list_calendars", lambda: {"items": [{"calendar_id": name, "title": name} for name in ("Work", "Home")]})
+
+    def list_one(start_iso, end_iso, calendar_id=None, limit=100):
+        if calendar_id == "Home":
+            raise CalendarBridgeError("APPLESCRIPT_FALLBACK_TIMEOUT", "slow")
+        return {"items": []}
+
+    monkeypatch.setattr(bridge, "_fallback_list_events", list_one)
+    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
+
+    # Three pages; the calendar is still named once.
+    result = tools.calendar_list_events("2026-01-01T00:00:00Z", "2026-03-20T00:00:00Z")
+    assert result.ok is True
+    assert result.unread_calendars == ["Home"]
+
+    monkeypatch.setattr(bridge, "_fallback_list_events", lambda *args, **kwargs: {"items": []})
+    assert tools.calendar_list_events("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z").unread_calendars == []

@@ -80,6 +80,7 @@ class NoteSummary(BaseModel):
 
 class NoteDetail(NoteSummary):
     body_html: str = ""
+    body_read_failed: bool | None = Field(default=None, description="True when Notes did not return the note's body, so an empty or plain body_html is not its real content. Null when not checked.")
     attachments: list[AttachmentInfo] = Field(default_factory=list)
 
 

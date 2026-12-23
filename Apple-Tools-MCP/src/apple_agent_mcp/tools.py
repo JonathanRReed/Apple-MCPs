@@ -501,7 +501,15 @@ SERVER_INSTRUCTIONS = (
     "Some clients defer tool schemas, so batch tool discovery on first use when needed."
 )
 
-mcp = AppleMCPServer("Apple Tools MCP", env_prefix="APPLE_AGENT_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer(
+    "Apple Tools MCP",
+    title="Apple Tools",
+    description="Use Apple apps on macOS, including Mail, Calendar, Photos, Music, Health exports and Home snapshots.",
+    folder="Apple-Tools-MCP",
+    env_prefix="APPLE_AGENT_MCP",
+    instructions=SERVER_INSTRUCTIONS,
+    version=load_settings().version,
+)
 
 
 class MessageInputRequest(BaseModel):

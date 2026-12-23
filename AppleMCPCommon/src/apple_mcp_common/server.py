@@ -8,7 +8,7 @@ from mcp.server.caching import CacheableMethod, CacheHint
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.tools import Tool
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import CallToolResult, InputRequiredResult, TextContent
+from mcp.types import CallToolResult, Icon, InputRequiredResult, TextContent
 from pydantic import AliasChoices, ValidationError
 from starlette.applications import Starlette
 
@@ -93,15 +93,24 @@ LIST_CACHE_HINT = CacheHint(ttl_ms=300_000, scope="private")
 LIST_METHODS: tuple[CacheableMethod, ...] = ("tools/list", "prompts/list", "resources/list", "resources/templates/list")
 
 
+REPOSITORY_URL = "https://github.com/JonathanRReed/Apple-MCPs"
+ICON_ROOT = "https://raw.githubusercontent.com/JonathanRReed/Apple-MCPs/main"
+
+
 class AppleMCPServer(MCPServer[Any]):
     """MCPServer whose ``ok: false`` tool results are reported with ``isError: true``.
 
     A call with an argument the tool does not declare is refused before anything runs.
     Its Streamable HTTP app checks Host and Origin for every loopback host and
     requires bearer authentication before creating or serving an HTTP session.
+    ``folder`` names the server's repository folder, which holds the icon clients show.
     """
 
-    def __init__(self, *args: Any, env_prefix: str | None = None, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, env_prefix: str | None = None, folder: str | None = None, **kwargs: Any) -> None:
+        if folder is not None:
+            # A link, not image data: 2026-07-28 results repeat the server's identity every time.
+            kwargs.setdefault("icons", [Icon(src=f"{ICON_ROOT}/{folder}/icon.png")])
+            kwargs.setdefault("website_url", REPOSITORY_URL)
         kwargs.setdefault("cache_hints", dict.fromkeys(LIST_METHODS, LIST_CACHE_HINT))
         super().__init__(*args, **kwargs)
         self._env_prefix = env_prefix

@@ -65,7 +65,15 @@ _SERVICE_NAME = (
 )
 _ISO_BOUND = "ISO 8601 datetime, e.g. 2026-04-07T18:00:00-05:00; without an offset it is read as local time."
 
-mcp = AppleMCPServer("Apple Messages MCP", env_prefix="APPLE_MESSAGES_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer(
+    "Apple Messages MCP",
+    title="Apple Messages",
+    description="Read Messages history on macOS and send or reply through Messages.app.",
+    folder="AppleMessages-MCP",
+    env_prefix="APPLE_MESSAGES_MCP",
+    instructions=SERVER_INSTRUCTIONS,
+    version=load_settings().version,
+)
 
 
 _AUTOMATION_STATUS_BY_ERROR_CODE: dict[str, Literal["not_probed", "unknown", "denied"]] = {

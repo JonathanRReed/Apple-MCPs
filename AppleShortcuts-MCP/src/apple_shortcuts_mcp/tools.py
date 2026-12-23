@@ -33,7 +33,15 @@ _FOLDER_NAME_DESCRIPTION = "Optional Shortcuts folder name from shortcuts_list_f
 _PROMPT_NAME_DESCRIPTION = "Prompt name from shortcuts_list_prompts."
 _PROMPT_ARGUMENTS_DESCRIPTION = "Optional JSON object string of prompt arguments, for example '{\"topic\": \"work\"}'."
 
-mcp = AppleMCPServer("Apple Shortcuts MCP", env_prefix="APPLE_SHORTCUTS_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer(
+    "Apple Shortcuts MCP",
+    title="Apple Shortcuts",
+    description="List, inspect, and run Apple Shortcuts on macOS.",
+    folder="AppleShortcuts-MCP",
+    env_prefix="APPLE_SHORTCUTS_MCP",
+    instructions=SERVER_INSTRUCTIONS,
+    version=load_settings().version,
+)
 
 
 def configure_logging(settings: Settings) -> None:

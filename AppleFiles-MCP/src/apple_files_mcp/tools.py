@@ -48,7 +48,15 @@ _PROMPT_NAME_DESCRIPTION = "Prompt name from files_list_prompts."
 _PROMPT_ARGUMENTS_DESCRIPTION = "Optional JSON object string of prompt arguments, for example '{\"topic\": \"taxes\"}'."
 
 
-mcp = AppleMCPServer("Apple Files MCP", env_prefix="APPLE_FILES_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer(
+    "Apple Files MCP",
+    title="Apple Files",
+    description="Inspect and manage local files and folders inside allowed roots on macOS.",
+    folder="AppleFiles-MCP",
+    env_prefix="APPLE_FILES_MCP",
+    instructions=SERVER_INSTRUCTIONS,
+    version=load_settings().version,
+)
 
 
 def _bridge():

@@ -51,7 +51,15 @@ SERVER_INSTRUCTIONS = (
     + untrusted_content_note("Note titles and contents")
 )
 
-mcp = AppleMCPServer("Apple Notes MCP", env_prefix="APPLE_NOTES_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer(
+    "Apple Notes MCP",
+    title="Apple Notes",
+    description="Inspect, search, create, edit, move, and organize notes in Apple Notes on macOS.",
+    folder="AppleNotes-MCP",
+    env_prefix="APPLE_NOTES_MCP",
+    instructions=SERVER_INSTRUCTIONS,
+    version=load_settings().version,
+)
 
 
 def _bridge() -> AppleNotesBridge:

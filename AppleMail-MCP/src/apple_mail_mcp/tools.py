@@ -1133,6 +1133,9 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     mail_bridge = bridge or AppleMailBridge(script_timeout=server_settings.script_timeout_seconds)
     mcp = AppleMCPServer(
         "Apple Mail MCP",
+        title="Apple Mail",
+        description="Read, search, compose, and send emails via Apple Mail on macOS.",
+        folder="AppleMail-MCP",
         env_prefix="APPLE_MAIL_MCP",
         instructions=SERVER_INSTRUCTIONS,
         version=server_settings.version,

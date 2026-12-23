@@ -94,7 +94,15 @@ SERVER_INSTRUCTIONS = (
     + untrusted_content_note("Event titles, notes and invitations")
 )
 
-mcp = AppleMCPServer("Apple Calendar", env_prefix="APPLE_CALENDAR_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer(
+    "Apple Calendar",
+    title="Apple Calendar",
+    description="List, create, update, and delete events in Apple Calendar on macOS.",
+    folder="Apple-Calendar-MCP",
+    env_prefix="APPLE_CALENDAR_MCP",
+    instructions=SERVER_INSTRUCTIONS,
+    version=load_settings().version,
+)
 
 
 def _bridge() -> CalendarBridge:

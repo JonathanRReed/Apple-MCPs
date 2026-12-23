@@ -76,7 +76,15 @@ SERVER_INSTRUCTIONS = (
     "Search here when the user wants battery state, the frontmost app, running applications, clipboard access, local notifications, truthful Focus support metadata, assistant-relevant macOS settings reads or writes, or opt-in full_access app launch and GUI automation for allow-listed apps."
 )
 
-mcp = AppleMCPServer("Apple System MCP", env_prefix="APPLE_SYSTEM_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer(
+    "Apple System MCP",
+    title="Apple System",
+    description="Check Mac hardware and battery status, manage settings and control approved desktop apps.",
+    folder="AppleSystem-MCP",
+    env_prefix="APPLE_SYSTEM_MCP",
+    instructions=SERVER_INSTRUCTIONS,
+    version=load_settings().version,
+)
 
 
 def _bridge():

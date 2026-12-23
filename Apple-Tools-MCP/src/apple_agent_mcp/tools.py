@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -4046,6 +4047,14 @@ def _mcp_log_level(value: str) -> _McpLogLevel:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["setup"]:
+        from apple_agent_mcp.setup import main as run_setup
+
+        sys.exit(run_setup(sys.argv[2:]))
+    if sys.argv[1:2] == ["doctor"]:
+        from apple_agent_mcp.doctor import main as run_doctor
+
+        sys.exit(run_doctor(sys.argv[2:]))
     settings = load_settings()
     logging.basicConfig(level=python_log_level(settings.log_level))
     conformance_value = os.environ.get("APPLE_AGENT_MCP_CONFORMANCE_MODE", "").strip().lower()

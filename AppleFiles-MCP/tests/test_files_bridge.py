@@ -418,3 +418,21 @@ def test_recent_files_reports_unreadable_subfolders(monkeypatch, tmp_path) -> No
 
     assert [entry.name for entry in result.entries] == ["visible.txt"]
     assert [(item.path, item.reason) for item in result.skipped_roots] == [(str(locked), "error")]
+
+
+def test_a_stop_outside_the_walk_ends_like_a_timeout_and_not_like_a_failure(tmp_path) -> None:
+    # The time limit can hit just before the walk starts or just after it ends.
+    source = _recent_files_scan.__file__
+    program = (
+        "import importlib.util, os, signal, sys\n"
+        "spec = importlib.util.spec_from_file_location('scan', sys.argv[1])\n"
+        "scan = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(scan)\n"
+        "def late(*_):\n"
+        "    print('\"found\"', flush=True)\n"
+        "    os.kill(os.getpid(), signal.SIGTERM)\n"
+        "scan._search = late\n"
+        "scan._main(['search', 'x', '1', sys.argv[2]])\n"
+    )
+    result = subprocess.run([sys.executable, "-c", program, source, str(tmp_path)], capture_output=True, text=True, timeout=30)
+    assert (result.returncode, result.stdout, result.stderr) == (-signal.SIGTERM, '"found"\n', "")

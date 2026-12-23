@@ -215,10 +215,15 @@ def _main(arguments: list[str]) -> None:
         # Opening a folder that iCloud has not downloaded waits for the download, which can take
         # minutes. IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, for this process, off.
         _libc.setiopolicy_np(3, 0, 1)
-    if arguments[0] == "search":
-        _search(arguments[1], int(arguments[2]), [Path(root) for root in arguments[3:]])
-    else:
-        print(json.dumps(_scan(Path(arguments[2]), int(arguments[1]))), flush=True)
+    try:
+        if arguments[0] == "search":
+            _search(arguments[1], int(arguments[2]), [Path(root) for root in arguments[3:]])
+        else:
+            print(json.dumps(_scan(Path(arguments[2]), int(arguments[1]))), flush=True)
+    except _Stopped:
+        # Too early or too late for the walk to answer. Die by the signal, which the server reads as a timeout.
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)
     os._exit(0)  # A stuck thread must not hold up the answer.
 
 

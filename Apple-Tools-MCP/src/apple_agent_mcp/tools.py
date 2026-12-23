@@ -3463,6 +3463,13 @@ def _summarize_mail_results(query: str, limit: int, failed_sources: list[dict[st
         if failed_sources is not None:
             _add_failed_source(failed_sources, "mail", result)
         return [{"error": result.message}]
+    if result.partial and failed_sources is not None:
+        places = [f"{' / '.join(filter(None, (gap.account, gap.mailbox)))}: {gap.reason}" for gap in result.not_searched]
+        _add_failed_source(failed_sources, "mail", {
+            "error_code": "MAIL_PARTLY_READ",
+            "message": f"Messages may be missing from these accounts or mailboxes. {' '.join(places)}",
+            "suggestion": "Call mail_search_messages with the account and mailbox named in the message.",
+        })
     return [
         {
             "message_id": item.message_id,

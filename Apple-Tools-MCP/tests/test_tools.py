@@ -23,7 +23,7 @@ from apple_contacts_mcp.models import (
     DuplicateEvidence,
     ResolvedRecipientResponse,
 )
-from apple_mail_mcp.models import MessageSearchResponse, MoveRecord, SendRecord
+from apple_mail_mcp.models import MessageSearchResponse, MoveRecord, SearchGap, SendRecord
 from apple_messages_mcp.models import ConversationListResponse, SendResponse
 from apple_notes_mcp.models import NoteDetail, NoteResponse
 from apple_notes_mcp.models import ToolError as NotesToolError
@@ -1343,6 +1343,19 @@ def test_briefings_name_calendars_that_could_not_be_read(monkeypatch, briefing_s
         assert [item["source"] for item in payload["failed_sources"]] == ["calendar"]
         assert "Work, Family" in payload["failed_sources"][0]["message"]
         assert "incomplete" in payload["summary"]
+
+
+@pytest.mark.parametrize("tool_name", _BRIEFINGS)
+def test_briefings_name_the_mail_that_could_not_be_read(monkeypatch, briefing_sources, tool_name) -> None:
+    gaps = [SearchGap("Work", "INBOX", "Mail did not answer in time."), SearchGap("Home", None, "No inbox was found.")]
+    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: MessageSearchResponse(partial=True, not_searched=gaps))
+
+    payload = getattr(tools, tool_name)()
+
+    assert [(item["source"], item["error_code"]) for item in payload["failed_sources"]] == [("mail", "MAIL_PARTLY_READ")]
+    message = payload["failed_sources"][0]["message"]
+    assert "Work / INBOX: Mail did not answer in time." in message and "Home: No inbox was found." in message
+    assert "incomplete" in payload["summary"]
 
 
 def test_triage_names_the_sources_that_failed(monkeypatch, briefing_sources) -> None:

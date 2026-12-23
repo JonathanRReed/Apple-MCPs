@@ -1333,6 +1333,18 @@ def test_daily_briefing_names_the_sources_that_failed(monkeypatch, briefing_sour
     assert payload["today"]["calendar_today"]["ok"] is False
 
 
+def test_briefings_name_calendars_that_could_not_be_read(monkeypatch, briefing_sources) -> None:
+    # SimpleNamespace: calendar event lists only gain this field in Apple-Calendar-MCP 1.4.0.
+    monkeypatch.setattr(tools, "calendar_list_events", lambda **kwargs: SimpleNamespace(events=[], unread_calendars=["Work", "Family"]))
+    monkeypatch.setattr(tools, "calendar_events_today_resource", lambda: json.dumps({"events": [], "unread_calendars": ["Work", "Family"]}))
+
+    for tool in (tools.apple_generate_daily_briefing, tools.apple_generate_weekly_briefing):
+        payload = tool()
+        assert [item["source"] for item in payload["failed_sources"]] == ["calendar"]
+        assert "Work, Family" in payload["failed_sources"][0]["message"]
+        assert "incomplete" in payload["summary"]
+
+
 def test_triage_names_the_sources_that_failed(monkeypatch, briefing_sources) -> None:
     error = {"error_code": "FULL_DISK_ACCESS", "message": "Cannot read chat.db.", "suggestion": "Grant Full Disk Access."}
     monkeypatch.setattr(tools, "messages_unread_resource", lambda: json.dumps({"ok": False, **error}))

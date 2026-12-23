@@ -3421,11 +3421,20 @@ def _add_failed_source(failed_sources: list[dict[str, Any]], source: str, error:
         failed_sources.append(failure)
 
 
+def _add_unread_calendars(failed_sources: list[dict[str, Any]], names: list[str] | None) -> None:
+    if names:
+        _add_failed_source(failed_sources, "calendar", {
+            "error_code": "CALENDARS_UNREAD",
+            "message": f"Events are missing from these calendars: {', '.join(names)}.",
+            "suggestion": "Call calendar_health to check Calendar access, then try again.",
+        })
+
+
 def _summary_with_failures(summary: str, failed_sources: list[dict[str, Any]]) -> str:
     if not failed_sources:
         return summary
     names = ", ".join(dict.fromkeys(failure["source"] for failure in failed_sources))
-    return f"{summary} This is incomplete. These sources could not be read: {names}. See failed_sources for the reasons."
+    return f"{summary} This is incomplete. These sources could not be fully read: {names}. See failed_sources for the reasons."
 
 
 def _summarize_mail_results(query: str, limit: int, failed_sources: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
@@ -3454,6 +3463,7 @@ def _build_daily_briefing_payload(mail_query: str, mail_limit: int) -> dict[str,
     for section, payload in today.items():
         if payload.get("ok") is False:
             _add_failed_source(failed_sources, section.split("_", 1)[0], payload)
+    _add_unread_calendars(failed_sources, today["calendar_today"].get("unread_calendars"))
     mail_highlights = _summarize_mail_results(mail_query, mail_limit, failed_sources)
     return {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -3480,6 +3490,8 @@ def _build_weekly_briefing_payload(days: int, mail_query: str, mail_limit: int) 
         _add_failed_source(failed_sources, "calendar", upcoming.error)
     else:
         calendar_payload = [event.model_dump(mode="json") for event in upcoming.events]
+        # Older Apple-Calendar-MCP versions do not report this.
+        _add_unread_calendars(failed_sources, getattr(upcoming, "unread_calendars", None))
     reminders_payload: list[dict[str, Any]] = []
     if isinstance(reminders, RemindersErrorResponse):
         _add_failed_source(failed_sources, "reminders", reminders.error)

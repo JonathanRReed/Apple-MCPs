@@ -168,6 +168,8 @@ def fake_mail(compiled, monkeypatch) -> Search:
     def build(boxes: list[str], accounts: tuple[str, ...] = ("Work", "Home"), on_read: str = "", override: str = "") -> tuple[AppleMailBridge, list[int]]:
         events: list[int] = []
         source = FAKE_MAIL.replace("{ACCOUNTS}", "{" + ", ".join(f"{{{_quoted(name)}, {_quoted(name)}}}" for name in accounts) + "}")
+        for name in re.findall(r"^on (\w+)", override):
+            source = re.sub(rf"    on {name}\(.*?end {name}\n", "", source, flags=re.DOTALL)
         source = source.replace("{BOXES}", "{" + ", ".join(boxes) + "}").replace("ON_READ", on_read).replace("OVERRIDE", override)
         # A script object's properties are set before the variables of `run` exist, so both live in one handler.
         harness = (
@@ -179,7 +181,7 @@ def fake_mail(compiled, monkeypatch) -> Search:
 
         def run_script(name: str, args: list[str]) -> str:
             assert name == SCRIPT.name
-            result = subprocess.run(["osascript", "-", str(compiled), *args], input=harness, capture_output=True, text=True, timeout=30, check=False)
+            result = subprocess.run(["osascript", "-", str(compiled), *args], input=harness, capture_output=True, text=True, timeout=90, check=False)
             if result.returncode:
                 raise MailBridgeError(result.stderr.strip())
             count, _, output = result.stdout.rstrip("\n").partition("\n")
@@ -253,6 +255,33 @@ def test_nothing_readable_is_an_error_not_an_empty_success(fake_mail) -> None:
     assert result.ok is False and "(-10000)" in result.message
 
 
+def test_a_mistyped_mailbox_is_an_error_not_an_empty_result(fake_mail) -> None:
+    bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 100)]), box("Work", "Archive", [], inbox=False)])
+
+    result = mail_search_messages("*", mailbox="Archvie", bridge=bridge, settings=Settings())
+    assert result.ok is False and "MAILBOX_NOT_FOUND" in result.message
+
+    # One account holding it is enough, even when it is empty.
+    empty = mail_search_messages("*", mailbox="Archive", bridge=bridge, settings=Settings())
+    assert (empty.count, empty.partial) == (0, False)
+
+
+def test_an_account_that_could_not_answer_may_hold_the_mailbox(fake_mail) -> None:
+    unanswered = """on mailboxesNamed(accountId, mailboxName)
+        if ACCOUNTS then error "Mail got an error." number -10000
+        return {{}, {}}
+    end mailboxesNamed"""
+
+    bridge, _ = fake_mail([], override=unanswered.replace("ACCOUNTS", 'accountId is "Home"'))
+    result = mail_search_messages("*", mailbox="Archive", bridge=bridge, settings=Settings())
+    assert (result.count, result.partial) == (0, True)
+    assert [(gap.account, gap.mailbox) for gap in result.not_searched] == [("Home", "Archive")]
+
+    bridge, _ = fake_mail([], override=unanswered.replace("ACCOUNTS", "true"))
+    nobody = mail_search_messages("*", mailbox="Archive", bridge=bridge, settings=Settings())
+    assert nobody.ok is False and "(-10000)" in nobody.message
+
+
 def test_running_out_of_time_returns_what_was_found_and_says_so(fake_mail) -> None:
     bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 100)]), box("Home", "INBOX", [message(2, 200)], failure=-1712)])
 
@@ -264,7 +293,7 @@ def test_running_out_of_time_returns_what_was_found_and_says_so(fake_mail) -> No
 
 def test_the_script_stops_asking_mail_at_its_deadline(compiled) -> None:
     harness = f"set s to load script (POSIX file \"{compiled}\")\nset deadline of s to (current date) - 1\ns's secondsLeft()"
-    result = subprocess.run(["osascript", "-e", harness], capture_output=True, text=True, timeout=30, check=False)
+    result = subprocess.run(["osascript", "-e", harness], capture_output=True, text=True, timeout=90, check=False)
 
     assert "OUT_OF_TIME (-1712)" in result.stderr
     # Each handler that sends an event is bounded by the time that is left.

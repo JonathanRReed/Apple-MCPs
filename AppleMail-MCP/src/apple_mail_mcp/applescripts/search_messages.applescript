@@ -343,6 +343,7 @@ on searchMail(argv)
     set rows to {}
     set gaps to {}
     set mailboxRead to false
+    set mailboxFound to false
     set firstErrorNumber to missing value
     repeat with accountIndex in chosenAccounts
         set accountId to item accountIndex of accountIds
@@ -361,6 +362,7 @@ on searchMail(argv)
                 if wantedName is "" then set wantedName to "INBOX"
                 set {boxNames, boxes} to my mailboxesNamed(accountId, wantedName)
             end if
+            if boxes is not {} then set mailboxFound to true
             if fullSearch and (count of boxes) > 1 then error "MAILBOX_AMBIGUOUS"
             if boxes is {} and mailboxFilter is "" and my accountEnabled(accountId) then set end of gaps to my joinText({accountLabel, "", "NO_INBOX"}, fieldSeparator)
         on error errorMessage number errorNumber
@@ -385,6 +387,11 @@ on searchMail(argv)
         end repeat
     end repeat
 
+    if mailboxFilter is not "" and not mailboxFound then
+        if gaps is {} then error "MAILBOX_NOT_FOUND"
+        -- An account that did not answer may hold it, so say which instead of "not found".
+        if (count of gaps) < (count of chosenAccounts) then return my joinText(gaps, ASCII character 30)
+    end if
     if not mailboxRead and firstErrorNumber is not missing value then error firstErrorMessage number firstErrorNumber
     return my joinText(rows & gaps, ASCII character 30)
 end searchMail

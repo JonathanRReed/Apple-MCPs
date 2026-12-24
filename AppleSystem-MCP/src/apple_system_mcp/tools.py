@@ -142,7 +142,7 @@ def _ensure_confirmation_available() -> None:
 
 
 def _resource_json(value: object) -> str:
-    return json.dumps(value, indent=2, sort_keys=True, default=str)
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, default=str)
 
 
 def _setting_mutation_response(section: str, setting: str, payload: SettingMutation) -> SettingMutationResponse:

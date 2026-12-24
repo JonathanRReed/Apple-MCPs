@@ -67,7 +67,7 @@ def _error_response(error_code: str, message: str, suggestion: str | None = None
 
 
 def _resource_json(value: object) -> str:
-    return json.dumps(value, indent=2, sort_keys=True, default=str)
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, default=str)
 
 
 @mcp.resource(

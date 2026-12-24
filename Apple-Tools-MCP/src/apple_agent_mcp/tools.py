@@ -3178,7 +3178,7 @@ def apple_overview_resource() -> str:
                 "maps": _safe_resource_call(maps_status_resource),
             },
         },
-        indent=2,
+        separators=(",", ":"),
         sort_keys=True,
         default=str,
     )
@@ -3205,7 +3205,7 @@ def apple_today_resource() -> str:
             "files_recent": _safe_resource_call(files_recent_resource),
             "files_recent_locations": _safe_resource_call(files_recent_locations_resource),
         },
-        indent=2,
+        separators=(",", ":"),
         sort_keys=True,
         default=str,
     )

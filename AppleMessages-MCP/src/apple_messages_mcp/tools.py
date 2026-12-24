@@ -110,7 +110,7 @@ def _access_diagnostics() -> tuple[bool, MessagesDBBridgeError | None, bool, Mes
 
 
 def _resource_json(value: object) -> str:
-    return json.dumps(value, indent=2, sort_keys=True, default=str)
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, default=str)
 
 
 def _coerce_int_arg(name: str, value: int | str, *, minimum: int | None = None) -> int:

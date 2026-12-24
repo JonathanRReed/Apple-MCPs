@@ -4124,10 +4124,11 @@ TOOL_DISCOVERY = install_search_first_discovery(
     server_name="Apple Tools MCP",
     domain="apple",
     list_all_tools=mcp.catalog,
-    # Without these, "unread" finds only the tools that mark things as read.
+    # Words people use that the tools' own texts lack: "unread" found only the tools that mark things as read.
     metadata={
         "mail_search_messages": ToolSearchMetadata(aliases=("unread mail", "unread email"), tags=("unread",)),
         "messages_list_conversations": ToolSearchMetadata(aliases=("unread messages", "unread texts"), tags=("unread",)),
+        "messages_reply_in_conversation": ToolSearchMetadata(aliases=("send group message", "send group text", "send message to group chat"), tags=("group", "send")),
     },
 )
 

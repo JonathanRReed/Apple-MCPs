@@ -158,7 +158,7 @@ class SearchFirstDiscovery:
 
     def register(self) -> SearchFirstDiscovery:
         async def search_tools(
-            query: Annotated[str, Field(description="Keywords describing the task, such as 'send text' or 'list events'.")],
+            query: Annotated[str, Field(description="Keywords describing the task, such as 'send text' or 'list events'. Separate several tasks with commas.")],
             limit: Annotated[int, Field(description="Maximum number of matching tools to return.")] = 10,
             domain_tags: Annotated[
                 list[str] | None, Field(description="Only return tools whose domain or tags include one of these, such as ['mail'].")
@@ -259,9 +259,12 @@ class SearchFirstDiscovery:
             if entry["name"] not in self.discovery_tool_names
             and (not domain_filters or domain_filters.intersection({self.domain, entry["domain"], *entry["tags"]}))
         ]
-        rankings = [self._rank(part, candidates) for part in self._requests(query.strip().lower())]
+        # "events today, unread messages" is two requests. Ranked as one, the first app would fill the results.
+        query = query.strip().lower()
+        requests = [part.strip() for part in query.split(",") if set(self._tokenize(part)) - QUERY_FILLER]
+        rankings = [self._rank(request, candidates) for request in (requests if len(requests) > 1 else [query])]
         described = max(DESCRIBED_RESULTS, len(rankings))
-        # The best result of each request, then the second of each, and so on.
+        # The best result of each request comes first, then the second of each, and so on.
         in_turn: dict[str, tuple[float, dict[str, Any]]] = {}
         for item in chain.from_iterable(zip_longest(*rankings)):
             if item:
@@ -287,12 +290,6 @@ class SearchFirstDiscovery:
                 shaped["read_only"] = entry["read_only"]
             results.append(shaped)
         return results
-
-    def _requests(self, query: str) -> list[str]:
-        """The parts of a query such as "events today, unread messages", if each names an app and they are not all the same."""
-        parts = [part.strip() for part in re.split(r"[,;]|\band\b|\bor\b", query) if part.strip()]
-        apps = [{app for app, words in DOMAIN_ALIASES.items() if {app, *words}.intersection(self._tokenize(part))} for part in parts]
-        return parts if all(apps) and any(app != apps[0] for app in apps) else [query]
 
     def _rank(self, query: str, entries: Sequence[dict[str, Any]]) -> list[tuple[float, dict[str, Any]]]:
         all_tokens = self._tokenize(query)

@@ -180,20 +180,17 @@ def test_the_first_results_describe_every_argument_and_its_allowed_values() -> N
     assert results[-1]["argument_summary"][-2:] == ['mode: string (optional) one of "add", "replace"', "folder: string (optional)"]
 
 
-def test_each_part_of_a_query_that_names_several_apps_finds_its_own_tool() -> None:
+def test_each_part_of_a_query_with_commas_finds_its_own_tool() -> None:
     mcp = MCPServer("Test")
 
     def tool() -> dict[str, bool]:
         return {"ok": True}
 
-    for name in ("calendar_list_events", "calendar_get_event", "calendar_search_events", "notes_search_notes", "notes_create_note"):
+    for name in ("contacts_get_contact", "contacts_list_contacts", "contacts_search_contacts", "messages_list_conversations", "messages_send_message"):
         mcp.add_tool(tool, name=name, structured_output=True)
     install_search_first_discovery(mcp, server_name="Test", domain="apple")
 
-    def names(query: str) -> list[str]:
-        return [item["name"] for item in asyncio.run(mcp.call_tool("search_tools", {"query": query})).structured_content["results"]]
+    results = asyncio.run(mcp.call_tool("search_tools", {"query": "send message, search contacts, list conversations"})).structured_content["results"]
 
-    assert names("list calendar events, create note")[:2] == ["calendar_list_events", "notes_create_note"]
-    assert names("search calendar events and notes")[:2] == ["calendar_search_events", "notes_search_notes"]
-    # Both parts name the same app, so this is one request.
-    assert names("get or search calendar events") == names("get search calendar events")
+    assert [item["name"] for item in results[:3]] == ["messages_send_message", "contacts_search_contacts", "messages_list_conversations"]
+    assert len({item["name"] for item in results}) == len(results) == 5

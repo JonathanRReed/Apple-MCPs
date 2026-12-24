@@ -221,7 +221,7 @@ def mail_search_messages_tool(
     recipient: str | None = None,
     since: str | None = None,
     before: str | None = None,
-    each_account: bool = False,
+    unread_first: bool = False,
 ) -> MessageSearchResponse:
     bounded_limit = max(1, min(limit or settings.default_search_limit, 100))
     earliest, latest = _parse_date("since", since), _parse_date("before", before)
@@ -237,7 +237,7 @@ def mail_search_messages_tool(
         recipient=recipient or None,
         since=earliest,
         before=latest,
-        each_account=each_account,
+        unread_first=unread_first,
     )
     return MessageSearchResponse(results=page, count=len(page), has_more=page.has_more, partial=bool(page.gaps), not_searched=list(page.gaps), searched=_searched(mailbox, account, bool(page)))
 
@@ -777,7 +777,7 @@ def mail_search_messages(
     since: str | None = None,
     before: str | None = None,
     *,
-    each_account: bool = False,
+    unread_first: bool = False,
     bridge: AppleMailBridge | None = None,
     settings: Settings | None = None,
 ) -> MessageSearchResponse | ErrorResponse:
@@ -795,7 +795,7 @@ def mail_search_messages(
             recipient=recipient,
             since=since,
             before=before,
-            each_account=each_account,
+            unread_first=unread_first,
         )
     except ValueError as exc:
         return _invalid_input(exc)

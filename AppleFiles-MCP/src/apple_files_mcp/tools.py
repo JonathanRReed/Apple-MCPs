@@ -14,6 +14,7 @@ from apple_files_mcp.models import (
     ErrorResponse,
     FileActionResponse,
     FileEditResponse,
+    FileEntry,
     FileMutationResponse,
     FileResponse,
     FileTagsResponse,
@@ -93,7 +94,18 @@ def files_allowed_roots_resource() -> str:
 )
 def files_recent_resource() -> str:
     entries, _ = _bridge().recent_files(limit=25)
-    return _resource_json({"files": [item.model_dump() for item in entries], "count": len(entries)})
+    return _recent_json("files", entries)
+
+
+def _recent_json(key: str, entries: list[FileEntry]) -> str:
+    return _resource_json({key: [item.model_dump() for item in entries], "count": len(entries)})
+
+
+def recent_files_and_locations() -> tuple[str, str]:
+    """The texts of files://recent and files://recent-locations from one scan, which is the slow part."""
+    bridge = _bridge()
+    files, _ = bridge.recent_files(limit=60)
+    return _recent_json("files", files[:25]), _recent_json("locations", bridge.recent_locations_of(files, 15))
 
 
 @mcp.resource(
@@ -105,8 +117,7 @@ def files_recent_resource() -> str:
     annotations=Annotations(audience=["assistant"], priority=0.78),
 )
 def files_recent_locations_resource() -> str:
-    entries = _bridge().list_recent_locations(limit=15)
-    return _resource_json({"locations": [item.model_dump() for item in entries], "count": len(entries)})
+    return _recent_json("locations", _bridge().list_recent_locations(limit=15))
 
 
 @mcp.resource(

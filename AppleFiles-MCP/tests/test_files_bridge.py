@@ -379,6 +379,14 @@ def test_recent_files_uses_spotlight_when_the_walk_is_too_slow(spotlight) -> Non
     assert [(item.path, item.reason) for item in result.skipped_roots] == [(str(spotlight.root), "timeout")]
 
 
+def test_one_scan_gives_the_same_recent_files_and_locations_as_two(spotlight) -> None:
+    apart = (tools.files_recent_resource(), tools.files_recent_locations_resource())
+    spotlight.walk_seconds.clear()
+
+    assert tools.recent_files_and_locations() == apart
+    assert len(spotlight.walk_seconds) == 1
+
+
 def test_recent_files_prefers_a_finished_walk_to_spotlight(spotlight) -> None:
     unindexed = spotlight.root / "unindexed.txt"
     unindexed.touch()

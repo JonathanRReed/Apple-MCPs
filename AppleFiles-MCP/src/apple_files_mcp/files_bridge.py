@@ -545,7 +545,9 @@ class FilesBridge:
         return str(target), self._read_tag_attribute(target), self._is_icloud_path(target)
 
     def list_recent_locations(self, limit: int = 15) -> list[FileEntry]:
-        files, _ = self.recent_files(limit=max(limit * 4, limit))
+        return self.recent_locations_of(self.recent_files(limit=limit * 4)[0], limit)
+
+    def recent_locations_of(self, files: list[FileEntry], limit: int) -> list[FileEntry]:
         latest_by_parent: dict[str, FileEntry] = {}
         for item in files:
             if item.parent not in latest_by_parent:

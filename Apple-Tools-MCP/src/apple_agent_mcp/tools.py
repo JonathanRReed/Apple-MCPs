@@ -6,8 +6,10 @@ import os
 import re
 import sys
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, is_dataclass
 from datetime import UTC, date, datetime, timedelta
+from functools import cache
 from html import escape as html_escape
 from pathlib import Path
 from types import FunctionType
@@ -146,13 +148,13 @@ from apple_files_mcp.tools import (
     files_prepare_attachment_prompt,
     files_read_text_file,
     files_recent_files,
-    files_recent_locations_resource,
     files_recent_resource,
     files_remove_tags,
     files_replace_text,
     files_reveal_in_finder,
     files_search_files,
     files_set_tags,
+    recent_files_and_locations,
 )
 from apple_files_mcp.tools import mcp as files_server
 from apple_mail_mcp import config as mail_config
@@ -565,15 +567,40 @@ def _load_json_resource(resource_text: str) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {"ok": False, "message": "Resource returned a non-object payload."}
 
 
+def _error_payload(exc: Exception) -> dict[str, Any]:
+    return {"ok": False, "error_code": exc.__class__.__name__, "message": str(exc)}
+
+
 def _safe_resource_call(loader: Callable[[], str]) -> dict[str, Any]:
     try:
         return _load_json_resource(loader())
     except Exception as exc:
-        return {
-            "ok": False,
-            "error_code": exc.__class__.__name__,
-            "message": str(exc),
-        }
+        return _error_payload(exc)
+
+
+# Enough to read the slow apps (Mail, Notes and Files) beside the quick ones.
+_READERS = 4
+
+
+def _read_together(sources: dict[str, Callable[[], Any]]) -> dict[str, Any]:
+    """Read independent sources at the same time. A source that raises gives an error payload.
+
+    Each name starts with an app. Sources of one app are read one after another, because an app
+    that several scripts control at once gets slow or fails. List the slowest apps first.
+    """
+    apps: dict[str, list[str]] = {}
+    for name in sources:
+        apps.setdefault(name.split("_", 1)[0], []).append(name)
+
+    def read(name: str) -> Any:
+        try:
+            return sources[name]()
+        except Exception as exc:
+            return _error_payload(exc)
+
+    with ThreadPoolExecutor(max_workers=_READERS) as pool:
+        parts = pool.map(lambda names: {name: read(name) for name in names}, apps.values())
+        return {name: result for part in parts for name, result in part.items()}
 
 
 def _coerce_int_arg(name: str, value: int | str, *, minimum: int | None = None) -> int:
@@ -1151,19 +1178,23 @@ async def _notify_apple_resource_updates(ctx: Context | None, *uris: str, list_c
         await notify_resources_changed(ctx)
 
 
-def _domain_health() -> dict[str, dict[str, Any]]:
+def _health_sources() -> dict[str, Callable[[], Any]]:
     return {
-        "mail": _to_jsonable(mail_health()),
-        "calendar": _to_jsonable(calendar_health()),
-        "reminders": _to_jsonable(reminders_health()),
-        "messages": _to_jsonable(messages_health()),
-        "contacts": _to_jsonable(contacts_health()),
-        "notes": _to_jsonable(notes_health()),
-        "shortcuts": _to_jsonable(shortcuts_health()),
-        "files": _to_jsonable(files_health()),
-        "system": _to_jsonable(system_health()),
-        "maps": _to_jsonable(maps_health()),
+        "mail_health": lambda: _to_jsonable(mail_health()),
+        "calendar_health": lambda: _to_jsonable(calendar_health()),
+        "reminders_health": lambda: _to_jsonable(reminders_health()),
+        "messages_health": lambda: _to_jsonable(messages_health()),
+        "contacts_health": lambda: _to_jsonable(contacts_health()),
+        "notes_health": lambda: _to_jsonable(notes_health()),
+        "shortcuts_health": lambda: _to_jsonable(shortcuts_health()),
+        "files_health": lambda: _to_jsonable(files_health()),
+        "system_health": lambda: _to_jsonable(system_health()),
+        "maps_health": lambda: _to_jsonable(maps_health()),
     }
+
+
+def _domain_health() -> dict[str, dict[str, Any]]:
+    return {name.removesuffix("_health"): health for name, health in _read_together(_health_sources()).items()}
 
 
 def _mailboxes_resource() -> str:
@@ -3184,6 +3215,21 @@ def apple_overview_resource() -> str:
     )
 
 
+def _today_sources() -> dict[str, Callable[[], Any]]:
+    scan = cache(recent_files_and_locations)
+    return {
+        "files_recent": lambda: _safe_resource_call(lambda: scan()[0]),
+        "files_recent_locations": lambda: _safe_resource_call(lambda: scan()[1]),
+        "notes_recent": lambda: _safe_resource_call(notes_recent_resource),
+        "calendar_today": lambda: _safe_resource_call(calendar_events_today_resource),
+        "reminders_today": lambda: _safe_resource_call(reminders_today_resource),
+        "messages_unread": lambda: _safe_resource_call(messages_unread_resource),
+        "system_status": lambda: _safe_resource_call(system_status_resource),
+        "system_context": lambda: _safe_resource_call(system_context_resource),
+        "system_settings": lambda: _safe_resource_call(system_settings_resource),
+    }
+
+
 @mcp.resource(
     "apple://today",
     name="apple_today",
@@ -3194,17 +3240,7 @@ def apple_overview_resource() -> str:
 )
 def apple_today_resource() -> str:
     return json.dumps(
-        {
-            "system_status": _safe_resource_call(system_status_resource),
-            "system_context": _safe_resource_call(system_context_resource),
-            "system_settings": _safe_resource_call(system_settings_resource),
-            "calendar_today": _safe_resource_call(calendar_events_today_resource),
-            "reminders_today": _safe_resource_call(reminders_today_resource),
-            "messages_unread": _safe_resource_call(messages_unread_resource),
-            "notes_recent": _safe_resource_call(notes_recent_resource),
-            "files_recent": _safe_resource_call(files_recent_resource),
-            "files_recent_locations": _safe_resource_call(files_recent_locations_resource),
-        },
+        _read_together(_today_sources()),
         separators=(",", ":"),
         sort_keys=True,
         default=str,
@@ -3452,6 +3488,13 @@ def _looks_like_message_address(value: str) -> bool:
     return len(digits) >= 7
 
 
+def _failure(result: Any) -> Any:
+    """The error of a source that failed, or None."""
+    if isinstance(result, dict):
+        return result if result.get("ok") is False else None
+    return result if isinstance(result, MailErrorResponse) else getattr(result, "error", None)
+
+
 def _add_failed_source(failed_sources: list[FailedSource], source: str, error: Any) -> None:
     details = _to_jsonable(error)
     failure: FailedSource = {
@@ -3490,22 +3533,11 @@ def _add_mail_gaps(failed_sources: list[FailedSource], result: MailMessageSearch
         })
 
 
-def _summarize_mail_results(query: str, limit: int, failed_sources: list[FailedSource] | None = None) -> list[MailHighlight]:
-    """Unread matches first, with some from every account that has any, then the newest read ones."""
-    failed_sources = [] if failed_sources is None else failed_sources
-    unread = _mail_search_messages(query=query, unread_only=True, limit=limit, each_account=True)
-    if isinstance(unread, MailErrorResponse):
-        _add_failed_source(failed_sources, "mail", unread)
-        return [{"error": unread.message}]
-    _add_mail_gaps(failed_sources, unread)
-    found = list(unread.results)
-    if len(found) < limit:
-        recent = _mail_search_messages(query=query, limit=limit)
-        if isinstance(recent, MailErrorResponse):
-            _add_failed_source(failed_sources, "mail", recent)
-        else:
-            _add_mail_gaps(failed_sources, recent)
-            found += [item for item in recent.results if item.is_read][: limit - len(found)]
+def _mail_highlights(found: Any, failed_sources: list[FailedSource]) -> list[MailHighlight]:
+    if failure := _failure(found):
+        _add_failed_source(failed_sources, "mail", failure)
+        return [{"error": _to_jsonable(failure)["message"]}]
+    _add_mail_gaps(failed_sources, found)
     return [
         {
             "message_id": item.message_id,
@@ -3515,8 +3547,12 @@ def _summarize_mail_results(query: str, limit: int, failed_sources: list[FailedS
             "mailbox": item.mailbox,
             "unread": not item.is_read,
         }
-        for item in found
+        for item in found.results
     ]
+
+
+def _search_highlights(query: str, limit: int) -> MailMessageSearchResponse | MailErrorResponse:
+    return _mail_search_messages(query=query, limit=limit, unread_first=True)
 
 
 _BRIEF_ROWS = 10
@@ -3539,13 +3575,8 @@ def _brief_row(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
     return brief
 
 
-def _brief_today() -> dict[str, Any]:
-    today: dict[str, Any] = {
-        "calendar_today": _safe_resource_call(calendar_events_today_resource),
-        "reminders_today": _safe_resource_call(reminders_today_resource),
-        "messages_unread": _safe_resource_call(messages_unread_resource),
-        "notes_recent": _safe_resource_call(notes_recent_resource),
-    }
+def _brief_today(read: dict[str, Any]) -> dict[str, Any]:
+    today = {section: read[section] for section in _BRIEF_FIELDS}
     for section, (rows, fields) in _BRIEF_FIELDS.items():
         if today[section].get("ok") is not False:
             today[section][rows] = [_brief_row(row, fields) for row in today[section].get(rows, [])[:_BRIEF_ROWS]]
@@ -3553,14 +3584,17 @@ def _brief_today() -> dict[str, Any]:
 
 
 def _build_daily_briefing_payload(mail_query: str, mail_limit: int, brief: bool = False) -> DailyBriefing:
-    today = _brief_today() if brief else json.loads(apple_today_resource())
-    health = {} if brief else json.loads(apple_overview_resource())["health"]
+    sources = {name: source for name, source in _today_sources().items() if name in _BRIEF_FIELDS or not brief}
+    health = {} if brief else _health_sources()
+    read = _read_together({"mail": lambda: _search_highlights(mail_query, mail_limit), **sources, **health})
+    # In the order of apple://today and apple://overview.
+    today = _brief_today(read) if brief else json.loads(json.dumps({name: read[name] for name in sources}, sort_keys=True, default=str))
     failed_sources: list[FailedSource] = []
     for section, payload in today.items():
         if payload.get("ok") is False:
             _add_failed_source(failed_sources, section.split("_", 1)[0], payload)
     _add_unread_calendars(failed_sources, today["calendar_today"].get("unread_calendars"))
-    mail_highlights = _summarize_mail_results(mail_query, mail_limit, failed_sources)
+    mail_highlights = _mail_highlights(read["mail"], failed_sources)
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "kind": "daily_briefing",
@@ -3569,32 +3603,33 @@ def _build_daily_briefing_payload(mail_query: str, mail_limit: int, brief: bool 
         "today": today,
         "focus": today.get("system_context", {}).get("focus"),
         "mail_highlights": mail_highlights,
-        "domain_health": health,
+        "domain_health": json.loads(json.dumps({name.removesuffix("_health"): read[name] for name in health}, sort_keys=True, default=str)),
     }
 
 
 def _build_weekly_briefing_payload(days: int, mail_query: str, mail_limit: int) -> WeeklyBriefing:
     start = datetime.now().astimezone()
-    upcoming = calendar_list_events(
-        start_iso=start.isoformat(),
-        end_iso=(start + timedelta(days=days)).isoformat(),
-    )
-    reminders = reminders_list_reminders(limit=25, include_completed=False)
+    read = _read_together({
+        "mail": lambda: _search_highlights(mail_query, mail_limit),
+        "calendar": lambda: calendar_list_events(start_iso=start.isoformat(), end_iso=(start + timedelta(days=days)).isoformat()),
+        "reminders": lambda: reminders_list_reminders(limit=25, include_completed=False),
+        "system": lambda: _safe_resource_call(system_context_resource),
+    })
+    upcoming, reminders, system_context = read["calendar"], read["reminders"], read["system"]
     failed_sources: list[FailedSource] = []
     calendar_payload: list[dict[str, Any]] = []
-    if isinstance(upcoming, CalendarErrorResponse):
-        _add_failed_source(failed_sources, "calendar", upcoming.error)
+    if failure := _failure(upcoming):
+        _add_failed_source(failed_sources, "calendar", failure)
     else:
         calendar_payload = [event.model_dump(mode="json") for event in upcoming.events]
         # Older Apple-Calendar-MCP versions do not report this.
         _add_unread_calendars(failed_sources, getattr(upcoming, "unread_calendars", None))
     reminders_payload: list[dict[str, Any]] = []
-    if isinstance(reminders, RemindersErrorResponse):
-        _add_failed_source(failed_sources, "reminders", reminders.error)
+    if failure := _failure(reminders):
+        _add_failed_source(failed_sources, "reminders", failure)
     else:
         reminders_payload = [item.model_dump(mode="json") for item in reminders.reminders]
-    mail_highlights = _summarize_mail_results(mail_query, mail_limit, failed_sources)
-    system_context = _safe_resource_call(system_context_resource)
+    mail_highlights = _mail_highlights(read["mail"], failed_sources)
     if system_context.get("ok") is False:
         _add_failed_source(failed_sources, "system", system_context)
     return {
@@ -3611,15 +3646,19 @@ def _build_weekly_briefing_payload(days: int, mail_query: str, mail_limit: int) 
 
 
 def _build_triage_payload(mail_query: str, mail_limit: int, conversation_limit: int) -> CommunicationsTriage:
-    unread_messages = json.loads(messages_unread_resource())
+    read = _read_together({
+        "mail": lambda: _search_highlights(mail_query, mail_limit),
+        "messages_unread": lambda: json.loads(messages_unread_resource()),
+        "messages_recent": lambda: messages_list_conversations(limit=conversation_limit, offset=0),
+    })
+    unread_messages, conversations = read["messages_unread"], read["messages_recent"]
     failed_sources: list[FailedSource] = []
     if unread_messages.get("ok") is False:
         _add_failed_source(failed_sources, "messages", unread_messages)
-    mail_hits = _summarize_mail_results(mail_query, mail_limit, failed_sources)
-    conversations = messages_list_conversations(limit=conversation_limit, offset=0)
+    mail_hits = _mail_highlights(read["mail"], failed_sources)
     conversations_payload: list[dict[str, Any]] = []
-    if isinstance(conversations, MessagesErrorResponse):
-        _add_failed_source(failed_sources, "messages", conversations.error)
+    if failure := _failure(conversations):
+        _add_failed_source(failed_sources, "messages", failure)
     else:
         conversations_payload = [item.model_dump(mode="json") for item in conversations.conversations]
     return {

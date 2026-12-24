@@ -457,11 +457,12 @@ class AppleMailBridge:
         recipient: str | None = None,
         since: float | None = None,
         before: float | None = None,
-        each_account: bool = False,
+        unread_first: bool = False,
     ) -> MessagePage:
         """Return the newest matches from every mailbox searched. Without a limit, any gap is an error.
 
-        ``each_account`` keeps the newest match of every account, as far as the limit allows.
+        ``unread_first`` returns unread matches, with the newest one of every account as far as the
+        limit allows, and then the newest read ones.
         """
         query = "" if query.strip() in {"*", "%"} else query
         if limit is None and not query.strip():
@@ -528,10 +529,11 @@ class AppleMailBridge:
                 found.setdefault((box["account"], apple_id), message)
         newest = sorted(found.values(), key=lambda item: item.received_at if item.received_at is not None else float("-inf"), reverse=True)
         chosen = newest[:limit]
-        if each_account:
-            first = {item.account: item.message_id for item in reversed(newest)}
-            kept = {item.message_id for item in sorted(newest, key=lambda item: first[item.account] != item.message_id)[:limit]}
-            chosen = [item for item in newest if item.message_id in kept]
+        if unread_first:
+            unread = [item for item in newest if not item.is_read]
+            first = {item.account: item.message_id for item in reversed(unread)}
+            kept = {item.message_id for item in sorted(unread, key=lambda item: first[item.account] != item.message_id)[:limit]}
+            chosen = [*(item for item in unread if item.message_id in kept), *(item for item in newest if item.is_read)][:limit]
         page = MessagePage(chosen)
         page.has_more = len(newest) > len(page)
         page.gaps = tuple(_group_gaps(gaps) if mailbox == ALL_MAILBOXES else gaps)

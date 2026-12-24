@@ -122,3 +122,19 @@ def test_no_answer_when_events_could_be_missing(helper) -> None:
 def test_bad_daily_hours_are_explained(helper, hours) -> None:
     error = tools.calendar_find_free_time("2026-03-02T09:00:00", "2026-03-02T12:00:00", 30, daily_hours=hours).error
     assert error.error_code == "INVALID_INPUT" and "daily_hours" in error.message
+
+
+def test_query_finds_an_event_behind_more_than_the_helper_returns_at_once(helper) -> None:
+    start = datetime.fromisoformat("2026-03-02T00:00:00-06:00")
+    for index in range(1200):
+        begins = start + timedelta(hours=index)
+        helper.events.append(event(begins.isoformat(), (begins + timedelta(hours=1)).isoformat()))
+    helper.events[1100] |= {"title": "Dentist", "location": "Main Street", "notes": "Bring the CARD"}
+    window = (start.isoformat(), (start + timedelta(days=366)).isoformat())
+
+    def found(query: str) -> list[str]:
+        return [item.title for item in tools.calendar_list_events(*window, query=query, limit=1).events]
+
+    assert found("DENTIST") == found("card main dentist") == ["Dentist"]
+    assert found("dentist airport") == []
+    assert found(" ") == ["T"]

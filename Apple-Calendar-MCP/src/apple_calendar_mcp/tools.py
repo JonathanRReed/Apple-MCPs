@@ -265,12 +265,14 @@ def _visible_calendars() -> list[CalendarInfo]:
     return [calendar for calendar in _bridge().list_calendars() if not allowed or calendar.name in allowed]
 
 
-def _list_visible_events(start_iso: str, end_iso: str, calendar_id: str | None = None, limit: int = 100) -> tuple[list[EventSummary], list[str]]:
+def _list_visible_events(
+    start_iso: str, end_iso: str, calendar_id: str | None = None, limit: int = 100, query: str | None = None,
+) -> tuple[list[EventSummary], list[str]]:
     """Visible events, and the names of calendars that could not be read."""
     allowed = load_settings().allowed_calendars
     bridge = _bridge()
     if not allowed:
-        events = bridge.list_events(start_iso, end_iso, calendar_id=calendar_id, limit=limit)
+        events = bridge.list_events(start_iso, end_iso, calendar_id=calendar_id, limit=limit, query=query)
         return events, bridge.unread_calendars
 
     calendars = _visible_calendars()
@@ -285,7 +287,7 @@ def _list_visible_events(start_iso: str, end_iso: str, calendar_id: str | None =
     events = [
         event
         for calendar in calendars
-        for event in bridge.list_events(start_iso, end_iso, calendar_id=calendar.calendar_id, limit=limit)
+        for event in bridge.list_events(start_iso, end_iso, calendar_id=calendar.calendar_id, limit=limit, query=query)
         if event.calendar_name in allowed
     ]
     # With an allowlist each calendar is read on its own, and one that fails raises.
@@ -430,7 +432,7 @@ def calendar_list_calendars() -> CalendarListResponse | ErrorResponse:
 
 @mcp.tool(
     title="List Events",
-    description="List calendar events in a time window, optionally filtered to one calendar. Use calendar_id from calendar_list_calendars. Listing through native EventKit returns native event IDs for full alarm edits.",
+    description="List calendar events in a time window, optionally filtered to one calendar or by text. To find when something is, such as a dentist appointment, pass query with a window of up to 366 days. Use calendar_id from calendar_list_calendars. Listing through native EventKit returns native event IDs for full alarm edits.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -439,12 +441,13 @@ def calendar_list_events(
     end_iso: Annotated[str, Field(description=f"End of the time window; must be later than start_iso. {_ISO_DATETIME}")],
     calendar_id: Annotated[str | None, Field(description=_CALENDAR_ID_DESCRIPTION)] = None,
     limit: Annotated[int | str, Field(description=_LIMIT_DESCRIPTION)] = 100,
+    query: Annotated[str | None, Field(description="Only return events with all of these words in the title, location or notes, such as dentist.")] = None,
 ) -> EventListResponse | ErrorResponse:
     try:
         limit_value = _coerce_int_arg("limit", limit, minimum=1, maximum=MAX_LIST_EVENTS_LIMIT)
         ensure_action_allowed("calendar_list_events", _calendar_name_from_id(calendar_id))
         start_value, end_value = _validate_time_window(start_iso, end_iso, max_span=timedelta(days=MAX_LIST_WINDOW_DAYS))
-        events, unread = _list_visible_events(start_value, end_value, calendar_id=calendar_id, limit=limit_value)
+        events, unread = _list_visible_events(start_value, end_value, calendar_id=calendar_id, limit=limit_value, query=query)
         return EventListResponse(events=events, count=len(events), unread_calendars=unread)
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)

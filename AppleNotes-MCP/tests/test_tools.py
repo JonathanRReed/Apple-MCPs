@@ -132,3 +132,23 @@ def test_list_folders_accepts_string_limit_and_offset(monkeypatch) -> None:
 
 def teardown_function() -> None:
     load_settings.cache_clear()
+
+
+def test_note_text_and_pictures_can_be_left_out(monkeypatch) -> None:
+    class LongNote(FakeBridge):
+        def list_notes(self, account_name=None, folder_id=None):
+            note = super().list_notes(account_name, folder_id)[0]
+            note.body_html = '<div>Map <img alt="a" src="data:image/png;base64,AAAA"> and <a href="https://example.com">link</a></div>'
+            return [note]
+
+        def search_notes(self, **kwargs):
+            return self.list_notes()
+
+    monkeypatch.setattr(tools, "_bridge", LongNote)
+    for call in (tools.notes_list_notes, lambda **kwargs: tools.notes_search_notes("visit", **kwargs)):
+        assert [call(text_limit=limit).notes[0].plaintext for limit in (None, 6, 0)] == ["Places to visit", "Places", ""]
+        assert call(text_limit=0).notes[0].preview == "Places to visit"
+    assert "base64,AAAA" in tools.notes_get_note("note-1").note.body_html
+    assert tools.notes_get_note("note-1", include_images=False).note.body_html == (
+        '<div>Map <img alt="a" src="omitted"> and <a href="https://example.com">link</a></div>'
+    )

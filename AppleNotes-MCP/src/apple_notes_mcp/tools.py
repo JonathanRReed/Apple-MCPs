@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Annotated
 
 from mcp.server.mcpserver import Context
@@ -40,6 +41,7 @@ _ACCOUNT_FILTER_DESCRIPTION = "Exact Notes account name from notes_list_accounts
 _FOLDER_FILTER_DESCRIPTION = "folder_id from notes_list_folders to limit results to one folder. Omit to include all folders."
 _LIMIT_DESCRIPTION = "Maximum number of results to return; must be 1 or more."
 _OFFSET_DESCRIPTION = "Number of results to skip, for paging; must be 0 or more."
+_TEXT_LIMIT_DESCRIPTION = "Cut each note's plaintext to this many characters, so long notes do not fill the reply; 0 leaves only the preview. Omit for the full text."
 _TAGS_DESCRIPTION = "Hashtags to add, without the leading #. They are written as a line of #tags at the end of the note body."
 
 SERVER_INSTRUCTIONS = (
@@ -316,12 +318,15 @@ def notes_list_notes(
     folder_id: Annotated[str | None, Field(description=_FOLDER_FILTER_DESCRIPTION)] = None,
     limit: Annotated[int | str, Field(description=_LIMIT_DESCRIPTION)] = 100,
     offset: Annotated[int | str, Field(description=_OFFSET_DESCRIPTION)] = 0,
+    text_limit: Annotated[int | None, Field(ge=0, description=_TEXT_LIMIT_DESCRIPTION)] = None,
 ) -> NoteListResponse | ErrorResponse:
     try:
         limit_value = _coerce_int_arg("limit", limit, minimum=1)
         offset_value = _coerce_int_arg("offset", offset, minimum=0)
         notes = _authorized_notes(account_name=account_name, folder_id=folder_id)
         page = notes[offset_value : offset_value + limit_value]
+        for note in page:
+            note.plaintext = note.plaintext[:text_limit]
         return NoteListResponse(notes=page, count=len(page))
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
@@ -337,9 +342,14 @@ def notes_list_notes(
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def notes_get_note(note_id: Annotated[str, Field(description=_NOTE_ID_DESCRIPTION)]) -> NoteResponse | ErrorResponse:
+def notes_get_note(
+    note_id: Annotated[str, Field(description=_NOTE_ID_DESCRIPTION)],
+    include_images: Annotated[bool, Field(description="Set false to leave picture data out of body_html. One photo can add millions of characters.")] = True,
+) -> NoteResponse | ErrorResponse:
     try:
         note = _authorized_note("notes_get_note", note_id)
+        if not include_images:
+            note.body_html = re.sub(r'\bsrc="data:[^"]*"', 'src="omitted"', note.body_html)
         return NoteResponse(note=note)
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
@@ -359,6 +369,7 @@ def notes_search_notes(
     folder_id: Annotated[str | None, Field(description=_FOLDER_FILTER_DESCRIPTION)] = None,
     limit: Annotated[int | str, Field(description=_LIMIT_DESCRIPTION)] = 25,
     offset: Annotated[int | str, Field(description=_OFFSET_DESCRIPTION)] = 0,
+    text_limit: Annotated[int | None, Field(ge=0, description=_TEXT_LIMIT_DESCRIPTION)] = None,
 ) -> NoteListResponse | ErrorResponse:
     try:
         limit_value = _coerce_int_arg("limit", limit, minimum=1)
@@ -367,6 +378,8 @@ def notes_search_notes(
         _authorize_note_query("notes_search_notes", account_name, folder_id)
         notes = _visible_notes(_bridge().search_notes(query=query, account_name=account_name, folder_id=folder_id, limit=None))
         page = notes[offset_value : offset_value + limit_value]
+        for note in page:
+            note.plaintext = note.plaintext[:text_limit]
         return NoteListResponse(notes=page, count=len(page))
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)

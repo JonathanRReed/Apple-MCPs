@@ -4,7 +4,9 @@ import os
 import subprocess
 import sys
 import sysconfig
+import time
 from pathlib import Path
+from threading import Barrier, Lock
 from types import SimpleNamespace
 
 import pytest
@@ -1251,47 +1253,9 @@ def test_summarize_mail_results_maps_is_read_to_unread(monkeypatch) -> None:
     )
     monkeypatch.setattr(tools, "_mail_search_messages", lambda **_: MessageSearchResponse(results=[summary], count=1))
 
-    assert tools._summarize_mail_results("*", 5) == [
+    assert tools._mail_highlights(tools._search_highlights("*", 5), []) == [
         {"message_id": "m1", "subject": "Hi", "sender": "a@example.com", "date_received": "2026-10-21", "mailbox": "Inbox", "unread": True}
     ]
-
-
-def _mail(number: int, *, read: bool, account: str = "Home"):
-    from apple_mail_mcp.models import MessageSummary
-
-    return MessageSummary(message_id=f"m{number}", subject="", sender="", date_received="", mailbox="INBOX", account=account, is_read=read, preview="")
-
-
-def test_mail_highlights_put_unread_mail_first_and_fill_up_with_the_rest(monkeypatch) -> None:
-    calls = []
-
-    def search(**arguments):
-        calls.append(arguments)
-        found = [_mail(1, read=False), _mail(2, read=False, account="Work")]
-        if not arguments.get("unread_only"):
-            found = [_mail(3, read=True), found[0], _mail(4, read=True)]
-        return MessageSearchResponse(results=found, count=len(found))
-
-    monkeypatch.setattr(tools, "_mail_search_messages", search)
-
-    assert [item["message_id"] for item in tools._summarize_mail_results("report", 3)] == ["m1", "m2", "m3"]
-    assert [(call["query"], call["limit"]) for call in calls] == [("report", 3)] * 2
-    assert calls[0]["each_account"] is True
-
-    calls.clear()
-    assert [item["message_id"] for item in tools._summarize_mail_results("*", 2)] == ["m1", "m2"]
-    assert len(calls) == 1, "enough unread mail needs no second search"
-
-
-def test_mail_highlights_keep_unread_mail_when_the_second_search_fails(monkeypatch) -> None:
-    from apple_mail_mcp.models import ErrorResponse as MailErrorResponse
-
-    monkeypatch.setattr(tools, "_mail_search_messages", lambda **arguments: MessageSearchResponse(results=[_mail(1, read=False)], count=1) if arguments.get("unread_only")
-                        else MailErrorResponse(ok=False, error_code="MESSAGE_SEARCH_FAILED", message="Mail timed out."))
-    failed: list[dict[str, object]] = []
-
-    assert [item["message_id"] for item in tools._summarize_mail_results("*", 5, failed)] == ["m1"]
-    assert [item["message"] for item in failed] == ["Mail timed out."]
 
 
 def test_summarize_mail_results_reports_mail_error(monkeypatch) -> None:
@@ -1299,7 +1263,7 @@ def test_summarize_mail_results_reports_mail_error(monkeypatch) -> None:
 
     monkeypatch.setattr(tools, "_mail_search_messages", lambda **_: MailErrorResponse(ok=False, error_code="MAIL_UNAVAILABLE", message="Mail is not running."))
 
-    assert tools._summarize_mail_results("*", 5) == [{"error": "Mail is not running."}]
+    assert tools._mail_highlights(tools._search_highlights("*", 5), []) == [{"error": "Mail is not running."}]
 
 
 @pytest.fixture
@@ -1317,10 +1281,11 @@ def briefing_sources(monkeypatch):
     monkeypatch.setattr(tools, "messages_list_conversations", lambda limit, offset: ConversationListResponse(conversations=[], count=0))
     for name in (
         "system_status_resource", "system_context_resource", "system_settings_resource", "calendar_events_today_resource",
-        "reminders_today_resource", "messages_unread_resource", "notes_recent_resource", "files_recent_resource", "files_recent_locations_resource",
+        "reminders_today_resource", "messages_unread_resource", "notes_recent_resource",
     ):
         monkeypatch.setattr(tools, name, lambda: "{}")
-    monkeypatch.setattr(tools, "apple_overview_resource", lambda: json.dumps({"health": {}}))
+    monkeypatch.setattr(tools, "recent_files_and_locations", lambda: ("{}", "{}"))
+    monkeypatch.setattr(tools, "_health_sources", dict)
 
 
 _BRIEFINGS = ["apple_generate_daily_briefing", "apple_generate_weekly_briefing", "apple_triage_communications_task"]
@@ -1332,6 +1297,56 @@ def test_briefing_with_every_source_is_not_marked_incomplete(briefing_sources, t
 
     assert payload["failed_sources"] == []
     assert "ncomplete" not in payload["summary"]
+
+
+def test_sources_are_read_together_but_one_app_is_never_read_twice_at_once() -> None:
+    together = Barrier(2, timeout=5)
+    in_notes = Lock()
+
+    def mail() -> str:
+        together.wait()  # breaks unless Notes is read at the same time
+        raise RuntimeError("Mail is down")
+
+    def notes_recent() -> str:
+        with in_notes:
+            together.wait()
+            time.sleep(0.05)
+            return "recent"
+
+    def notes_health() -> str:
+        assert in_notes.acquire(blocking=False), "two reads of Notes at once"
+        in_notes.release()
+        return "health"
+
+    read = tools._read_together({"mail": mail, "notes_recent": notes_recent, "files": lambda: "files", "notes_health": notes_health})
+
+    assert read == {
+        "mail": {"ok": False, "error_code": "RuntimeError", "message": "Mail is down"},
+        "notes_recent": "recent", "notes_health": "health", "files": "files",
+    }
+
+
+@pytest.mark.parametrize("tool_name", _BRIEFINGS)
+def test_a_source_that_raises_is_named_and_the_others_are_kept(monkeypatch, briefing_sources, tool_name) -> None:
+    def broken(**_):
+        raise RuntimeError("Mail is down")
+
+    monkeypatch.setattr(tools, "_mail_search_messages", broken)
+
+    payload = getattr(tools, tool_name)()
+
+    assert [(item["source"], item["message"]) for item in payload["failed_sources"]] == [("mail", "Mail is down")]
+    assert payload.get("mail_highlights", payload.get("mail")) == [{"error": "Mail is down"}]
+
+
+def test_daily_briefing_scans_recent_files_once(monkeypatch, briefing_sources) -> None:
+    scans = []
+    monkeypatch.setattr(tools, "recent_files_and_locations", lambda: scans.append(1) or ('{"files": []}', '{"locations": []}'))
+
+    today = tools.apple_generate_daily_briefing()["today"]
+
+    assert (today["files_recent"], today["files_recent_locations"], len(scans)) == ({"files": []}, {"locations": []}, 1)
+    assert list(today) == sorted(today)
 
 
 def test_weekly_briefing_leaves_out_completed_reminders(briefing_sources) -> None:
@@ -1370,7 +1385,7 @@ def test_brief_daily_briefing_keeps_what_needs_attention_and_probes_nothing_else
     def unexpected() -> str:
         raise AssertionError("read a section the short briefing leaves out")
 
-    for name in ("apple_overview_resource", "files_recent_resource", "files_recent_locations_resource", "system_settings_resource", "system_status_resource"):
+    for name in ("_health_sources", "recent_files_and_locations", "system_settings_resource", "system_status_resource"):
         monkeypatch.setattr(tools, name, unexpected)
     people = [{"handle_id": str(number), "address": f"+1555000{number}", "display_name": "Ann" if number == 0 else None} for number in range(5)]
     chats = [{"chat_id": str(number), "guid": "g", "display_name": None, "participants": people, "unread_count": 1, "last_message_preview": "x" * 500} for number in range(30)]

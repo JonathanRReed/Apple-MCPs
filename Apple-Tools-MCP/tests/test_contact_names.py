@@ -312,7 +312,7 @@ def test_the_briefing_and_triage_name_who_sent_unread_messages(monkeypatch) -> N
 
     monkeypatch.setattr(tools, "_CONTACT_NAMES", ContactNameResolver(FakeContacts()))
     monkeypatch.setattr(tools, "_messages_list_conversations", unread)
-    monkeypatch.setattr(tools, "_summarize_mail_results", lambda *_: [])
+    monkeypatch.setattr(tools, "_search_highlights", lambda *_: MailMessageSearchResponse())
 
     for payload in (json.loads(tools.messages_unread_resource()), tools._build_triage_payload("*", 5, 5)["messages_unread"]):
         assert payload["count"] == 1
@@ -338,7 +338,7 @@ def test_the_short_briefing_names_senders_and_reads_unread_mail_from_every_accou
 
     assert (unread["conversations"][0]["display_name"], unread["conversations"][0]["participants"]) == ("Michael", ["Michael"])
     assert unread["contact_names_status"] == "ok"
-    assert searches[0]["unread_only"] and searches[0]["each_account"]
+    assert len(searches) == 1 and searches[0]["unread_first"]
 
 
 def test_unread_messages_keep_their_error_when_history_cannot_be_read(monkeypatch) -> None:

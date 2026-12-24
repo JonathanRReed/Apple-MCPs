@@ -198,16 +198,18 @@ def test_the_newest_messages_of_every_account_are_merged(fake_mail) -> None:
     assert (result.count, result.has_more, result.partial, result.not_searched) == (6, True, False, [])
 
 
-def test_each_account_keeps_its_newest_message_within_the_limit(fake_mail) -> None:
-    busy = [message(number, 1000 - number) for number in range(1, 9)]
-    bridge, _ = fake_mail([box("Work", "INBOX", busy), box("Home", "INBOX", [message(21, 50), message(22, 40)]), box("Club", "INBOX", [message(31, 30)])], accounts=("Work", "Home", "Club"))
+def test_unread_first_keeps_the_newest_of_each_account_and_fills_up_with_read_mail_in_one_read(fake_mail) -> None:
+    busy = [message(number, 1000 - number, read=False) for number in range(1, 9)] + [message(9, 2000), message(10, 5)]
+    bridge, reads = fake_mail([box("Work", "INBOX", busy), box("Home", "INBOX", [message(21, 50, read=False), message(22, 40, read=False)]), box("Club", "INBOX", [message(31, 30, read=False)])], accounts=("Work", "Home", "Club"))
 
     def search(limit: int):
-        return mail_search_messages("*", limit=limit, each_account=True, bridge=bridge, settings=Settings())
+        return mail_search_messages("*", limit=limit, unread_first=True, bridge=bridge, settings=Settings())
 
     assert ids(search(5)) == [1, 2, 3, 21, 31]
     assert ids(search(2)) == [1, 21], "with more accounts than room, the ones with the newest mail"
     assert search(5).has_more is True
+    assert ids(search(13)) == [1, 2, 3, 4, 5, 6, 7, 8, 21, 22, 31, 9, 10]
+    assert len(reads) == 4, "one read of Mail for each search"
 
 
 def test_everything_that_fits_leaves_nothing_more(fake_mail) -> None:

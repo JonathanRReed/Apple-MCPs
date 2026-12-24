@@ -1206,7 +1206,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
         title="Search Mail",
         description=(
             "Search Apple Mail and return the newest matches first, merged across accounts. All filters must match. "
-            "Omit mailbox to search every account's inbox. Message bodies are not searched. "
+            "Omit mailbox to search every account's inbox. Message bodies are not searched, and results hold only the subject: open a message with mail_get_message before saying what it asks. "
             "If partial is true, messages can be missing: not_searched says where and what to do."
         ),
         annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),

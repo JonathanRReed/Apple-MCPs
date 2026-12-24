@@ -63,7 +63,7 @@ class AppleToolsServer(AppleMCPServer):
             return
         if self._runs_by_name:
             self._add_runners()
-            self._listed = _ALWAYS_LISTED | {_RUN_READ, _RUN}
+            self._listed = _ALWAYS_LISTED | {_RUN_READ, _RUN, "apple_generate_daily_briefing"}
             # First, because clients cut long instructions at the end.
             self._lowlevel_server.instructions = _SEARCH_INSTRUCTIONS + (self._lowlevel_server.instructions or "")
             return

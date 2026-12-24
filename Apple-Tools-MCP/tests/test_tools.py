@@ -1339,6 +1339,18 @@ def test_a_source_that_raises_is_named_and_the_others_are_kept(monkeypatch, brie
     assert payload.get("mail_highlights", payload.get("mail")) == [{"error": "Mail is down"}]
 
 
+@pytest.mark.parametrize("tool_name", _BRIEFINGS)
+def test_a_briefing_says_that_unread_mail_still_has_to_be_opened(monkeypatch, briefing_sources, tool_name) -> None:
+    from apple_mail_mcp.models import MessageSummary
+
+    mail = [MessageSummary(message_id=str(number), subject="Re: Budget", sender="", date_received="", mailbox="INBOX", account="Work", is_read=number == 3, preview="") for number in (1, 2, 3)]
+    monkeypatch.setattr(tools, "_mail_search_messages", lambda **_: MessageSearchResponse(results=mail, count=3))
+
+    assert "Open the unread ones (2) with mail_get_message" in getattr(tools, tool_name)()["summary"]
+    monkeypatch.setattr(tools, "_mail_search_messages", lambda **_: MessageSearchResponse(results=mail[2:], count=1))
+    assert "mail_get_message" not in getattr(tools, tool_name)()["summary"]
+
+
 def test_daily_briefing_scans_recent_files_once(monkeypatch, briefing_sources) -> None:
     scans = []
     monkeypatch.setattr(tools, "recent_files_and_locations", lambda: scans.append(1) or ('{"files": []}', '{"locations": []}'))

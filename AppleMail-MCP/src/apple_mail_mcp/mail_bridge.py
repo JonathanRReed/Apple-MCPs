@@ -548,7 +548,8 @@ class AppleMailBridge:
         page.gaps = tuple(_group_gaps(gaps) if mailbox == ALL_MAILBOXES else gaps)
         return page
 
-    def get_message(self, message_id: str, body_offset: int = 0) -> MessageRecord:
+    def get_message(self, message_id: str, body_offset: int | None = None) -> MessageRecord:
+        """Read a message. With body_offset, body_text is one page from there; without it, the whole body."""
         account, mailbox, apple_id = decode_message_id(message_id)
         raw = self._run_script("get_message.applescript", [account, mailbox, apple_id])
         rows = _split_records(raw)
@@ -561,8 +562,8 @@ class AppleMailBridge:
 
         account_name, mailbox_name, apple_id, subject, sender, to_raw, cc_raw, date_received, is_read, body_text, attachments_raw = row[:11]
         restored_body_text = _restore_text(body_text)
-        body_page = restored_body_text[body_offset : body_offset + BODY_PAGE_CHARACTERS]
-        next_offset = body_offset + len(body_page)
+        body_page = restored_body_text if body_offset is None else restored_body_text[body_offset : body_offset + BODY_PAGE_CHARACTERS]
+        next_offset = (body_offset or 0) + len(body_page)
         truncated = next_offset < len(restored_body_text)
         message = MessageRecord(
             message_id=encode_message_id(_restore_text(account_name), _restore_text(mailbox_name), apple_id),

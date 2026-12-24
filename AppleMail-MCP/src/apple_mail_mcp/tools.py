@@ -243,7 +243,7 @@ def mail_search_messages_tool(
     return MessageSearchResponse(results=page, count=len(page), has_more=page.has_more, partial=bool(page.gaps), not_searched=list(page.gaps), searched=_searched(mailbox, account, bool(page)))
 
 
-def mail_get_message_tool(bridge: AppleMailBridge, message_id: str, body_offset: int = 0) -> MessageRecord:
+def mail_get_message_tool(bridge: AppleMailBridge, message_id: str, body_offset: int | None = None) -> MessageRecord:
     return bridge.get_message(message_id, body_offset=body_offset)
 
 
@@ -828,12 +828,13 @@ def mail_search_messages(
 
 def mail_get_message(
     message_id: str,
-    body_offset: int | str = 0,
+    body_offset: int | str | None = None,
     *,
     bridge: AppleMailBridge | None = None,
 ) -> MessageRecord | ErrorResponse:
     try:
-        offset = _coerce_int_arg("body_offset", body_offset, minimum=0)
+        # apple-tools-mcp 1.3.0 can run with this package and has no body_offset to read on with, so it gets the whole body.
+        offset = None if body_offset is None else _coerce_int_arg("body_offset", body_offset, minimum=0)
         return mail_get_message_tool(bridge or AppleMailBridge(), message_id=message_id, body_offset=offset)
     except ValueError as exc:
         return _invalid_input(exc)

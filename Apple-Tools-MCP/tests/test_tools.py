@@ -246,6 +246,15 @@ def test_contact_with_more_than_one_plausible_match_is_refused(monkeypatch, tmp_
     assert not isinstance(unique, tools.ContactResponse)
 
 
+def test_an_ambiguous_recipient_error_names_the_candidates(monkeypatch, tmp_path) -> None:
+    _stub_address_book(monkeypatch, tmp_path, ("Johnny Smith", "+15555550100"), ("Ann Johnson", "+15555550101"))
+
+    for result in (tools.apple_prepare_communication("John"), tools.apple_prepare_unique_contact("John")):
+        assert result.error.error_code == "AMBIGUOUS_CONTACT"
+        assert "Johnny Smith" in result.error.message
+        assert "Ann Johnson" in result.error.message
+
+
 def _stub_notes_folders(monkeypatch, tmp_path) -> list[str]:
     """Notes with one account and no folders; returns the names of folders created through the tool."""
     monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
@@ -1240,17 +1249,55 @@ def test_summarize_mail_results_maps_is_read_to_unread(monkeypatch) -> None:
         message_id="m1", subject="Hi", sender="a@example.com", date_received="2026-10-21",
         mailbox="Inbox", account="iCloud", is_read=False, preview="",
     )
-    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: MessageSearchResponse(results=[summary], count=1))
+    monkeypatch.setattr(tools, "_mail_search_messages", lambda **_: MessageSearchResponse(results=[summary], count=1))
 
     assert tools._summarize_mail_results("*", 5) == [
         {"message_id": "m1", "subject": "Hi", "sender": "a@example.com", "date_received": "2026-10-21", "mailbox": "Inbox", "unread": True}
     ]
 
 
+def _mail(number: int, *, read: bool, account: str = "Home"):
+    from apple_mail_mcp.models import MessageSummary
+
+    return MessageSummary(message_id=f"m{number}", subject="", sender="", date_received="", mailbox="INBOX", account=account, is_read=read, preview="")
+
+
+def test_mail_highlights_put_unread_mail_first_and_fill_up_with_the_rest(monkeypatch) -> None:
+    calls = []
+
+    def search(**arguments):
+        calls.append(arguments)
+        found = [_mail(1, read=False), _mail(2, read=False, account="Work")]
+        if not arguments.get("unread_only"):
+            found = [_mail(3, read=True), found[0], _mail(4, read=True)]
+        return MessageSearchResponse(results=found, count=len(found))
+
+    monkeypatch.setattr(tools, "_mail_search_messages", search)
+
+    assert [item["message_id"] for item in tools._summarize_mail_results("report", 3)] == ["m1", "m2", "m3"]
+    assert [(call["query"], call["limit"]) for call in calls] == [("report", 3)] * 2
+    assert calls[0]["each_account"] is True
+
+    calls.clear()
+    assert [item["message_id"] for item in tools._summarize_mail_results("*", 2)] == ["m1", "m2"]
+    assert len(calls) == 1, "enough unread mail needs no second search"
+
+
+def test_mail_highlights_keep_unread_mail_when_the_second_search_fails(monkeypatch) -> None:
+    from apple_mail_mcp.models import ErrorResponse as MailErrorResponse
+
+    monkeypatch.setattr(tools, "_mail_search_messages", lambda **arguments: MessageSearchResponse(results=[_mail(1, read=False)], count=1) if arguments.get("unread_only")
+                        else MailErrorResponse(ok=False, error_code="MESSAGE_SEARCH_FAILED", message="Mail timed out."))
+    failed: list[dict[str, object]] = []
+
+    assert [item["message_id"] for item in tools._summarize_mail_results("*", 5, failed)] == ["m1"]
+    assert [item["message"] for item in failed] == ["Mail timed out."]
+
+
 def test_summarize_mail_results_reports_mail_error(monkeypatch) -> None:
     from apple_mail_mcp.models import ErrorResponse as MailErrorResponse
 
-    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: MailErrorResponse(ok=False, error_code="MAIL_UNAVAILABLE", message="Mail is not running."))
+    monkeypatch.setattr(tools, "_mail_search_messages", lambda **_: MailErrorResponse(ok=False, error_code="MAIL_UNAVAILABLE", message="Mail is not running."))
 
     assert tools._summarize_mail_results("*", 5) == [{"error": "Mail is not running."}]
 
@@ -1266,7 +1313,7 @@ def briefing_sources(monkeypatch):
     monkeypatch.setattr(tools, "reminders_list_reminders", lambda limit, include_completed=True: ReminderListItemsResponse(
         reminders=[item for item in reminders if include_completed or not item.completed], count=0,
     ))
-    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: MessageSearchResponse())
+    monkeypatch.setattr(tools, "_mail_search_messages", lambda **_: MessageSearchResponse())
     monkeypatch.setattr(tools, "messages_list_conversations", lambda limit, offset: ConversationListResponse(conversations=[], count=0))
     for name in (
         "system_status_resource", "system_context_resource", "system_settings_resource", "calendar_events_today_resource",
@@ -1303,7 +1350,7 @@ def test_weekly_briefing_names_the_sources_that_failed(monkeypatch, briefing_sou
     monkeypatch.setattr(tools, "reminders_list_reminders", lambda **kwargs: tools.RemindersErrorResponse(
         error=RemindersToolError(error_code="HELPER_FAILED", message="No Reminders."),
     ))
-    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: tools.MailErrorResponse(ok=False, error_code="MAIL_DOWN", message="No Mail."))
+    monkeypatch.setattr(tools, "_mail_search_messages", lambda **_: tools.MailErrorResponse(ok=False, error_code="MAIL_DOWN", message="No Mail."))
     monkeypatch.setattr(tools, "system_context_resource", context_unavailable)
 
     payload = tools.apple_generate_weekly_briefing()
@@ -1346,7 +1393,7 @@ def test_daily_briefing_names_the_sources_that_failed(monkeypatch, briefing_sour
         raise RuntimeError("no calendar")
 
     monkeypatch.setattr(tools, "calendar_events_today_resource", no_calendar)
-    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: tools.MailErrorResponse(ok=False, error_code="MAIL_DOWN", message="No Mail."))
+    monkeypatch.setattr(tools, "_mail_search_messages", lambda **_: tools.MailErrorResponse(ok=False, error_code="MAIL_DOWN", message="No Mail."))
 
     payload = tools.apple_generate_daily_briefing()
 
@@ -1370,7 +1417,7 @@ def test_briefings_name_calendars_that_could_not_be_read(monkeypatch, briefing_s
 @pytest.mark.parametrize("tool_name", _BRIEFINGS)
 def test_briefings_name_the_mail_that_could_not_be_read(monkeypatch, briefing_sources, tool_name) -> None:
     gaps = [SearchGap("Work", "INBOX", "Mail did not answer in time."), SearchGap("Home", None, "No inbox was found.")]
-    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: MessageSearchResponse(partial=True, not_searched=gaps))
+    monkeypatch.setattr(tools, "_mail_search_messages", lambda **_: MessageSearchResponse(partial=True, not_searched=gaps))
 
     payload = getattr(tools, tool_name)()
 
@@ -1397,7 +1444,7 @@ def test_triage_names_the_sources_that_failed(monkeypatch, briefing_sources) -> 
 def test_briefing_types_keep_every_field(monkeypatch, briefing_sources, tool_name, mail_works) -> None:
     message = MessageSummary("id", "Hi", "a@example.com", "2026-01-01", "INBOX", "Work", False, "Hello")
     failure = tools.MailErrorResponse(ok=False, error_code="MAIL_DOWN", message="No Mail.")
-    monkeypatch.setattr(tools, "mail_search_messages", lambda query, limit: MessageSearchResponse(results=[message]) if mail_works else failure)
+    monkeypatch.setattr(tools, "_mail_search_messages", lambda **_: MessageSearchResponse(results=[message]) if mail_works else failure)
 
     result = asyncio.run(tools.mcp.call_tool(tool_name, {}))
 

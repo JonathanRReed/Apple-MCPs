@@ -218,6 +218,7 @@ class MessageSearchResponse:
     has_more: Annotated[bool, Field(description="True if more messages matched than were returned. Raise limit, or set before to the last result's date_received_iso.")] = False
     partial: Annotated[bool, Field(description="True if part of the search did not finish, so messages can be missing. See not_searched.")] = False
     not_searched: Annotated[list[SearchGap], Field(description="Accounts and mailboxes that were not fully searched, and what to do about each.")] = field(default_factory=list)
+    searched: Annotated[str, Field(description="Which mailboxes were searched and, if nothing was found in the inboxes, where else to look.")] = ""
 
 
 @dataclass

@@ -161,3 +161,10 @@ def test_tools_that_open_things_say_so() -> None:
     assert shortcuts["shortcuts_view_shortcut"].destructive_hint is False
     # With full_access, opening a script or an app runs it.
     assert files["files_open_path"].destructive_hint is True
+
+
+def test_every_way_to_start_an_email_says_how_to_choose_the_sending_account() -> None:
+    choosing = {tool.name: tool.input_schema["properties"]["from_account"]["description"] for tool in _list(unified.mcp) if "from_account" in tool.input_schema["properties"]}
+
+    assert {"mail_send_message", "mail_compose_draft", "apple_send_communication", "apple_preview_communication"} <= choosing.keys()
+    assert [name for name, text in choosing.items() if "mail_search_messages" not in text] == []

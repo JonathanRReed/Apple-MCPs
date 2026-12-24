@@ -15,6 +15,7 @@ from pydantic import Field
 
 from apple_mail_mcp.config import ATTACHMENT_ROOT_ENV_VAR, CONFIRMATION_ENV_VAR, VISIBLE_DRAFTS_ENV_VAR, Settings, load_settings
 from apple_mail_mcp.mail_bridge import (
+    ALL_MAILBOXES,
     AppleMailBridge,
     InvalidInputError,
     MailBridgeError,
@@ -73,7 +74,7 @@ SERVER_INSTRUCTIONS = (
 _ATTACHMENT_ROOT_TITLE = "Mail attachment folder"
 _MESSAGE_ID = "Message ID exactly as returned by mail_search_messages, mail_get_thread or mail_get_message; it encodes the account, mailbox and message."
 _ACCOUNT_FILTER = "Mail account name as returned by mail_list_mailboxes. Omit to cover all accounts."
-_FROM_ACCOUNT = "Sender: an account email address or account name from mail_list_mailboxes. Omit to use Mail's default account."
+_FROM_ACCOUNT = "Sender: an account email address or account name from mail_list_mailboxes. Omit to use Mail's default account. To write from the account this person already mails, use the account on their messages in mail_search_messages."
 _RECIPIENTS = "Recipient email addresses, one per item."
 _ATTACHMENTS = (
     "Absolute paths of files to attach. Each must be a regular file under the configured "
@@ -194,6 +195,20 @@ def mail_list_mailboxes_tool(bridge: AppleMailBridge, account: str | None = None
     return MailboxListResponse(mailboxes=mailboxes, count=len(mailboxes))
 
 
+def _searched(mailbox: str | None, account: str | None, found: bool) -> str:
+    where = account or "every account"
+    if mailbox == ALL_MAILBOXES:
+        return f"Every mailbox in {where}"
+    if mailbox:
+        return f"{mailbox} in {where}"
+    if found:
+        return f"Inboxes of {where}"
+    return (
+        f"Only the inboxes of {where}. Archived, sent and filed mail was not searched. "
+        'Pass mailbox "Archive" or another name from mail_list_mailboxes, or "*" for every mailbox.'
+    )
+
+
 def mail_search_messages_tool(
     bridge: AppleMailBridge,
     settings: Settings,
@@ -206,6 +221,7 @@ def mail_search_messages_tool(
     recipient: str | None = None,
     since: str | None = None,
     before: str | None = None,
+    each_account: bool = False,
 ) -> MessageSearchResponse:
     bounded_limit = max(1, min(limit or settings.default_search_limit, 100))
     earliest, latest = _parse_date("since", since), _parse_date("before", before)
@@ -221,8 +237,9 @@ def mail_search_messages_tool(
         recipient=recipient or None,
         since=earliest,
         before=latest,
+        each_account=each_account,
     )
-    return MessageSearchResponse(results=page, count=len(page), has_more=page.has_more, partial=bool(page.gaps), not_searched=list(page.gaps))
+    return MessageSearchResponse(results=page, count=len(page), has_more=page.has_more, partial=bool(page.gaps), not_searched=list(page.gaps), searched=_searched(mailbox, account, bool(page)))
 
 
 def mail_get_message_tool(bridge: AppleMailBridge, message_id: str, body_offset: int = 0) -> MessageRecord:
@@ -760,6 +777,7 @@ def mail_search_messages(
     since: str | None = None,
     before: str | None = None,
     *,
+    each_account: bool = False,
     bridge: AppleMailBridge | None = None,
     settings: Settings | None = None,
 ) -> MessageSearchResponse | ErrorResponse:
@@ -777,6 +795,7 @@ def mail_search_messages(
             recipient=recipient,
             since=since,
             before=before,
+            each_account=each_account,
         )
     except ValueError as exc:
         return _invalid_input(exc)
@@ -1195,7 +1214,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     )
     def mail_search_messages_registered(
         query: Annotated[str, Field(description='Text matched against message subject or sender (case-insensitive contains). Use "*" to match every message.')],
-        mailbox: Annotated[str | None, Field(description='Omit to search inboxes. To search another mailbox, pass its name from mail_list_mailboxes, such as "Archive".')] = None,
+        mailbox: Annotated[str | None, Field(description='Omit to search inboxes. To search another mailbox, pass its name from mail_list_mailboxes, such as "Archive". "*" searches every mailbox, Sent, Junk and Trash included; it is slower, so give a query, sender or date with it.')] = None,
         unread_only: Annotated[bool, Field(description="True to return only unread messages.")] = False,
         limit: Annotated[int | str, Field(description="Maximum number of messages to return, 1 to 100.")] = 10,
         account: Annotated[str | None, Field(description=_ACCOUNT_FILTER)] = None,

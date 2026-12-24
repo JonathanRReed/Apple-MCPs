@@ -96,6 +96,7 @@ from apple_calendar_mcp.tools import (
     calendar_permission_guide as standalone_calendar_permission_guide,
 )
 from apple_calendar_mcp.tools import mcp as calendar_server
+from apple_contacts_mcp.contacts_bridge import describe_candidates
 from apple_contacts_mcp.models import ContactMethod, ContactResponse, CreateContactResponse, DeleteContactResponse, DuplicateContactListResponse
 from apple_contacts_mcp.models import ErrorResponse as ContactsErrorResponse
 from apple_contacts_mcp.tools import (
@@ -297,7 +298,6 @@ from apple_messages_mcp.tools import (
     messages_send_message,
     messages_summarize_thread_prompt,
     messages_triage_unread_prompt,
-    messages_unread_resource,
 )
 from apple_messages_mcp.tools import (
     messages_get_conversation as _messages_get_conversation,
@@ -445,7 +445,7 @@ _PREFERRED_CHANNEL_DESCRIPTION = "Optional channel override: messages, mail, or 
 _COMMUNICATION_TEXT_DESCRIPTION = "Message text, or the email body when the communication routes through Mail."
 _SUBJECT_DESCRIPTION = "Email subject; used only when the communication routes through Mail."
 _ATTACHMENTS_DESCRIPTION = "Absolute local file paths to attach. Messages accepts one regular file per send from APPLE_MESSAGES_MCP_ALLOWED_ROOTS and disables attachments when unset; Mail accepts several from APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT."
-_FROM_ACCOUNT_DESCRIPTION = "Mail account to send from when routed through Mail. Omit to use the saved default Mail account."
+_FROM_ACCOUNT_DESCRIPTION = "Mail account to send from when routed through Mail. Omit to use the saved default Mail account. To write from the account this person already mails, use the account on their messages in mail_search_messages."
 _MAIL_MESSAGE_ID_DESCRIPTION = "Mail message_id returned by mail_search_messages, mail_get_message, or mail_get_thread."
 _ARCHIVE_MAILBOX_DESCRIPTION = "Mailbox to archive into. Omit to use the saved default archive mailbox, or the archive mailbox of the message's own account when no default is saved."
 _ARCHIVE_ACCOUNT_DESCRIPTION = "Mail account that holds the archive mailbox. Omit to use the saved default archive account, or the message's own account when no default is saved."
@@ -485,7 +485,7 @@ _GUI_BUNDLE_ID_DESCRIPTION = (
 _FILE_PATH_DESCRIPTION = "Absolute path, or a path starting with ~, inside the Apple Files allowed roots (see files_list_allowed_roots)."
 _PREFERENCE_VALUE_DESCRIPTION = "Omit to keep the current value."
 _MAIL_QUERY_DESCRIPTION = "Apple Mail search text for the highlights section; '*' matches recent messages."
-_MAIL_LIMIT_DESCRIPTION = "Maximum number of Mail highlights to include (1 or more)."
+_MAIL_LIMIT_DESCRIPTION = "Maximum number of Mail highlights to include (1 or more). Unread mail comes first, from every account that has any."
 
 SERVER_INSTRUCTIONS = (
     "Use this server for unified Apple ecosystem access on macOS. "
@@ -1116,7 +1116,7 @@ def _resolve_contact_for_communication(recipient: str) -> tuple[Any | None, Appl
     if search_result.count > 1:
         return None, _apple_error_response(
             "AMBIGUOUS_CONTACT",
-            f"Multiple contacts matched '{recipient}'.",
+            describe_candidates(recipient, search_result.contacts),
             "Call contacts_search_contacts first, then use a specific contact.",
         )
     detail = contacts_get_contact(search_result.contacts[0].contact_id, include_note=False)
@@ -2586,7 +2586,7 @@ def apple_prepare_unique_contact(query: Annotated[str, Field(description="Contac
     if duplicates:
         return DuplicateContactListResponse(groups=duplicates, count=len(duplicates))
     if search_result.count > 1:
-        return _apple_error_response("AMBIGUOUS_CONTACT", f"Multiple contacts matched '{query}'.", "Refine the contact name or contact_id.")
+        return _apple_error_response("AMBIGUOUS_CONTACT", describe_candidates(query, search_result.contacts), "Refine the contact name or contact_id.")
     detail = contacts_get_contact(search_result.contacts[0].contact_id, include_note=False)
     if isinstance(detail, ContactsErrorResponse):
         return _apple_error_response(detail.error.error_code, detail.error.message, detail.error.suggestion)
@@ -3372,6 +3372,13 @@ def messages_list_conversations(
     return response
 
 
+def messages_unread_resource() -> str:
+    response = messages_list_conversations(limit=50, unread_only=True)
+    if isinstance(response, MessagesErrorResponse):
+        return json.dumps({"ok": False, **response.error.model_dump(mode="json")})
+    return json.dumps(response.model_dump(mode="json"))
+
+
 def messages_get_conversation(chat_id: str, limit: int | str = 50, offset: int | str = 0) -> ConversationResponse | MessagesErrorResponse:
     response = _messages_get_conversation(
         chat_id=chat_id,
@@ -3470,19 +3477,32 @@ def _summary_with_failures(summary: str, failed_sources: list[FailedSource]) -> 
     return f"{summary} This is incomplete. These sources could not be fully read: {names}. See failed_sources for the reasons."
 
 
-def _summarize_mail_results(query: str, limit: int, failed_sources: list[FailedSource] | None = None) -> list[MailHighlight]:
-    result = mail_search_messages(query=query, limit=limit)
-    if isinstance(result, MailErrorResponse):
-        if failed_sources is not None:
-            _add_failed_source(failed_sources, "mail", result)
-        return [{"error": result.message}]
-    if result.partial and failed_sources is not None:
+def _add_mail_gaps(failed_sources: list[FailedSource], result: MailMessageSearchResponse) -> None:
+    if result.partial:
         places = [f"{' / '.join(filter(None, (gap.account, gap.mailbox)))}: {gap.reason}" for gap in result.not_searched]
         _add_failed_source(failed_sources, "mail", {
             "error_code": "MAIL_PARTLY_READ",
             "message": f"Messages may be missing from these accounts or mailboxes. {' '.join(places)}",
             "suggestion": "Call mail_search_messages with the account and mailbox named in the message.",
         })
+
+
+def _summarize_mail_results(query: str, limit: int, failed_sources: list[FailedSource] | None = None) -> list[MailHighlight]:
+    """Unread matches first, with some from every account that has any, then the newest read ones."""
+    failed_sources = [] if failed_sources is None else failed_sources
+    unread = _mail_search_messages(query=query, unread_only=True, limit=limit, each_account=True)
+    if isinstance(unread, MailErrorResponse):
+        _add_failed_source(failed_sources, "mail", unread)
+        return [{"error": unread.message}]
+    _add_mail_gaps(failed_sources, unread)
+    found = list(unread.results)
+    if len(found) < limit:
+        recent = _mail_search_messages(query=query, limit=limit)
+        if isinstance(recent, MailErrorResponse):
+            _add_failed_source(failed_sources, "mail", recent)
+        else:
+            _add_mail_gaps(failed_sources, recent)
+            found += [item for item in recent.results if item.is_read][: limit - len(found)]
     return [
         {
             "message_id": item.message_id,
@@ -3492,7 +3512,7 @@ def _summarize_mail_results(query: str, limit: int, failed_sources: list[FailedS
             "mailbox": item.mailbox,
             "unread": not item.is_read,
         }
-        for item in result.results
+        for item in found
     ]
 
 
@@ -3613,7 +3633,7 @@ def _build_triage_payload(mail_query: str, mail_limit: int, conversation_limit: 
 @mcp.tool(
     name="apple_generate_daily_briefing",
     title="Apple Generate Daily Briefing",
-    description="Generate a daily Apple briefing from today's context, domain health, and Mail highlights.",
+    description="Generate a daily Apple briefing from today's context, domain health, and Mail highlights. Highlights hold subjects only: open unread mail with mail_get_message before saying what needs attention.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )

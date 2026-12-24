@@ -1,5 +1,6 @@
 """Contacts names on Messages responses: per-handle lookups, no prompt, honest status."""
 
+import json
 
 import apple_agent_mcp.tools as tools
 from apple_agent_mcp.contact_names import (
@@ -8,6 +9,7 @@ from apple_agent_mcp.contact_names import (
     normalize_handle,
 )
 from apple_contacts_mcp.models import ContactMethod, ContactSummary, ErrorResponse, HandleLookupResponse, ToolError
+from apple_mail_mcp.models import MessageSearchResponse as MailMessageSearchResponse
 from apple_messages_mcp.models import (
     ConversationListResponse,
     ConversationRecord,
@@ -18,6 +20,8 @@ from apple_messages_mcp.models import (
     MessageSearchResponse,
     ParticipantRecord,
 )
+from apple_messages_mcp.models import ErrorResponse as MessagesErrorResponse
+from apple_messages_mcp.models import ToolError as MessagesToolError
 
 
 def _contact(contact_id: str, name: str = "", *, organization: str = "", phones=(), emails=()) -> ContactSummary:
@@ -298,3 +302,47 @@ def test_international_and_national_handles_with_same_digits_keep_separate_names
     second, _ = resolver.resolve(["442079460958"])
     assert first == {"+442079460958": ("c-alice", "Alice")}
     assert second == {"442079460958": ("c-bob", "Bob")}
+
+
+def test_the_briefing_and_triage_name_who_sent_unread_messages(monkeypatch) -> None:
+    def unread(**_) -> ConversationListResponse:
+        return ConversationListResponse(count=1, conversations=[
+            ConversationSummary(chat_id="any;-;+61402797945", display_name="+61402797945", participants=[_participant("+61402797945")], unread_count=1),
+        ])
+
+    monkeypatch.setattr(tools, "_CONTACT_NAMES", ContactNameResolver(FakeContacts()))
+    monkeypatch.setattr(tools, "_messages_list_conversations", unread)
+    monkeypatch.setattr(tools, "_summarize_mail_results", lambda *_: [])
+
+    for payload in (json.loads(tools.messages_unread_resource()), tools._build_triage_payload("*", 5, 5)["messages_unread"]):
+        assert payload["count"] == 1
+        assert payload["conversations"][0]["display_name"] == "Michael"
+        assert payload["contact_names_status"] == "ok"
+
+
+def test_the_short_briefing_names_senders_and_reads_unread_mail_from_every_account(monkeypatch) -> None:
+    searches = []
+
+    def search(**arguments) -> MailMessageSearchResponse:
+        searches.append(arguments)
+        return MailMessageSearchResponse()
+
+    chat = ConversationSummary(chat_id="any;-;+61402797945", display_name="+61402797945", participants=[_participant("+61402797945")], unread_count=1)
+    monkeypatch.setattr(tools, "_CONTACT_NAMES", ContactNameResolver(FakeContacts()))
+    monkeypatch.setattr(tools, "_messages_list_conversations", lambda **_: ConversationListResponse(count=1, conversations=[chat]))
+    monkeypatch.setattr(tools, "_mail_search_messages", search)
+    for name in ("calendar_events_today_resource", "reminders_today_resource", "notes_recent_resource"):
+        monkeypatch.setattr(tools, name, lambda: "{}")
+
+    unread = tools.apple_generate_daily_briefing(brief=True)["today"]["messages_unread"]
+
+    assert (unread["conversations"][0]["display_name"], unread["conversations"][0]["participants"]) == ("Michael", ["Michael"])
+    assert unread["contact_names_status"] == "ok"
+    assert searches[0]["unread_only"] and searches[0]["each_account"]
+
+
+def test_unread_messages_keep_their_error_when_history_cannot_be_read(monkeypatch) -> None:
+    error = MessagesToolError(error_code="FULL_DISK_ACCESS", message="Cannot read chat.db.", suggestion="Grant Full Disk Access.")
+    monkeypatch.setattr(tools, "_messages_list_conversations", lambda **_: MessagesErrorResponse(error=error))
+
+    assert json.loads(tools.messages_unread_resource()) == {"ok": False, **error.model_dump()}

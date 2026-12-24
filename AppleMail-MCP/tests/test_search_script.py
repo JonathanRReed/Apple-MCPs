@@ -19,7 +19,7 @@ from apple_mail_mcp.tools import mail_search_messages
 
 SCRIPT = Path(__file__).resolve().parents[1] / "src" / "apple_mail_mcp" / "applescripts" / "search_messages.applescript"
 EVENTS = {
-    "listAccounts": 2, "unifiedInboxes": 3, "mailboxesNamed": 2, "accountEnabled": 1, "messageCount": 1,
+    "listAccounts": 2, "unifiedInboxes": 3, "mailboxesNamed": 2, "everyMailbox": 2, "accountEnabled": 1, "messageCount": 1,
     "receivedAt": 1, "datesOf": 1, "readColumns": 6, "recipientsOf": 2,
 }
 
@@ -68,6 +68,17 @@ script fakeMail
         end repeat
         return {names, found}
     end mailboxesNamed
+    on everyMailbox(accountId)
+        set my eventTotal to (my eventTotal) + 2
+        set {names, found} to {{}, {}}
+        repeat with candidate in my boxes
+            if owner of candidate is accountId then
+                set end of names to label of candidate
+                set end of found to boxKey of candidate
+            end if
+        end repeat
+        return {names, found}
+    end everyMailbox
     on accountEnabled(accountId)
         set my eventTotal to (my eventTotal) + 1
         return true
@@ -209,6 +220,18 @@ def test_the_newest_messages_of_every_account_are_merged(fake_mail) -> None:
     assert (result.count, result.has_more, result.partial, result.not_searched) == (6, True, False, [])
 
 
+def test_each_account_keeps_its_newest_message_within_the_limit(fake_mail) -> None:
+    busy = [message(number, 1000 - number) for number in range(1, 9)]
+    bridge, _ = fake_mail([box("Work", "INBOX", busy), box("Home", "INBOX", [message(21, 50), message(22, 40)]), box("Club", "INBOX", [message(31, 30)])], accounts=("Work", "Home", "Club"))
+
+    def search(limit: int):
+        return mail_search_messages("*", limit=limit, each_account=True, bridge=bridge, settings=Settings())
+
+    assert ids(search(5)) == [1, 2, 3, 21, 31]
+    assert ids(search(2)) == [1, 21], "with more accounts than room, the ones with the newest mail"
+    assert search(5).has_more is True
+
+
 def test_everything_that_fits_leaves_nothing_more(fake_mail) -> None:
     bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 100), message(2, 50)])])
 
@@ -264,6 +287,43 @@ def test_a_mistyped_mailbox_is_an_error_not_an_empty_result(fake_mail) -> None:
     # One account holding it is enough, even when it is empty.
     empty = mail_search_messages("*", mailbox="Archive", bridge=bridge, settings=Settings())
     assert (empty.count, empty.partial) == (0, False)
+
+
+def test_the_result_says_where_it_looked(fake_mail) -> None:
+    bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 100)]), box("Work", "Archive", [message(2, 50, "Leeds")], inbox=False)], accounts=("Work",))
+
+    def searched(query: str, **arguments) -> str:
+        return mail_search_messages(query, bridge=bridge, settings=Settings(), **arguments).searched
+
+    assert searched("Hello") == "Inboxes of every account"
+    assert searched("Hello", account="Work") == "Inboxes of Work"
+    assert searched("Leeds", mailbox="Archive") == "Archive in every account"
+    assert searched("nothing", mailbox="Archive", account="Work") == "Archive in Work"
+    empty = searched("Leeds")
+    assert empty.startswith("Only the inboxes of every account")
+    assert '"Archive"' in empty and '"*"' in empty and "mail_list_mailboxes" in empty
+
+
+def test_a_star_searches_every_mailbox_for_one_event_each(fake_mail) -> None:
+    quiet = [box("Work", f"Project {number}", [message(100 + number, 10)], inbox=False) for number in range(20)]
+    bridge, events = fake_mail([box("Work", "INBOX", [message(1, 100)]), box("Work", "Archive", [message(2, 50, "Leeds trip")], inbox=False), *quiet], accounts=("Work",))
+
+    result = mail_search_messages("Leeds", mailbox="*", bridge=bridge, settings=Settings())
+
+    assert [(item.mailbox, item.subject) for item in result.results] == [("Archive", "Leeds trip")]
+    assert result.searched == "Every mailbox in every account"
+    # Two for the accounts, two to list the mailboxes, one date query for each of the 22, one more pass of six where there was a match.
+    assert events == [2 + 2 + 22 + 6]
+
+
+def test_many_unread_mailboxes_are_reported_together(fake_mail) -> None:
+    slow = [box("Work", f"Project {number}", [], inbox=False, failure=-1712) for number in range(8)]
+    bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 100)]), *slow], accounts=("Work",))
+
+    result = mail_search_messages("Hello", mailbox="*", bridge=bridge, settings=Settings())
+
+    assert (ids(result), result.partial) == ([1], True)
+    assert [(gap.account, gap.mailbox) for gap in result.not_searched] == [("Work", "Project 0, Project 1, Project 2 and 5 more")]
 
 
 def test_an_account_that_could_not_answer_may_hold_the_mailbox(fake_mail) -> None:

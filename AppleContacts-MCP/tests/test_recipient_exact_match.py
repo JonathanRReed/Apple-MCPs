@@ -289,3 +289,35 @@ def test_ambiguous_method_names_the_stored_method_that_matched(monkeypatch, stor
 
     value = next(iter(stored.values()))
     assert f"Person one (contact_id: one, {value}); Person two (contact_id: two, {value})" in error.value.message
+
+
+def test_ambiguous_name_says_where_each_candidate_works(monkeypatch) -> None:
+    people = [contact_item("one") | {"organization": "Brightloom"}, contact_item("two") | {"organization": "Ridge Climbing Gym"}, contact_item("three")]
+    bridge = bridge_with(monkeypatch, people)
+    monkeypatch.setattr(bridge, "search_contacts", lambda query, limit: [bridge._normalize_summary(item) for item in people])
+
+    with pytest.raises(ContactsBridgeError) as error:
+        bridge.resolve_message_recipient("Pers")
+
+    assert "Person one, Brightloom (contact_id: one); Person two, Ridge Climbing Gym (contact_id: two); Person three (contact_id: three)" in error.value.message
+
+
+def test_candidates_with_the_same_name_and_organization_show_what_differs(monkeypatch) -> None:
+    same = {"name": "Dana Moreau", "organization": "Brightloom"}
+    people = [
+        contact_item("one", phone="+1 415 555 0121", email="dana@one.example") | same,
+        contact_item("two", phone="+1 212 555 0121", email="dana@two.example") | same,
+        contact_item("three", phone="+1 415 555 0133") | same,
+        contact_item("four", phone="+1 415 555 0144"),
+    ]
+    bridge = bridge_with(monkeypatch, people)
+    monkeypatch.setattr(bridge, "search_contacts", lambda query, limit: [bridge._normalize_summary(item) for item in people])
+
+    with pytest.raises(ContactsBridgeError) as error:
+        bridge.resolve_message_recipient("Da")
+
+    # Two share a phone ending, so their email addresses tell them apart.
+    assert "(contact_id: one, dana@one.example)" in error.value.message
+    assert "(contact_id: two, dana@two.example)" in error.value.message
+    assert "(contact_id: three, phone ending 0133)" in error.value.message
+    assert "Person four (contact_id: four)" in error.value.message

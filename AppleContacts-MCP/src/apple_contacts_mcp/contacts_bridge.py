@@ -69,6 +69,26 @@ class ContactsBridgeError(Exception):
         self.suggestion = suggestion
 
 
+def describe_candidates(query: str, contacts: list[ContactSummary]) -> str:
+    """Say who matched, with enough to tell them apart. A phone or email shows only if the query named it or nothing else differs."""
+
+    def details(contact: ContactSummary) -> list[str]:
+        phones = [parts[0][-4:] for phone in contact.phones if (parts := phone_parts(phone.value))]
+        return [*(f"phone ending {ending}" for ending in phones), *(email.value for email in contact.emails)]
+
+    listed = []
+    for contact in contacts[:MAX_LISTED_CANDIDATES]:
+        detail = next((method.value for method in [*contact.phones, *contact.emails] if same_phone(query, method.value) or same_email(query, method.value)), None)
+        twins = [other for other in contacts if other is not contact and (other.name, other.organization) == (contact.name, contact.organization)]
+        if detail is None and twins:
+            shared = {item for other in twins for item in details(other)}
+            detail = next((item for item in details(contact) if item not in shared), None)
+        label = ", ".join(filter(None, (contact.name or "Unnamed contact", contact.organization if contact.organization != contact.name else "")))
+        listed.append(f"{label} (contact_id: {contact.contact_id}{f', {detail}' if detail else ''})")
+    extra = len(contacts) - len(listed)
+    return f"Multiple contacts matched '{query}': {'; '.join(listed)}{f'; and {extra} more' if extra else ''}."
+
+
 class AppleContactsBridge:
     def __init__(self, scripts_dir: Path, *, helper_source: Path | None = None, helper_build_dir: Path | None = None, notes_via_contacts_app: bool = False) -> None:
         # Opt-in (APPLE_CONTACTS_MCP_NOTES): notes go through Contacts.app, which needs Automation permission.
@@ -219,18 +239,9 @@ class AppleContactsBridge:
         )
 
     def _ambiguous_contact(self, query: str, contacts: list[ContactSummary]) -> ContactsBridgeError:
-        candidates = []
-        for contact in contacts[:MAX_LISTED_CANDIDATES]:
-            # Only a phone or email the query already named is repeated here.
-            matched = next(
-                (f", {method.value}" for method in [*contact.phones, *contact.emails] if same_phone(query, method.value) or same_email(query, method.value)),
-                "",
-            )
-            candidates.append(f"{contact.name or 'Unnamed contact'} (contact_id: {contact.contact_id}{matched})")
-        extra = len(contacts) - len(candidates)
         return ContactsBridgeError(
             "AMBIGUOUS_CONTACT",
-            f"Multiple contacts matched '{query}': {'; '.join(candidates)}{f'; and {extra} more' if extra else ''}.",
+            describe_candidates(query, contacts),
             "Pick one contact_id and pass it to contacts_get_contact, or retry with that person's full name, phone number, or email address.",
         )
 

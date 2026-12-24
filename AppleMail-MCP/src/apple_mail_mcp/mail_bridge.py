@@ -42,6 +42,7 @@ FIELD_SEPARATOR = "\x1f"
 LIST_SEPARATOR = "\x1d"
 RECORD_SEPARATOR = "\x1e"
 BODY_PAGE_CHARACTERS = 50_000
+ALL_MAILBOXES = "*"  # search_messages.applescript knows it too
 
 
 class MailBridgeError(Exception):
@@ -219,6 +220,17 @@ def _gap_reason(reason: str) -> str:
     if reason.endswith("(-1712)"):
         return "The search ran out of time here. Search this account and mailbox alone, or add since to cover fewer days."
     return f"Mail could not read it: {reason}"
+
+
+def _group_gaps(gaps: list[SearchGap]) -> list[SearchGap]:
+    """Report the mailboxes of an account that failed for the same reason as one gap."""
+    grouped: dict[tuple[str, str], list[str]] = {}
+    for gap in gaps:
+        grouped.setdefault((gap.account, gap.reason), []).append(gap.mailbox or "")
+    return [
+        SearchGap(account, ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else ""), reason)
+        for (account, reason), names in grouped.items()
+    ]
 
 
 def _split_records(raw: str) -> list[list[str]]:
@@ -428,8 +440,12 @@ class AppleMailBridge:
         recipient: str | None = None,
         since: float | None = None,
         before: float | None = None,
+        each_account: bool = False,
     ) -> MessagePage:
-        """Return the newest matches from every mailbox searched. Without a limit, any gap is an error."""
+        """Return the newest matches from every mailbox searched. Without a limit, any gap is an error.
+
+        ``each_account`` keeps the newest match of every account, as far as the limit allows.
+        """
         if limit is None and query.strip() in {"", "*", "%"}:
             raise MailBridgeError("Wildcard Mail search requires a positive limit.")
         try:
@@ -473,9 +489,14 @@ class AppleMailBridge:
                 message.set_received_at(_parse_number(row[8]))
             found.setdefault(message.message_id, message)
         newest = sorted(found.values(), key=lambda item: item.received_at if item.received_at is not None else float("-inf"), reverse=True)
-        page = MessagePage(newest[:limit])
+        chosen = newest[:limit]
+        if each_account:
+            first = {item.account: item.message_id for item in reversed(newest)}
+            kept = {item.message_id for item in sorted(newest, key=lambda item: first[item.account] != item.message_id)[:limit]}
+            chosen = [item for item in newest if item.message_id in kept]
+        page = MessagePage(chosen)
         page.has_more = len(newest) > len(page)
-        page.gaps = tuple(gaps)
+        page.gaps = tuple(_group_gaps(gaps) if mailbox == ALL_MAILBOXES else gaps)
         return page
 
     def get_message(self, message_id: str, body_offset: int = 0) -> MessageRecord:

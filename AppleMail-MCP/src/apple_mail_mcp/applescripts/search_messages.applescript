@@ -95,6 +95,15 @@ on mailboxesNamed(accountId, mailboxName)
     end timeout
 end mailboxesNamed
 
+on everyMailbox(accountId)
+    with timeout of (my secondsLeft()) seconds
+        tell application "Mail"
+            set boxes to my asList(get every mailbox of account id accountId)
+            return {my asList(get name of every mailbox of account id accountId), boxes}
+        end tell
+    end timeout
+end everyMailbox
+
 on accountEnabled(accountId)
     with timeout of (my secondsLeft()) seconds
         tell application "Mail" to return enabled of account id accountId
@@ -357,7 +366,9 @@ on searchMail(argv)
         end repeat
         set mailboxLabel to my sanitizeText(mailboxFilter)
         try
-            if boxes is {} then
+            if mailboxFilter is "*" then
+                set {boxNames, boxes} to my everyMailbox(accountId)
+            else if boxes is {} then
                 set wantedName to mailboxFilter
                 if wantedName is "" then set wantedName to "INBOX"
                 set {boxNames, boxes} to my mailboxesNamed(accountId, wantedName)

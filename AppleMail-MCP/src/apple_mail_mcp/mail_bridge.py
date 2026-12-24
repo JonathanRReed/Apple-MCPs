@@ -495,12 +495,13 @@ class AppleMailBridge:
                 return False
             return (not sender or _contains(sender_text, sender)) and (not recipient or _contains("\n".join(recipients), recipient))
 
-        found: dict[str, MessageSummary] = {}
+        found: dict[tuple[str, int], MessageSummary] = {}
         gaps: list[SearchGap] = []
-        for line in raw.split("\n"):
-            if not line:
-                continue
-            box = json.loads(line)
+        boxes = [json.loads(line) for line in raw.split("\n") if line]
+        if mailbox == ALL_MAILBOXES:
+            # Gmail lists a message under each label and in All Mail. Keep the inbox copy, or the one in the smallest mailbox.
+            boxes.sort(key=lambda box: (box["mailbox"].upper() != "INBOX", len(box.get("ids", []))))
+        for box in boxes:
             if "reason" in box:
                 gaps.append(SearchGap(box["account"], box["mailbox"] or None, _gap_reason(box["reason"])))
                 continue
@@ -523,7 +524,8 @@ class AppleMailBridge:
                     preview=subject or "",
                 )
                 message.set_received_at(received_at)
-                found.setdefault(message.message_id, message)
+                # Mail's id is unique across all of its mailboxes.
+                found.setdefault((box["account"], apple_id), message)
         newest = sorted(found.values(), key=lambda item: item.received_at if item.received_at is not None else float("-inf"), reverse=True)
         chosen = newest[:limit]
         if each_account:

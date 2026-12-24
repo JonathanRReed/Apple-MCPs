@@ -72,6 +72,12 @@ on accountEnabled(accountId)
     end timeout
 end accountEnabled
 
+on messageCount(theMailbox)
+    with timeout of (my secondsLeft()) seconds
+        tell application "Mail" to return (get count of messages of theMailbox)
+    end timeout
+end messageCount
+
 -- The ids come first and last, to show whether the mailbox changed in between.
 on readColumns(theMailbox, withRecipients)
     with timeout of (my secondsLeft()) seconds
@@ -94,7 +100,13 @@ end readColumns
 -- New mail can arrive between two reads and shift every row by one.
 on readSteadyColumns(theMailbox, withRecipients)
     repeat 3 times
-        set columns to my readColumns(theMailbox, withRecipients)
+        try
+            set columns to my readColumns(theMailbox, withRecipients)
+        on error errorMessage number errorNumber
+            -- A folder that cannot hold mail gives this error instead of an empty list.
+            if errorNumber is -1728 and my messageCount(theMailbox) is 0 then return {{}, {}, {}, {}, {}, {}, {}}
+            error errorMessage number errorNumber
+        end try
         set steady to item 1 of columns is item -1 of columns
         repeat with column in columns
             if (count of column) is not (count of item 1 of columns) then set steady to false

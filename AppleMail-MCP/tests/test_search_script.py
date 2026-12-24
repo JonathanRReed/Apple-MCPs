@@ -19,7 +19,7 @@ from apple_mail_mcp.tools import mail_search_messages
 
 SCRIPT = Path(__file__).resolve().parents[1] / "src" / "apple_mail_mcp" / "applescripts" / "search_messages.applescript"
 EVENTS = {
-    "listAccounts": 2, "unifiedInboxes": 3, "mailboxesNamed": 2, "everyMailbox": 2, "accountEnabled": 1, "readColumns": 7,
+    "listAccounts": 2, "unifiedInboxes": 3, "mailboxesNamed": 2, "everyMailbox": 2, "accountEnabled": 1, "messageCount": 1, "readColumns": 7,
 }
 
 FAKE_MAIL = """
@@ -82,6 +82,10 @@ script fakeMail
         set my eventTotal to (my eventTotal) + 1
         return true
     end accountEnabled
+    on messageCount(boxKey)
+        set my eventTotal to (my eventTotal) + 1
+        return count of mail of my boxNamed(boxKey)
+    end messageCount
     on readColumns(boxKey, withRecipients)
         set my eventTotal to (my eventTotal) + 6
         set my reads to (my reads) + 1
@@ -288,6 +292,29 @@ def test_a_star_searches_every_mailbox_for_six_events_each(fake_mail) -> None:
     assert result.searched == "Every mailbox in every account"
     # Two for the accounts, two to list the mailboxes, six for each of the 22.
     assert events == [2 + 2 + 22 * 6]
+
+
+def test_a_message_in_several_mailboxes_is_returned_once_from_the_most_useful_one(fake_mail) -> None:
+    # Gmail lists a message under each of its labels and in All Mail, with one id.
+    first, second, third = message(1, 300), message(2, 200), message(3, 100)
+    boxes = [box("Work", "[Gmail]/All Mail", [first, second, third], inbox=False), box("Work", "Travel", [second], inbox=False), box("Work", "INBOX", [first, second])]
+    bridge, _ = fake_mail(boxes, accounts=("Work",))
+
+    result = mail_search_messages("*", mailbox="*", bridge=bridge, settings=Settings())
+
+    assert [(item.message_id, item.mailbox) for item in result.results] == [("Work|INBOX|1", "INBOX"), ("Work|INBOX|2", "INBOX"), ("Work|%5BGmail%5D%2FAll%20Mail|3", "[Gmail]/All Mail")]
+
+
+def test_a_folder_that_cannot_hold_mail_is_not_a_gap(fake_mail) -> None:
+    folder = box("Work", "Projects", [], inbox=False, failure=-1728)
+    bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 100)]), folder], accounts=("Work",))
+    result = mail_search_messages("*", mailbox="*", bridge=bridge, settings=Settings())
+    assert (ids(result), result.partial) == ([1], False)
+
+    # The same error from a mailbox that does hold mail is one.
+    broken = box("Work", "Projects", [message(2, 50)], inbox=False, failure=-1728)
+    bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 100)]), broken], accounts=("Work",))
+    assert [gap.mailbox for gap in mail_search_messages("*", mailbox="*", bridge=bridge, settings=Settings()).not_searched] == ["Projects"]
 
 
 def test_many_unread_mailboxes_are_reported_together(fake_mail) -> None:

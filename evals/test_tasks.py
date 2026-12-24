@@ -70,7 +70,7 @@ def test_scorer(task, tmp_path: Path) -> None:
     assert task.check(run), "an extra text passed"
 
 
-def test_both_mail_search_scripts(tmp_path: Path) -> None:
+def test_every_mail_search_script(tmp_path: Path) -> None:
     setup.fresh_mac(tmp_path, setup.morning()[1], {"mail_gap": "Brightloom"})
     script = "/apple_mail_mcp/search_messages.applescript"
 
@@ -81,3 +81,6 @@ def test_both_mail_search_scripts(tmp_path: Path) -> None:
     newer = search("*", "", "false", "2", "", "80", "", "", "", "")
     assert [len(row) for row in newer] == [9, 9, 9, 3], "one row more than the limit, then the account that did not answer"
     assert [row[2] for row in search("", "Archive", "false", "5", "Fernmail", "80", "northline", "", "", "")] == ["4108"]
+    lines = [json.loads(line) for line in FakeMac(tmp_path).run(["osascript", script, "*", "", "false", "80", "true"], None)[1].split("\n")]
+    assert [(line["account"], line["mailbox"]) for line in lines[-2:]] == [("Fernmail", "Deleted Messages"), ("Brightloom", "INBOX")] and "reason" in lines[-1]
+    assert {len(lines[0][column]) for column in ("ids", "subjects", "senders", "utcDates", "readFlags", "recipients")} == {len(lines[0]["ids"])}

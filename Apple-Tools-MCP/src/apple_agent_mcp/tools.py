@@ -445,10 +445,7 @@ _PREFERRED_CHANNEL_DESCRIPTION = "Optional channel override: messages, mail, or 
 _COMMUNICATION_TEXT_DESCRIPTION = "Message text, or the email body when the communication routes through Mail."
 _SUBJECT_DESCRIPTION = "Email subject; used only when the communication routes through Mail."
 _ATTACHMENTS_DESCRIPTION = "Absolute local file paths to attach. Messages accepts one regular file per send from APPLE_MESSAGES_MCP_ALLOWED_ROOTS and disables attachments when unset; Mail accepts several from APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT."
-_FROM_ACCOUNT_DESCRIPTION = (
-    "Mail account to send from when routed through Mail. Pass the account that already exchanges mail with this person: find a message from them with mail_search_messages and use its account. "
-    "Omit it only if there is none; the saved default Mail account is then used, which may be the wrong one, such as a personal account for work mail."
-)
+_FROM_ACCOUNT_DESCRIPTION = "Mail account to send from when routed through Mail. Omit to use the saved default Mail account. To write from the account this person already mails, use the account on their messages in mail_search_messages."
 _MAIL_MESSAGE_ID_DESCRIPTION = "Mail message_id returned by mail_search_messages, mail_get_message, or mail_get_thread."
 _ARCHIVE_MAILBOX_DESCRIPTION = "Mailbox to archive into. Omit to use the saved default archive mailbox, or the archive mailbox of the message's own account when no default is saved."
 _ARCHIVE_ACCOUNT_DESCRIPTION = "Mail account that holds the archive mailbox. Omit to use the saved default archive account, or the message's own account when no default is saved."
@@ -3636,7 +3633,7 @@ def _build_triage_payload(mail_query: str, mail_limit: int, conversation_limit: 
 @mcp.tool(
     name="apple_generate_daily_briefing",
     title="Apple Generate Daily Briefing",
-    description="Generate a daily Apple briefing from today's context, domain health, and Mail highlights.",
+    description="Generate a daily Apple briefing from today's context, domain health, and Mail highlights. Highlights hold subjects only: open unread mail with mail_get_message before saying what needs attention.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )

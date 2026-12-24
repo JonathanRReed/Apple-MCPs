@@ -158,13 +158,13 @@ class SearchFirstDiscovery:
 
     def register(self) -> SearchFirstDiscovery:
         async def search_tools(
-            query: Annotated[str, Field(description="Keywords describing the task, such as 'send text' or 'list events'. Separate several tasks with commas.")],
-            limit: Annotated[int, Field(description="Maximum number of matching tools to return.")] = 10,
+            query: Annotated[str, Field(description="What to do, such as 'send text' or 'list events'. Separate several tasks with commas.")],
+            limit: Annotated[int, Field(description="Maximum.")] = 10,
             domain_tags: Annotated[
-                list[str] | None, Field(description="Only return tools whose domain or tags include one of these, such as ['mail'].")
+                list[str] | None, Field(description="Only tools for these apps, such as ['mail'].")
             ] = None,
             mode: Annotated[
-                str, Field(description="Result detail: 'compact' (default) is enough to call a tool, 'detail' adds usage intent and aliases, 'full' adds examples.")
+                str, Field(description="compact, detail or full. compact is enough to call a tool.")
             ] = "compact",
         ) -> SearchToolsResult:
             catalog = await self.catalog_entries()
@@ -179,8 +179,8 @@ class SearchFirstDiscovery:
             }
 
         async def get_tool_info(
-            name: Annotated[str, Field(description="Exact tool name, as returned by search_tools.")],
-            include_schema: Annotated[bool, Field(description="Include the tool's input and output JSON schemas.")] = True,
+            name: Annotated[str, Field(description="Exact tool name.")],
+            include_schema: Annotated[bool, Field(description="Include the input and output schemas.")] = True,
             include_examples: Annotated[bool, Field(description="Include example calls.")] = True,
         ) -> ToolInfoResult:
             catalog = await self.catalog_entries()
@@ -213,7 +213,7 @@ class SearchFirstDiscovery:
             search_tools,
             name=self.discovery_tool_names[0],
             title="Search Tools",
-            description="Search this server's tool catalog by keyword, alias, or domain tag. The first results describe every argument; get_tool_info does it for any other tool.",
+            description="Search this server's tools by keyword. The first results describe every argument; get_tool_info does it for any other tool.",
             annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
             structured_output=True,
         )
@@ -221,7 +221,7 @@ class SearchFirstDiscovery:
             get_tool_info,
             name=self.discovery_tool_names[1],
             title="Get Tool Info",
-            description="Load the full schema, examples, and metadata for one tool from this server.",
+            description="Get one tool's full schema, with examples.",
             annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
             structured_output=True,
         )

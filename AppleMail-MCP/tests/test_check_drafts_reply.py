@@ -39,6 +39,20 @@ def _found(mailbox: str, subject: str = SUBJECT, apple_id: str = "7", account: s
     }) + "\n"
 
 
+def _mail(*searches: str | ScriptError, mailboxes: str = _mailboxes("INBOX", "Drafts"), window_open: str = "false"):
+    """Canned output for a test draft that is created and searched for. The last search answer repeats."""
+
+    def stdout_for(script, args, scripts):
+        if script == "list_mailboxes.applescript":
+            return mailboxes
+        if script == "compose_draft.applescript":
+            return f"99\x1f{window_open}\x1f\x1e"
+        assert script == "search_messages.applescript" and searches, f"{script} must not run"
+        return searches[min(scripts.count(script), len(searches)) - 1]
+
+    return stdout_for
+
+
 def _run(monkeypatch, stdout_for, wait_seconds: float = 30.0) -> tuple[int, list[str], list[str]]:
     """Run the check on a real bridge. Returns (exit code, printed lines, scripts run)."""
     scripts: list[str] = []
@@ -66,16 +80,7 @@ def _run(monkeypatch, stdout_for, wait_seconds: float = 30.0) -> tuple[int, list
 
 
 def test_a_pass_prints_exactly_the_documented_lines(monkeypatch) -> None:
-    def stdout_for(script, args, scripts):
-        if script == "list_mailboxes.applescript":
-            return _mailboxes("INBOX", "Drafts", "Sent Messages")
-        if script == "compose_draft.applescript":
-            return "99\x1ffalse\x1f\x1e"
-        if script == "search_messages.applescript":
-            return _found("Drafts")
-        raise AssertionError(f"{script} must not run")
-
-    code, lines, scripts = _run(monkeypatch, stdout_for)
+    code, lines, scripts = _run(monkeypatch, _mail(_found("Drafts"), mailboxes=_mailboxes("INBOX", "Drafts", "Sent Messages")))
 
     assert code == PASS
     assert lines == [
@@ -126,16 +131,7 @@ def test_no_recognised_drafts_mailbox_creates_nothing_and_asks_for_the_names(mon
 
 
 def test_a_draft_that_never_shows_up_is_inconclusive_and_the_reply_is_not_tried(monkeypatch) -> None:
-    def stdout_for(script, args, scripts):
-        if script == "list_mailboxes.applescript":
-            return _mailboxes("INBOX", "Drafts")
-        if script == "compose_draft.applescript":
-            return "99\x1ffalse\x1f\x1e"
-        if script == "search_messages.applescript":
-            return ""
-        raise AssertionError(f"{script} must not run")
-
-    code, lines, scripts = _run(monkeypatch, stdout_for, wait_seconds=6)
+    code, lines, scripts = _run(monkeypatch, _mail(""), wait_seconds=6)
 
     assert code == INCONCLUSIVE
     assert scripts.count("search_messages.applescript") == 4
@@ -147,25 +143,8 @@ def test_a_draft_that_never_shows_up_is_inconclusive_and_the_reply_is_not_tried(
 SECRET_ERROR = "search_messages.applescript: execution error: Mail got an error: Can\u2019t get mailbox \"Drafts\" of account \"jo@private.example\". (-1728)"
 
 
-def _failing_search_from(first_failing_search: int):
-    """Canned output where search number `first_failing_search` and later ones fail with an error that names an account."""
-
-    def stdout_for(script, args, scripts):
-        if script == "list_mailboxes.applescript":
-            return _mailboxes("INBOX", "Drafts")
-        if script == "compose_draft.applescript":
-            return "99\x1ffalse\x1f\x1e"
-        if script == "search_messages.applescript":
-            if scripts.count(script) >= first_failing_search:
-                return ScriptError(SECRET_ERROR)
-            return _found("Drafts")
-        raise AssertionError(f"{script} must not run")
-
-    return stdout_for
-
-
 def test_a_search_that_fails_before_the_reply_is_inconclusive_and_says_so(monkeypatch) -> None:
-    code, lines, scripts = _run(monkeypatch, _failing_search_from(1))
+    code, lines, scripts = _run(monkeypatch, _mail(ScriptError(SECRET_ERROR)))
 
     assert code == INCONCLUSIVE
     assert scripts.count("search_messages.applescript") == 1
@@ -176,7 +155,7 @@ def test_a_search_that_fails_before_the_reply_is_inconclusive_and_says_so(monkey
 
 
 def test_a_final_search_that_fails_is_never_a_pass(monkeypatch) -> None:
-    code, lines, _scripts = _run(monkeypatch, _failing_search_from(2))
+    code, lines, _scripts = _run(monkeypatch, _mail(_found("Drafts"), ScriptError(SECRET_ERROR)))
 
     assert code == INCONCLUSIVE
     assert lines[4] == "4. Hidden reply to that draft: refused with DRAFT_SOURCE_UNSUPPORTED in 0.0s"
@@ -187,14 +166,7 @@ def test_a_final_search_that_fails_is_never_a_pass(monkeypatch) -> None:
 
 
 def test_a_final_search_that_no_longer_finds_the_test_draft_is_never_a_pass(monkeypatch) -> None:
-    def stdout_for(script, args, scripts):
-        if script == "list_mailboxes.applescript":
-            return _mailboxes("INBOX", "Drafts")
-        if script == "compose_draft.applescript":
-            return "99\x1ffalse\x1f\x1e"
-        return _found("Drafts") if scripts.count("search_messages.applescript") == 1 else ""
-
-    code, lines, _scripts = _run(monkeypatch, stdout_for)
+    code, lines, _scripts = _run(monkeypatch, _mail(_found("Drafts"), ""))
 
     assert code == INCONCLUSIVE
     assert lines[7] == "7. INCONCLUSIVE: could not confirm that there is no reply or forward, because the search no longer finds the test draft in that mailbox"
@@ -205,16 +177,7 @@ def test_a_final_search_that_skipped_the_test_drafts_mailbox_is_never_a_pass(mon
     # Two accounts have a Drafts mailbox. The search script skips a mailbox
     # Mail cannot read without reporting it, so the last search can come back
     # with rows from the other account only. That is not "none found".
-    def stdout_for(script, args, scripts):
-        if script == "list_mailboxes.applescript":
-            return _mailboxes("INBOX", "Drafts") + "Work\x1fDrafts\x1e"
-        if script == "compose_draft.applescript":
-            return "99\x1ffalse\x1f\x1e"
-        if scripts.count("search_messages.applescript") == 1:
-            return _found("Drafts")
-        return _found("Drafts", account="Work", apple_id="3")
-
-    code, lines, _scripts = _run(monkeypatch, stdout_for)
+    code, lines, _scripts = _run(monkeypatch, _mail(_found("Drafts"), _found("Drafts", account="Work", apple_id="3"), mailboxes=_mailboxes("INBOX", "Drafts") + "Work\x1fDrafts\x1e"))
 
     assert code == INCONCLUSIVE
     assert lines[7] == "7. INCONCLUSIVE: could not confirm that there is no reply or forward, because the search no longer finds the test draft in that mailbox"
@@ -222,16 +185,7 @@ def test_a_final_search_that_skipped_the_test_drafts_mailbox_is_never_a_pass(mon
 
 
 def test_two_mailboxes_with_the_drafts_name_in_one_account_are_never_a_pass(monkeypatch) -> None:
-    def stdout_for(script, args, scripts):
-        if script == "list_mailboxes.applescript":
-            return _mailboxes("INBOX", "Drafts", "drafts")
-        if script == "compose_draft.applescript":
-            return "99\x1ffalse\x1f\x1e"
-        if scripts.count("search_messages.applescript") == 1:
-            return _found("Drafts")
-        return _found("Drafts", apple_id="8")
-
-    code, lines, _scripts = _run(monkeypatch, stdout_for)
+    code, lines, _scripts = _run(monkeypatch, _mail(_found("Drafts"), _found("Drafts", apple_id="8"), mailboxes=_mailboxes("INBOX", "Drafts", "drafts")))
 
     assert code == INCONCLUSIVE
     assert lines[4] == "4. Hidden reply to that draft: refused with DRAFT_SOURCE_UNSUPPORTED in 0.0s"
@@ -242,14 +196,7 @@ def test_two_mailboxes_with_the_drafts_name_in_one_account_are_never_a_pass(monk
 
 
 def test_a_test_draft_left_visible_is_inconclusive_and_the_reply_is_not_tried(monkeypatch) -> None:
-    def stdout_for(script, args, scripts):
-        if script == "list_mailboxes.applescript":
-            return _mailboxes("INBOX", "Drafts")
-        if script == "compose_draft.applescript":
-            return "99\x1ftrue\x1f\x1e"
-        raise AssertionError(f"{script} must not run")
-
-    code, lines, scripts = _run(monkeypatch, stdout_for)
+    code, lines, scripts = _run(monkeypatch, _mail(window_open="true"))
 
     assert code == INCONCLUSIVE
     assert scripts == ["list_mailboxes.applescript", "compose_draft.applescript"]
@@ -259,20 +206,11 @@ def test_a_test_draft_left_visible_is_inconclusive_and_the_reply_is_not_tried(mo
 
 
 def test_a_version_that_would_not_refuse_never_tries_the_reply(monkeypatch) -> None:
-    def stdout_for(script, args, scripts):
-        if script == "list_mailboxes.applescript":
-            return _mailboxes("INBOX", "Drafts")
-        if script == "compose_draft.applescript":
-            return "99\x1ffalse\x1f\x1e"
-        if script == "search_messages.applescript":
-            return _found("Drafts")
-        raise AssertionError(f"{script} must not run")
-
     monkeypatch.setattr(check_drafts_reply, "refuse_hidden_draft_from_drafts", lambda *args, **kwargs: None)
     monkeypatch.setattr(check_drafts_reply, "mail_reply_message", lambda *args, **kwargs: pytest.fail("the reply must not be tried"))
     monkeypatch.setattr(check_drafts_reply, "mail_forward_message", lambda *args, **kwargs: pytest.fail("the forward must not be tried"))
 
-    code, lines, _scripts = _run(monkeypatch, stdout_for)
+    code, lines, _scripts = _run(monkeypatch, _mail(_found("Drafts")))
 
     assert code == FAIL
     assert lines[4] == "4. FAIL: this version would not refuse a hidden reply to that draft, so it was not tried"
@@ -281,16 +219,9 @@ def test_a_version_that_would_not_refuse_never_tries_the_reply(monkeypatch) -> N
 
 
 def test_a_tool_that_does_not_refuse_fails_the_check(monkeypatch) -> None:
-    def stdout_for(script, args, scripts):
-        if script == "list_mailboxes.applescript":
-            return _mailboxes("INBOX", "Drafts")
-        if script == "compose_draft.applescript":
-            return "99\x1ffalse\x1f\x1e"
-        return _found("Drafts")
-
     monkeypatch.setattr(check_drafts_reply, "mail_reply_message", lambda *args, **kwargs: check_drafts_reply.ErrorResponse(ok=False, error_code="REPLY_FAILED", message=SECRET_ERROR))
 
-    code, lines, _scripts = _run(monkeypatch, stdout_for)
+    code, lines, _scripts = _run(monkeypatch, _mail(_found("Drafts")))
 
     assert code == FAIL
     assert lines[4] == "4. FAIL: hidden reply to that draft was not refused (REPLY_FAILED, 0.0s)"
@@ -300,16 +231,7 @@ def test_a_tool_that_does_not_refuse_fails_the_check(monkeypatch) -> None:
 
 
 def test_a_reply_that_got_through_fails_the_check(monkeypatch) -> None:
-    def stdout_for(script, args, scripts):
-        if script == "list_mailboxes.applescript":
-            return _mailboxes("INBOX", "Drafts")
-        if script == "compose_draft.applescript":
-            return "99\x1ffalse\x1f\x1e"
-        if scripts.count("search_messages.applescript") == 1:
-            return _found("Drafts")
-        return _found("Drafts") + _found("Drafts", subject=f"Re: {SUBJECT}", apple_id="8")
-
-    code, lines, _scripts = _run(monkeypatch, stdout_for)
+    code, lines, _scripts = _run(monkeypatch, _mail(_found("Drafts"), _found("Drafts") + _found("Drafts", subject=f"Re: {SUBJECT}", apple_id="8")))
 
     assert code == FAIL
     assert "7. FAIL: Drafts holds 1 reply or forward to the test draft" in lines

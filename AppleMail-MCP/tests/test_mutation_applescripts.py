@@ -174,60 +174,27 @@ def resolve_among_duplicates(compiled_get_message, mailboxes, answer):
     return stubbedMail's mailboxHoldingMessage({mailboxes}, 42)''')
 
 
-TWO_INBOXES = '{"INBOX (real)", "INBOX (imported)"}'
+REAL_INBOX_FAILS = 'if candidateMailbox is "INBOX (real)" then error "Mail got an error" number {}\n            return {}'
 
 
-def test_read_resolver_picks_the_one_duplicate_mailbox_that_holds_the_id(compiled_get_message):
-    result = resolve_among_duplicates(compiled_get_message, TWO_INBOXES, 'return candidateMailbox is "INBOX (imported)"')
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "INBOX (imported)"
-
-
-def test_read_resolver_reports_message_not_found_when_no_duplicate_holds_the_id(compiled_get_message):
-    result = resolve_among_duplicates(compiled_get_message, TWO_INBOXES, "return false")
-    assert result.returncode != 0
-    assert "MESSAGE_NOT_FOUND" in result.stderr
-
-
-def test_read_resolver_still_refuses_when_two_duplicates_hold_the_id(compiled_get_message):
-    result = resolve_among_duplicates(compiled_get_message, TWO_INBOXES, "return true")
-    assert result.returncode != 0
-    assert "MAILBOX_AMBIGUOUS" in result.stderr
-
-
-def test_read_resolver_does_not_call_a_mail_failure_message_not_found(compiled_get_message):
-    result = resolve_among_duplicates(
-        compiled_get_message,
-        TWO_INBOXES,
-        'if candidateMailbox is "INBOX (real)" then error "Mail got an error: AppleEvent timed out." number -1712\n'
-        "            return false",
-    )
-    assert result.returncode != 0
-    assert "(-1712)" in result.stderr
-    assert "MESSAGE_NOT_FOUND" not in result.stderr
-
-
-def test_read_resolver_uses_the_holder_even_if_another_duplicate_failed(compiled_get_message):
-    result = resolve_among_duplicates(
-        compiled_get_message,
-        TWO_INBOXES,
-        'if candidateMailbox is "INBOX (real)" then error "Mail got an error: AppleEvent timed out." number -1712\n'
-        "            return true",
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "INBOX (imported)"
-
-
-def test_read_resolver_treats_a_mailbox_without_the_message_as_not_holding_it(compiled_get_message):
+@pytest.mark.parametrize(("answer", "expected"), [
+    pytest.param('return candidateMailbox is "INBOX (imported)"', "INBOX (imported)", id="one-holds-it"),
+    pytest.param("return false", "MESSAGE_NOT_FOUND", id="none-holds-it"),
+    pytest.param("return true", "MAILBOX_AMBIGUOUS", id="both-hold-it"),
+    # A mailbox that did not answer may hold the message, so this is not "not found".
+    pytest.param(REAL_INBOX_FAILS.format(-1712, "false"), "(-1712)", id="one-timed-out-and-the-other-lacks-it"),
+    pytest.param(REAL_INBOX_FAILS.format(-1712, "true"), "INBOX (imported)", id="one-timed-out-and-the-other-holds-it"),
     # -1728 is Mail's "can't get that object": this mailbox has no such message.
-    result = resolve_among_duplicates(
-        compiled_get_message,
-        TWO_INBOXES,
-        'if candidateMailbox is "INBOX (real)" then error "Mail got an error: no such message." number -1728\n'
-        "            return true",
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "INBOX (imported)"
+    pytest.param(REAL_INBOX_FAILS.format(-1728, "false"), "MESSAGE_NOT_FOUND", id="neither-has-such-a-message"),
+])
+def test_read_resolver_settles_two_mailboxes_with_one_name(compiled_get_message, answer, expected):
+    result = resolve_among_duplicates(compiled_get_message, '{"INBOX (real)", "INBOX (imported)"}', answer)
+    if expected == "INBOX (imported)":
+        assert (result.returncode, result.stdout.strip()) == (0, expected), result.stderr
+    else:
+        assert result.returncode != 0
+        assert expected in result.stderr
+        assert expected == "MESSAGE_NOT_FOUND" or "MESSAGE_NOT_FOUND" not in result.stderr
 
 
 @pytest.mark.parametrize("compiled_script", ["delete_message.applescript"], indirect=True)

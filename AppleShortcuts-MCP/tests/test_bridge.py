@@ -5,6 +5,7 @@ from threading import Barrier
 
 import pytest
 
+from apple_shortcuts_mcp.models import ShortcutInfo
 from apple_shortcuts_mcp.shortcuts_bridge import ShortcutsBridge, ShortcutsBridgeError
 
 
@@ -68,9 +69,7 @@ def test_run_shortcut_maps_failure(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         bridge,
         "resolve_shortcut",
-        lambda value: __import__("apple_shortcuts_mcp.models", fromlist=["ShortcutInfo"]).ShortcutInfo(
-            name=value, identifier="9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D"
-        ),
+        lambda value: ShortcutInfo(name=value, identifier="9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D"),
     )
     monkeypatch.setattr(bridge, "cli_available", lambda: True)
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: Completed(1, "", "Error: The input of the shortcut could not be processed."))
@@ -90,9 +89,7 @@ def test_run_shortcut_passes_input_text(monkeypatch) -> None:
     monkeypatch.setattr(
         bridge,
         "resolve_shortcut",
-        lambda value: __import__("apple_shortcuts_mcp.models", fromlist=["ShortcutInfo"]).ShortcutInfo(
-            name=value, identifier="9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D"
-        ),
+        lambda value: ShortcutInfo(name=value, identifier="9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D"),
     )
 
     def fake_run_cli(args, input_data=None):
@@ -116,7 +113,7 @@ def test_run_shortcut_confines_paths(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         bridge,
         "resolve_shortcut",
-        lambda value: __import__("apple_shortcuts_mcp.models", fromlist=["ShortcutInfo"]).ShortcutInfo(name=value),
+        lambda value: ShortcutInfo(name=value),
     )
 
     def fake_run_cli(args, input_data=None):
@@ -161,7 +158,7 @@ def test_option_values_cannot_become_options(monkeypatch) -> None:
     monkeypatch.setattr(
         bridge,
         "resolve_shortcut",
-        lambda value: __import__("apple_shortcuts_mcp.models", fromlist=["ShortcutInfo"]).ShortcutInfo(name=value),
+        lambda value: ShortcutInfo(name=value),
     )
 
     bridge.list_shortcuts(folder_name="--folders")
@@ -218,9 +215,7 @@ def _bridge_with_root(monkeypatch, root, captured):
     monkeypatch.setattr(
         bridge,
         "resolve_shortcut",
-        lambda value: __import__("apple_shortcuts_mcp.models", fromlist=["ShortcutInfo"]).ShortcutInfo(
-            name=value, identifier="9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D"
-        ),
+        lambda value: ShortcutInfo(name=value, identifier="9A2D4AFE-D4B5-418E-814A-DB97BAB3BE4D"),
     )
 
     def fake_run_cli(args, input_data=None):

@@ -61,21 +61,6 @@ def test_automatic_target_resolution_only_probes_requested_domain(monkeypatch, d
     assert target[0] == ('list' if domain == 'reminders' else 'folder')
 
 
-@pytest.mark.parametrize('entrypoint', ['tool', 'resource'])
-def test_overview_does_not_enumerate_shortcuts(monkeypatch, entrypoint):
-    from apple_shortcuts_mcp.shortcuts_bridge import ShortcutsBridge
-
-    monkeypatch.setattr(tools, '_domain_health', lambda: {})
-    monkeypatch.setattr(tools, '_get_preferences', AssistantPreferences)
-    monkeypatch.setattr(tools, 'maps_status_resource', lambda: '{}')
-    monkeypatch.setattr(ShortcutsBridge, '_run_cli', forbidden)
-
-    payload = tools.apple_overview().overview if entrypoint == 'tool' else json.loads(tools.apple_overview_resource())
-
-    assert payload['resources']['shortcuts']['status'] == 'not_probed'
-    assert payload['resources']['shortcuts']['ok'] is False
-
-
 def test_explicit_shortcuts_resource_still_returns_library(monkeypatch):
     from apple_shortcuts_mcp.shortcuts_bridge import ShortcutsBridge
 

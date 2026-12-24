@@ -77,46 +77,26 @@ def test_notes_delete_reports_script_result(monkeypatch, tmp_path, denied) -> No
         assert result.deleted is False
 
 
+def _folder(folder_id: str = "folder-1") -> dict[str, object]:
+    return {
+        "folder_id": folder_id,
+        "name": "Personal",
+        "account_id": "acc-1",
+        "account_name": "iCloud",
+        "parent_folder_id": None,
+        "parent_folder_name": None,
+        "shared": False,
+    }
+
+
 def test_search_notes_derives_tags(monkeypatch) -> None:
     bridge = AppleNotesBridge(Path("/tmp/scripts"))
+    answers = {
+        "list_notes.applescript": {"items": [_note_payload("note-1", "Dallas trip") | {"plaintext": "Places to visit #travel #ideas"}]},
+        "list_folders.applescript": {"items": [_folder()]},
+    }
+    monkeypatch.setattr(bridge, "_run_script", lambda script_name, *args: answers[script_name])
 
-    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
-        if script_name == "list_notes.applescript":
-            return {
-                "items": [
-                    {
-                        "note_id": "note-1",
-                        "title": "Dallas trip",
-                        "account_id": "acc-1",
-                        "account_name": "iCloud",
-                        "folder_id": "folder-1",
-                        "folder_name": "Personal",
-                        "created_epoch": 10,
-                        "modified_epoch": 20,
-                        "password_protected": False,
-                        "shared": False,
-                        "attachment_count": 0,
-                        "plaintext": "Places to visit #travel #ideas",
-                    }
-                ]
-            }
-        if script_name == "list_folders.applescript":
-            return {
-                "items": [
-                    {
-                        "folder_id": "folder-1",
-                        "name": "Personal",
-                        "account_id": "acc-1",
-                        "account_name": "iCloud",
-                        "parent_folder_id": None,
-                        "parent_folder_name": None,
-                        "shared": False,
-                    }
-                ]
-            }
-        raise AssertionError(f"Unexpected script: {script_name}")
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
     notes = bridge.search_notes("travel")
 
     assert len(notes) == 1
@@ -125,19 +105,12 @@ def test_search_notes_derives_tags(monkeypatch) -> None:
 
 def test_get_note_raises_when_missing(monkeypatch) -> None:
     bridge = AppleNotesBridge(Path("/tmp/scripts"))
+    monkeypatch.setattr(bridge, "_run_script", lambda script_name, *args: {"get_note.applescript": {"found": False}}[script_name])
 
-    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
-        assert script_name == "get_note.applescript"
-        return {"found": False}
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
-
-    try:
+    with pytest.raises(NotesBridgeError) as failure:
         bridge.get_note("note-1")
-    except NotesBridgeError as exc:
-        assert exc.error_code == "NOTE_NOT_FOUND"
-    else:
-        raise AssertionError("Expected NotesBridgeError")
+
+    assert failure.value.error_code == "NOTE_NOT_FOUND"
 
 
 def test_get_note_uses_cached_body_when_notes_returns_empty(monkeypatch) -> None:
@@ -146,29 +119,7 @@ def test_get_note_uses_cached_body_when_notes_returns_empty(monkeypatch) -> None
     bridge._folder_by_id = lambda folder_id: None  # type: ignore[method-assign]
     monkeypatch.setattr(bridge, "list_attachments", lambda note_id: [])
 
-    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
-        assert script_name == "get_note.applescript"
-        return {
-            "found": True,
-            "note": {
-                "note_id": "note-1",
-                "title": "Dallas trip",
-                "account_id": "acc-1",
-                "account_name": "iCloud",
-                "folder_id": "folder-1",
-                "folder_name": "Personal",
-                "created_epoch": 0,
-                "modified_epoch": 0,
-                "password_protected": False,
-                "shared": False,
-                "attachment_count": 0,
-                "plaintext": "",
-                "body_html": "",
-                "attachments": [],
-            },
-        }
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+    monkeypatch.setattr(bridge, "_run_script", lambda *args: {"found": True, "note": _note_payload("note-1", "Dallas trip")})
 
     detail = bridge.get_note("note-1")
 
@@ -182,38 +133,9 @@ def test_create_note_uses_update_path_when_body_or_tags_present(monkeypatch) -> 
         if script_name == "create_note.applescript":
             assert args[2] == ""
             assert args[3] == ""
-            return {
-                "note": {
-                    "note_id": "note-1",
-                    "title": "Draft title",
-                    "account_id": "acc-1",
-                    "account_name": "iCloud",
-                    "folder_id": "folder-1",
-                    "folder_name": "Personal",
-                    "created_epoch": 0,
-                    "modified_epoch": 0,
-                    "password_protected": False,
-                    "shared": False,
-                    "attachment_count": 0,
-                    "plaintext": "",
-                    "body_html": "",
-                    "attachments": [],
-                }
-            }
+            return {"note": _note_payload("note-1", "Draft title")}
         if script_name == "list_folders.applescript":
-            return {
-                "items": [
-                    {
-                        "folder_id": "folder-1",
-                        "name": "Personal",
-                        "account_id": "acc-1",
-                        "account_name": "iCloud",
-                        "parent_folder_id": None,
-                        "parent_folder_name": None,
-                        "shared": False,
-                    }
-                ]
-            }
+            return {"items": [_folder()]}
         raise AssertionError(f"Unexpected script: {script_name}")
 
     def fake_update_note(note_id: str, **kwargs):
@@ -221,24 +143,7 @@ def test_create_note_uses_update_path_when_body_or_tags_present(monkeypatch) -> 
         assert kwargs["title"] == "Dallas trip"
         assert kwargs["body_html"] == "<div>Dallas trip</div><div><br></div><div>Places to visit</div>"
         assert kwargs["tags"] == ["travel"]
-        return bridge._normalize_detail(
-            {
-                "note_id": "note-1",
-                "title": "Dallas trip",
-                "account_id": "acc-1",
-                "account_name": "iCloud",
-                "folder_id": "folder-1",
-                "folder_name": "Personal",
-                "created_epoch": 0,
-                "modified_epoch": 0,
-                "password_protected": False,
-                "shared": False,
-                "attachment_count": 0,
-                "plaintext": "Places to visit #travel",
-                "body_html": "<div>Places to visit</div>",
-                "attachments": [],
-            }
-        )
+        return bridge._normalize_detail(_note_payload("note-1", "Dallas trip") | {"body_html": "<div>Places to visit</div>"})
 
     monkeypatch.setattr(bridge, "_run_script", fake_run_script)
     monkeypatch.setattr(bridge, "update_note", fake_update_note)

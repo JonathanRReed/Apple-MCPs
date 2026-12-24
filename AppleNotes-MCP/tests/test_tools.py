@@ -1,14 +1,9 @@
 from apple_notes_mcp import tools
 from apple_notes_mcp.config import load_settings
-from apple_notes_mcp.models import AccountInfo, FolderInfo, NoteCapabilities, NoteDetail
+from apple_notes_mcp.models import FolderInfo, NoteCapabilities, NoteDetail
 
 
 class FakeBridge:
-    def list_accounts(self):
-        return [
-            AccountInfo(account_id="acc-1", name="iCloud", upgraded=True, default_folder_id="folder-1"),
-        ]
-
     def list_folders(self, account_name: str | None = None):
         return [
             FolderInfo(
@@ -52,49 +47,6 @@ class FakeBridge:
         note = self.list_notes(folder_id=folder_id)[0]
         note.title = title
         return note
-
-    def update_note(self, note_id: str, *, title: str | None = None, body_html: str | None = None, folder_id: str | None = None, tags: list[str] | None = None) -> NoteDetail:
-        note = self.list_notes(folder_id=folder_id)[0]
-        if title is not None:
-            note.title = title
-        return note
-
-    def delete_note(self, note_id: str) -> bool:
-        return True
-
-    def append_to_note(self, note_id: str, body_html: str) -> NoteDetail:
-        note = self.get_note(note_id)
-        note.body_html = f"{note.body_html}{body_html}"
-        note.plaintext = "Places to visitAdd flights"
-        return note
-
-    def move_note(self, note_id: str, folder_id: str) -> NoteDetail:
-        return self.list_notes(folder_id=folder_id)[0]
-
-    def create_folder(self, *, folder_name: str, account_name: str, parent_folder_id: str | None = None):
-        return FolderInfo(
-            folder_id="folder-new",
-            name=folder_name,
-            account_id="acc-1",
-            account_name=account_name,
-            parent_folder_id=parent_folder_id,
-            parent_folder_name=None,
-            shared=False,
-        )
-
-    def rename_folder(self, folder_id: str, folder_name: str):
-        return FolderInfo(
-            folder_id=folder_id,
-            name=folder_name,
-            account_id="acc-1",
-            account_name="iCloud",
-            parent_folder_id=None,
-            parent_folder_name=None,
-            shared=False,
-        )
-
-    def delete_folder(self, folder_id: str) -> bool:
-        return True
 
 
 def test_create_note_returns_structured_note(monkeypatch) -> None:

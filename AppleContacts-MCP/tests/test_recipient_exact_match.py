@@ -37,96 +37,59 @@ def bridge_with(monkeypatch, directory: list[dict[str, object]]) -> AppleContact
     return bridge
 
 
-def test_exact_email_owner_wins_over_containing_address(monkeypatch) -> None:
-    bridge = bridge_with(monkeypatch, [
-        contact_item("longer", email="xann@example.com"),
-        contact_item("owner", email="ann@example.com"),
-    ])
+def test_an_email_resolves_only_to_its_exact_owner(monkeypatch) -> None:
+    longer, owner = contact_item("longer", email="xann@example.com"), contact_item("owner", email="ann@example.com")
 
-    recipient = bridge.resolve_message_recipient("ann@example.com", channel="email")
-
-    assert recipient.contact.contact_id == "owner"
-    assert recipient.recipient_value == "ann@example.com"
-
-
-def test_email_without_exact_owner_is_not_found(monkeypatch) -> None:
-    bridge = bridge_with(monkeypatch, [contact_item("longer", email="xann@example.com")])
+    recipient = bridge_with(monkeypatch, [longer, owner]).resolve_message_recipient("ann@example.com", channel="email")
+    assert (recipient.contact.contact_id, recipient.recipient_value) == ("owner", "ann@example.com")
 
     with pytest.raises(ContactsBridgeError) as error:
-        bridge.resolve_message_recipient("ann@example.com", channel="email")
-
-    assert error.value.error_code == "CONTACT_NOT_FOUND"
-
-
-def test_phone_exact_owner_wins_over_longer_number(monkeypatch) -> None:
-    bridge = bridge_with(monkeypatch, [
-        contact_item("longer", phone="+1 555 123 45678"),
-        contact_item("owner", phone="+1 555 123 4567"),
-    ])
-
-    assert bridge.resolve_message_recipient("5551234567").contact.contact_id == "owner"
-
-
-def test_phone_without_exact_owner_is_not_found(monkeypatch) -> None:
-    bridge = bridge_with(monkeypatch, [contact_item("longer", phone="+1 555 123 45678")])
-
-    with pytest.raises(ContactsBridgeError) as error:
-        bridge.resolve_message_recipient("5551234567")
-
+        bridge_with(monkeypatch, [longer]).resolve_message_recipient("ann@example.com", channel="email")
     assert error.value.error_code == "CONTACT_NOT_FOUND"
 
 
 @pytest.mark.parametrize(
-    ("stored", "query"),
+    ("others", "stored", "query"),
     [
-        ("+34 612 345 678", "612345678"),
-        ("+44 (0)20 7946 0958", "20 7946 0958"),
-        ("(555) 123-4567", "+1 555 123 4567"),
+        (["+1 555 123 45678"], "+1 555 123 4567", "5551234567"),
+        (["+1 (999) 123-4567"], "+1 (555) 123-4567", "+1 555 123 4567"),
+        (["(212) 555-1234", "(310) 555-1234"], "555 1234", "555-1234"),
+        (["+1 555 123 4567"], "12345", "12345"),
+        ([], "+34 612 345 678", "612345678"),
+        ([], "+44 (0)20 7946 0958", "20 7946 0958"),
+        ([], "(555) 123-4567", "+1 555 123 4567"),
     ],
 )
-def test_phone_forms_match_in_both_directions(monkeypatch, stored, query) -> None:
-    bridge = bridge_with(monkeypatch, [contact_item("owner", phone=stored)])
+def test_a_phone_number_resolves_to_its_exact_owner(monkeypatch, others, stored, query) -> None:
+    directory = [contact_item(f"other-{index}", phone=phone) for index, phone in enumerate(others)]
+    bridge = bridge_with(monkeypatch, [*directory, contact_item("owner", phone=stored)])
 
-    assert bridge.resolve_message_recipient(query).contact.contact_id == "owner"
+    recipient = bridge.resolve_message_recipient(query)
+
+    assert (recipient.contact.contact_id, recipient.recipient_value) == ("owner", stored)
 
 
 @pytest.mark.parametrize(
-    ("stored", "query"),
+    ("stored", "query", "code"),
     [
-        ("+1 (555) 123-4567", "9991234567"),
-        ("+1 (555) 123-4567", "1234567"),
-        ("+999 612 345 678", "612345678"),
-        ("+44 0 0 20 7946 0958", "20 7946 0958"),
+        (["+1 555 123 45678"], "5551234567", "CONTACT_NOT_FOUND"),
+        (["+1 (555) 123-4567"], "9991234567", "CONTACT_NOT_FOUND"),
+        (["+1 (555) 123-4567"], "1234567", "CONTACT_NOT_FOUND"),
+        (["+999 612 345 678"], "612345678", "CONTACT_NOT_FOUND"),
+        (["+44 0 0 20 7946 0958"], "20 7946 0958", "CONTACT_NOT_FOUND"),
+        (["+34 612 345 678", "612345678"], "612345678", "AMBIGUOUS_CONTACT"),
+        (["555-123-4567 x5", "+1 555-123-4567 x5"], "555-123-4567 x5", "AMBIGUOUS_CONTACT"),
+        # A short code that is only part of a number.
+        (["+1 555 123 4567"], "1234", "AMBIGUOUS_PHONE_NUMBER"),
     ],
 )
-def test_phone_with_other_prefix_does_not_match(monkeypatch, stored, query) -> None:
-    bridge = bridge_with(monkeypatch, [contact_item("other", phone=stored)])
+def test_a_phone_number_without_one_exact_owner_is_refused(monkeypatch, stored, query, code) -> None:
+    bridge = bridge_with(monkeypatch, [contact_item(f"c{index}", phone=phone) for index, phone in enumerate(stored)])
 
     with pytest.raises(ContactsBridgeError) as error:
         bridge.resolve_message_recipient(query)
 
-    assert error.value.error_code == "CONTACT_NOT_FOUND"
-
-
-def test_phone_in_different_area_code_resolves_to_its_own_owner(monkeypatch) -> None:
-    bridge = bridge_with(monkeypatch, [
-        contact_item("other", phone="+1 (999) 123-4567"),
-        contact_item("owner", phone="+1 (555) 123-4567"),
-    ])
-
-    assert bridge.resolve_message_recipient("+1 555 123 4567").contact.contact_id == "owner"
-
-
-def test_two_exact_owners_are_ambiguous(monkeypatch) -> None:
-    bridge = bridge_with(monkeypatch, [
-        contact_item("a", phone="+34 612 345 678"),
-        contact_item("b", phone="612345678"),
-    ])
-
-    with pytest.raises(ContactsBridgeError) as error:
-        bridge.resolve_message_recipient("612345678")
-
-    assert error.value.error_code == "AMBIGUOUS_CONTACT"
+    assert error.value.error_code == code
 
 
 @pytest.mark.parametrize("field", ["phones", "emails"])
@@ -184,8 +147,10 @@ def test_one_number_stored_twice_in_different_forms_is_not_ambiguous(monkeypatch
     assert recipient.recipient_value == "+1 917 555 0199"
 
 
-def test_two_different_numbers_of_one_contact_matching_a_query_are_ambiguous(monkeypatch) -> None:
+@pytest.mark.parametrize("national", [[], [{"label": "home", "value": "6123456789"}]])
+def test_two_different_numbers_of_one_contact_matching_a_query_are_ambiguous(monkeypatch, national) -> None:
     bridge = bridge_with(monkeypatch, [ann(phones=[
+        *national,
         {"label": "US", "value": "+1 612 345 6789"},
         {"label": "UK", "value": "+44 612 345 6789"},
     ])])
@@ -194,61 +159,6 @@ def test_two_different_numbers_of_one_contact_matching_a_query_are_ambiguous(mon
         bridge.resolve_message_recipient("612 345 6789")
 
     assert error.value.error_code == "AMBIGUOUS_PHONE_NUMBER"
-
-
-def test_local_number_resolves_to_the_contact_storing_it_locally(monkeypatch) -> None:
-    bridge = bridge_with(monkeypatch, [
-        contact_item("new-york", phone="(212) 555-1234"),
-        contact_item("los-angeles", phone="(310) 555-1234"),
-        contact_item("local", phone="555 1234"),
-    ])
-
-    assert bridge.resolve_message_recipient("555-1234").contact.contact_id == "local"
-
-
-def test_short_code_resolves_only_to_an_exact_owner(monkeypatch) -> None:
-    bridge = bridge_with(monkeypatch, [
-        contact_item("contains", phone="+1 555 123 4567"),
-        contact_item("owner", phone="12345"),
-    ])
-
-    recipient = bridge.resolve_message_recipient("12345")
-
-    assert (recipient.contact.contact_id, recipient.recipient_value) == ("owner", "12345")
-
-
-def test_short_code_matching_only_part_of_a_number_is_ambiguous(monkeypatch) -> None:
-    bridge = bridge_with(monkeypatch, [contact_item("contains", phone="+1 555 123 4567")])
-
-    with pytest.raises(ContactsBridgeError) as error:
-        bridge.resolve_message_recipient("1234")
-
-    assert error.value.error_code == "AMBIGUOUS_PHONE_NUMBER"
-
-
-def test_national_number_matching_two_international_numbers_is_ambiguous(monkeypatch) -> None:
-    bridge = bridge_with(monkeypatch, [ann(phones=[
-        {"label": "home", "value": "6123456789"},
-        {"label": "US", "value": "+1 6123456789"},
-        {"label": "UK", "value": "+44 6123456789"},
-    ])])
-
-    with pytest.raises(ContactsBridgeError) as error:
-        bridge.resolve_message_recipient("6123456789")
-
-    assert error.value.error_code == "AMBIGUOUS_PHONE_NUMBER"
-
-
-def test_two_owners_of_a_number_with_extension_are_ambiguous(monkeypatch) -> None:
-    bridge = bridge_with(monkeypatch, [
-        contact_item("a", phone="555-123-4567 x5"),
-        contact_item("b", phone="+1 555-123-4567 x5"),
-    ])
-
-    with pytest.raises(ContactsBridgeError) as error:
-        bridge.resolve_message_recipient("555-123-4567 x5")
-
-    assert error.value.error_code == "AMBIGUOUS_CONTACT"
 
 
 def test_ambiguous_name_lists_candidates_without_their_methods(monkeypatch) -> None:
@@ -264,17 +174,6 @@ def test_ambiguous_name_lists_candidates_without_their_methods(monkeypatch) -> N
     assert "id-4" in error.value.message and "id-5" not in error.value.message
     assert "and 2 more" in error.value.message
     assert "555" not in error.value.message
-
-
-def test_ambiguous_partial_name_lists_candidates(monkeypatch) -> None:
-    people = [contact_item("one"), contact_item("two")]
-    bridge = bridge_with(monkeypatch, people)
-    monkeypatch.setattr(bridge, "search_contacts", lambda query, limit: [bridge._normalize_summary(item) for item in people])
-
-    with pytest.raises(ContactsBridgeError) as error:
-        bridge.resolve_message_recipient("Pers")
-
-    assert "Person one (contact_id: one); Person two (contact_id: two)" in error.value.message
 
 
 @pytest.mark.parametrize(

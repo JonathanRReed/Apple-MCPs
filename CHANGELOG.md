@@ -6,7 +6,7 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
-## [1.4.0] - Unreleased
+## [1.4.0] - 2026-12-24
 
 ### Upgrade notes
 
@@ -90,9 +90,13 @@ Most people only need to restart their AI app to update. Existing settings keep 
 
 - Server instructions are much shorter and keep the warning about other people's text up front, even with a shorter tool list. They also tell agents to ask about a calendar event only when its date, time, length, or title is unclear.
 - After a timed-out mail send (`SEND_STATUS_UNKNOWN`), the advice tells callers to list the newest mail in Sent with query `*` because it may still be waiting to go out. The user can then decide before sending again.
-- Mail search covers every account in a few seconds, though recipient searches still vary.
-- On one busy Mac, server startup dropped from 0.81 s to 0.43 s, and recent files dropped from 16.2-16.3 s to 3.1-3.3 s (and faster after later search changes).
-- Messages conversation listings and daily briefings are faster.
+- The five timings below are the middle of three runs of each version on one busy Mac.
+- A daily briefing dropped from 35.7 seconds in 1.3.0 to 3.5 seconds in 1.4.0.
+- Recent files fell from 16.2 seconds to 1.2 seconds.
+- Starting the server and listing its tools went from 1.16 seconds to 0.67 seconds.
+- Listing Messages conversations went from 0.7 seconds to 0.5 seconds.
+- Listing the newest mail across accounts is slower (1.0 second, now 3.4). In 1.3.0 the list filled from the first account and stopped, so newer mail in other accounts was missing. 1.4.0 reads every inbox and sorts newest first. Recipient searches still vary in time.
+- The tool list text a model reads from the unified server is about 25% smaller than in 1.3.0 (126.8 KB, now 95.6 KB), even with two more tools.
 - Servers report titles, descriptions, websites, icons, five-minute tool-list cache hints, and structured output schemas.
 - MCP Registry records list the optional Health, Home, Photos, Music, and device inventory settings.
 - Ambiguous contacts include organization, plus a phone ending or email when needed.

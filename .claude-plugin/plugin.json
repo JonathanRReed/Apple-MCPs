@@ -1,6 +1,6 @@
 {
   "name": "apple-tools",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Helps an AI agent connect the Apple Tools MCP server to your AI app, choose an access level with you, and fix macOS permissions.",
   "author": {
     "name": "Jonathan R. Reed",

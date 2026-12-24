@@ -54,7 +54,7 @@ codex mcp add apple-tools -- uvx apple-tools-mcp
 
 For Claude Desktop without a terminal, download the `.mcpb` bundle from [Releases](https://github.com/JonathanRReed/Apple-MCPs/releases), double-click it, and adjust settings under Settings > Extensions > Apple Tools > Configure. Use either the bundle or `setup`, since both together list every tool twice.
 
-To update later, restart your AI app. `uvx` picks up a new release by itself within about ten minutes. To stay on one version, use `apple-tools-mcp@1.3.0` in the config instead of `apple-tools-mcp`.
+To update later, restart your AI app. `uvx` picks up a new release by itself within about ten minutes. To stay on one version, use `apple-tools-mcp@1.4.0` in the config instead of `apple-tools-mcp`.
 
 ## First run and permissions
 

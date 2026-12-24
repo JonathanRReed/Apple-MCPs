@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "apple-tools-mcp"
-version = "1.3.0"
+version = "1.4.0"
 description = "Use Apple apps on macOS, including Mail, Calendar, Photos, Music, Health exports and Home snapshots."
 readme = "README.md"
 license = "MIT"
@@ -33,17 +33,17 @@ classifiers = [
   "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
-  "apple-mcp-common==1.3.0",
-  "apple-calendar-mcp==1.3.0",
-  "apple-contacts-mcp==1.3.0",
-  "apple-files-mcp==1.3.0",
-  "apple-mcp-mail==1.3.0",
-  "apple-maps-mcp==1.3.0",
-  "apple-messages-mcp==1.3.0",
-  "apple-mcp-notes==1.3.0",
-  "apple-mcp-reminders==1.3.0",
-  "apple-shortcuts-mcp==1.3.0",
-  "apple-system-mcp==1.3.0",
+  "apple-mcp-common==1.4.0",
+  "apple-calendar-mcp==1.4.0",
+  "apple-contacts-mcp==1.4.0",
+  "apple-files-mcp==1.4.0",
+  "apple-mcp-mail==1.4.0",
+  "apple-maps-mcp==1.4.0",
+  "apple-messages-mcp==1.4.0",
+  "apple-mcp-notes==1.4.0",
+  "apple-mcp-reminders==1.4.0",
+  "apple-shortcuts-mcp==1.4.0",
+  "apple-system-mcp==1.4.0",
   "mcp>=2.4.1,<3",
   "pydantic>=2.14.4",
   "typing-extensions>=4.12",

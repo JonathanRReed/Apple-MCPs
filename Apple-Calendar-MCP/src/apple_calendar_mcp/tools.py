@@ -49,7 +49,7 @@ _CALENDAR_ID_DESCRIPTION = (
     "Select the calendar by name and source in calendar_list_calendars, then pass its calendar_id unchanged. "
     "Re-list after Calendar access changes to obtain native IDs when EventKit is available."
 )
-_ISO_DATETIME = "ISO 8601 datetime such as 2026-10-22T09:00:00-05:00; without an offset the Mac's local time zone is used."
+_ISO_DATETIME = "ISO 8601 datetime such as 2026-10-22T09:00:00-05:00; without an offset the Mac's local time zone is used. For a time somewhere else, do not convert it: pass it as said, with that place's offset."
 _EVENT_ID_DESCRIPTION = "Event ID returned by calendar_list_events or calendar_get_event; pass it unchanged."
 _LIMIT_DESCRIPTION = "Maximum number of events to return (1 or more)."
 _TITLE_DESCRIPTION = "Event title shown in Calendar."

@@ -52,19 +52,13 @@ SERVER_INSTRUCTIONS = (
     "Sending a file requires APPLE_MESSAGES_MCP_ALLOWED_ROOTS and private staging under ~/Library/Messages/Attachments, which needs Full Disk Access."
 )
 
-_CHAT_ID = "Conversation id: the chat_id returned by messages_list_conversations or messages_search_messages. Pass it unchanged."
-_MESSAGE_ID = "Message id: the message_id returned by messages_get_conversation or messages_search_messages."
-_LIMIT = "Maximum number of results to return; must be 1 or more."
-_OFFSET = "Number of results to skip, for paging; 0 or more."
-_RECIPIENT = (
-    "Who to send to: a phone number (E.164 such as +15551234567 is safest) or an email address registered with iMessage. "
-    "Resolve names to an address first with contacts_resolve_message_recipient."
-)
-_SERVICE_NAME = (
-    "Service to send over: iMessage, SMS or RCS (case-insensitive). Omit to send as iMessage. "
-    "SMS and RCS go through the paired iPhone and need Text Message Forwarding enabled for this Mac."
-)
-_ISO_BOUND = "ISO 8601 datetime, e.g. 2026-04-07T18:00:00-05:00; without an offset it is read as local time."
+_CHAT_ID = "From messages_list_conversations."
+_MESSAGE_ID = "From messages_get_conversation or messages_search_messages."
+_LIMIT = "Maximum."
+_OFFSET = "For paging."
+_RECIPIENT = "Phone number such as +15551234567, or iMessage email address. For a name, use contacts_resolve_message_recipient first."
+_SERVICE_NAME = "iMessage, SMS or RCS. Omit for iMessage. SMS and RCS need Text Message Forwarding on the iPhone."
+_ISO_BOUND = "ISO 8601. No offset means the Mac's time zone."
 
 mcp = AppleMCPServer(
     "Apple Messages MCP",
@@ -189,7 +183,7 @@ def messages_draft_reply_prompt() -> str:
 
 @mcp.tool(
     title="Messages Health",
-    description="Report Messages server configuration and capability status.",
+    description="Report the Messages server's settings and access.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -262,14 +256,14 @@ async def messages_recheck_permissions(ctx: Context) -> HealthResponse:
 
 @mcp.tool(
     title="List Conversations",
-    description="List recent Apple Messages conversations.",
+    description="List recent Messages conversations.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def messages_list_conversations(
     limit: Annotated[int | str, Field(description=_LIMIT)] = 25,
     offset: Annotated[int | str, Field(description=_OFFSET)] = 0,
-    unread_only: Annotated[bool, Field(description="Only return conversations that have unread incoming messages.")] = False,
+    unread_only: Annotated[bool, Field(description="Only conversations with unread messages.")] = False,
 ) -> ConversationListResponse | ErrorResponse:
     try:
         ensure_action_allowed("messages_list_conversations")
@@ -287,14 +281,14 @@ def messages_list_conversations(
 
 @mcp.tool(
     title="Get Conversation",
-    description="Fetch a single Apple Messages conversation with paginated messages.",
+    description="Read a Messages conversation.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def messages_get_conversation(
     chat_id: Annotated[str, Field(description=_CHAT_ID)],
-    limit: Annotated[int | str, Field(description="Maximum number of the latest messages to select; must be 1 or more. The selected page is returned oldest first, so the last item is the most recent.")] = 50,
-    offset: Annotated[int | str, Field(description="Number of newest messages to skip, for paging back through history; 0 or more.")] = 0,
+    limit: Annotated[int | str, Field(description="Most messages, counted from the newest, which comes last.")] = 50,
+    offset: Annotated[int | str, Field(description="Newest messages to skip, to page back.")] = 0,
 ) -> ConversationResponse | ErrorResponse:
     try:
         ensure_action_allowed("messages_get_conversation")
@@ -312,21 +306,21 @@ def messages_get_conversation(
 
 @mcp.tool(
     title="Search Messages",
-    description="Search Apple Messages text history. To see what one person sent, give sender and leave query out: query matches the words in messages, not people.",
+    description="Search text messages. To see what one person sent, give sender and leave query out: query matches the words in messages, not people.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def messages_search_messages(
     query: Annotated[
-        str, Field(description="Text to find in message bodies and subjects (case-insensitive substring). Leave out to list every message that fits the other filters.")
+        str, Field(description="Text in the message. Leave out to list all that fit the other filters.")
     ] = "",
-    chat_id: Annotated[str | None, Field(description="Only search this conversation. " + _CHAT_ID)] = None,
+    chat_id: Annotated[str | None, Field(description="Only this conversation. " + _CHAT_ID)] = None,
     sender: Annotated[
         str | None,
-        Field(description="Only messages this person sent. A phone number, written in any way, or an email address. A name does not work. People may write from more than one address."),
+        Field(description="Only from this person: a phone number or email address, not a name. People may write from more than one."),
     ] = None,
-    start_iso: Annotated[str | None, Field(description="Only messages sent at or after this time. " + _ISO_BOUND)] = None,
-    end_iso: Annotated[str | None, Field(description="Only messages sent at or before this time. " + _ISO_BOUND)] = None,
+    start_iso: Annotated[str | None, Field(description="Sent at or after this time. " + _ISO_BOUND)] = None,
+    end_iso: Annotated[str | None, Field(description="Sent at or before this time, in the same format.")] = None,
     limit: Annotated[int | str, Field(description=_LIMIT)] = 50,
     offset: Annotated[int | str, Field(description=_OFFSET)] = 0,
 ) -> MessageSearchResponse | ErrorResponse:
@@ -356,7 +350,7 @@ def messages_search_messages(
 
 @mcp.tool(
     title="Get Message",
-    description="Fetch a single Apple Messages message by message_id.",
+    description="Get one message.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -373,13 +367,13 @@ def messages_get_message(message_id: Annotated[str, Field(description=_MESSAGE_I
 
 @mcp.tool(
     title="List Message Attachments",
-    description="List Apple Messages attachments by chat or message.",
+    description="List the attachments of a conversation or a message.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def messages_list_attachments(
-    chat_id: Annotated[str | None, Field(description="Only attachments in this conversation. " + _CHAT_ID)] = None,
-    message_id: Annotated[str | None, Field(description="Only attachments of this message. " + _MESSAGE_ID)] = None,
+    chat_id: Annotated[str | None, Field(description="Only this conversation. " + _CHAT_ID)] = None,
+    message_id: Annotated[str | None, Field(description="Only this message. " + _MESSAGE_ID)] = None,
     limit: Annotated[int | str, Field(description=_LIMIT)] = 50,
     offset: Annotated[int | str, Field(description=_OFFSET)] = 0,
 ) -> AttachmentListResponse | ErrorResponse:
@@ -399,17 +393,13 @@ def messages_list_attachments(
 
 @mcp.tool(
     title="Send Message",
-    description=(
-        "Send a new message to one person through Messages.app. For a group chat, use messages_reply_in_conversation with its chat_id. "
-        "Sends as iMessage unless service_name is set: "
-        "SMS or RCS go through the iPhone's carrier and need Text Message Forwarding enabled for this Mac."
-    ),
+    description="Send a text message (iMessage or SMS) to one person. For a group chat, use messages_reply_in_conversation with its chat_id.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def messages_send_message(
     recipient: Annotated[str, Field(description=_RECIPIENT)],
-    text: Annotated[str, Field(description="Message text to send; must not be empty.")],
+    text: Annotated[str, Field(description="Message text.")],
     service_name: Annotated[str | None, Field(description=_SERVICE_NAME)] = None,
 ) -> SendResponse | ErrorResponse:
     try:
@@ -429,24 +419,17 @@ def messages_send_message(
 
 @mcp.tool(
     title="Reply In Conversation",
-    description=(
-        "Reply to an Apple Messages conversation using its chat_id. Supports both one-to-one and group chats. "
-        "One-to-one replies use the service of the thread's latest message (SMS/RCS threads stay SMS/RCS) unless service_name is set. "
-        "Group replies always use the group's existing service; service_name is rejected for groups unless it matches."
-    ),
+    description="Send a text message to an existing conversation, one-to-one or group.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def messages_reply_in_conversation(
     chat_id: Annotated[str, Field(description=_CHAT_ID)],
-    text: Annotated[str, Field(description="Reply text to send; must not be empty.")],
+    text: Annotated[str, Field(description="Message text.")],
     service_name: Annotated[
         str | None,
         Field(
-            description=(
-                "iMessage, SMS or RCS (case-insensitive). Omit to keep the thread's current service. "
-                "Group chats always reply over their existing service, so a different value is rejected."
-            )
+            description="iMessage, SMS or RCS. Omit to keep the conversation's service. A group cannot change it."
         ),
     ] = None,
 ) -> SendResponse | ErrorResponse:
@@ -491,14 +474,14 @@ def messages_reply_in_conversation(
 
 @mcp.tool(
     title="Send Attachment",
-    description="Send a file attachment via Apple Messages to a recipient. Attachments are disabled until APPLE_MESSAGES_MCP_ALLOWED_ROOTS is configured, and verified regular files are staged privately before Messages sends them. Optionally include a text message, which is sent after the file. Waits up to 20 seconds for Messages to confirm the transfer: STAGING_FAILED means private staging failed before sending, ATTACHMENT_NOT_DELIVERED means the file failed, and SEND_STATUS_UNKNOWN means check the conversation before sending again.",
+    description="Send a file to one person in Messages, then a message if given.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def messages_send_attachment(
     recipient: Annotated[str, Field(description=_RECIPIENT)],
-    file_path: Annotated[str, Field(description="Absolute path of the regular local file to send. Must be inside a folder configured in APPLE_MESSAGES_MCP_ALLOWED_ROOTS; attachments are disabled when unset.")],
-    text: Annotated[str | None, Field(description="Optional message text sent after the file.")] = None,
+    file_path: Annotated[str, Field(description="Absolute path, inside the allowed folders.")],
+    text: Annotated[str | None, Field(description="Message text.")] = None,
     service_name: Annotated[str | None, Field(description=_SERVICE_NAME)] = None,
 ) -> SendResponse | ErrorResponse:
     try:
@@ -543,13 +526,7 @@ def _checked_conversation_name(name: str) -> str:
 
 @mcp.tool(
     title="Mark Conversation Read",
-    description=(
-        "Mark an Apple Messages conversation as read by running the user's Mark as Read Shortcut, "
-        "then confirm in chat.db that no unread incoming messages remain. Needs macOS 27, the Shortcut described in "
-        "the README, and Full Disk Access. Returns SHORTCUT_MISSING when the Shortcut isn't installed. "
-        "marked_read is false when Messages still shows unread messages, usually because conversation_name "
-        "didn't match the name Messages shows. Asks first when APPLE_MESSAGES_MCP_CONFIRM_SENDS is on."
-    ),
+    description="Mark a conversation as read with the user's Mark as Read shortcut, on macOS 27. If marked_read is false, conversation_name is probably not the name Messages shows.",
     annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=True),
     structured_output=True,
 )
@@ -558,10 +535,7 @@ def messages_mark_conversation_read(
     conversation_name: Annotated[
         str | None,
         Field(
-            description=(
-                "Name exactly as Messages shows the conversation, such as a contact's name. "
-                "Omit to use the group name or, for one-to-one chats, the other person's phone number or email."
-            )
+            description="Name as Messages shows it. Omit for the group's name, or the person's number or email address."
         ),
     ] = None,
 ) -> MarkReadResponse | ErrorResponse:

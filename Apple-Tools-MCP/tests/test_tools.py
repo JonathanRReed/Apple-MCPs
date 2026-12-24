@@ -19,7 +19,9 @@ from apple_calendar_mcp.models import EventListResponse
 from apple_contacts_mcp.contacts_bridge import AppleContactsBridge
 from apple_contacts_mcp.models import (
     ContactDetail,
+    ContactListResponse,
     ContactMethod,
+    ContactSummary,
     DuplicateCandidateGroup,
     DuplicateContactListResponse,
     DuplicateEvidence,
@@ -2045,3 +2047,13 @@ def test_a_limit_on_duplicate_contacts_says_what_it_left_out(monkeypatch, tmp_pa
 
     assert (everything.count, everything.has_more) == (2, False)
     assert (first.count, first.has_more, first.groups) == (1, True, everything.groups[:1])
+
+
+def test_suggestions_keep_what_the_search_found(monkeypatch) -> None:
+    # A search can match on more than the text shown: a company, an email address, or a kind of place.
+    person = ContactSummary(contact_id="1", name="Ann Lee", organization="Brightloom")
+    monkeypatch.setattr(tools, "contacts_search_contacts", lambda **_: ContactListResponse(contacts=[person], count=1))
+    monkeypatch.setattr(tools, "apple_maps_search_places_strict", lambda **_: SimpleNamespace(places=[SimpleNamespace(name="Corner Cafe", address="1 High St")]))
+
+    assert tools.apple_suggest_contacts("brightloom").count == 1
+    assert tools.apple_suggest_places("coffee near me").suggestions == ["Corner Cafe / 1 High St"]

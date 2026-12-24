@@ -2968,7 +2968,7 @@ def apple_suggest_contacts(query: Annotated[str | None, Field(description=_SUGGE
         for item in response.contacts:
             primary = item.phones[0].value if item.phones else (item.emails[0].value if item.emails else "")
             values.append(f"{item.contact_id} / {item.name} / {primary}")
-    suggestions = _filter_text(values, query=query, limit=_coerce_int_arg("limit", limit, minimum=1))
+    suggestions = _filter_text(values, limit=_coerce_int_arg("limit", limit, minimum=1))
     return SuggestionListResponse(domain="contacts", suggestions=suggestions, count=len(suggestions))
 
 
@@ -2978,7 +2978,7 @@ def apple_suggest_files(query: Annotated[str | None, Field(description=_SUGGEST_
     values = []
     if not isinstance(response, FilesErrorResponse):
         values = [item.path for item in response.entries]
-    suggestions = _filter_text(values, query=query, limit=normalized_limit)
+    suggestions = _filter_text(values, limit=normalized_limit)
     return SuggestionListResponse(domain="files", suggestions=suggestions, count=len(suggestions))
 
 
@@ -2998,7 +2998,7 @@ def apple_suggest_places(query: Annotated[str | None, Field(description="Place t
     values = []
     if not isinstance(response, AppleErrorResponse):
         values = [f"{item.name} / {item.address or ''}".strip() for item in response.places]
-    suggestions = _filter_text(values, query=query, limit=normalized_limit)
+    suggestions = _filter_text(values, limit=normalized_limit)
     return SuggestionListResponse(domain="maps", suggestions=suggestions, count=len(suggestions))
 
 

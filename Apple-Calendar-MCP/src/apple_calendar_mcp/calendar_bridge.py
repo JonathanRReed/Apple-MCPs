@@ -1,7 +1,7 @@
 import json
 import re
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -192,45 +192,53 @@ class CalendarBridge:
                 f"Provide a limit between 1 and {MAX_LIST_EVENTS_LIMIT}.",
             )
 
-        page_span = timedelta(days=LIST_PAGE_WINDOW_DAYS)
-        windows: list[tuple[str, str]] = []
-        if (end - start) <= page_span:
-            windows.append((start_iso, end_iso))
-        else:
-            cursor = start
-            while cursor < end:
-                page_end = min(cursor + page_span, end)
-                windows.append((cursor.isoformat(), page_end.isoformat()))
-                cursor = page_end
-
-        self.unread_calendars = []
-        use_fallback = False
         collected: list[dict[str, object]] = []
-        for page, (page_start, page_end) in enumerate(windows):
-            remaining = limit - len(collected)
-            if remaining <= 0:
-                break
-            request_limit = limit if len(windows) > 1 else remaining
-            payload = None
-            if not use_fallback:
-                # EventKit reads everything after the first page at once. Only automation needs short pages.
-                request = {
-                    "start": page_start,
-                    "end": windows[-1][1] if page else page_end,
-                    "calendar_id": calendar_id,
-                    "limit": request_limit,
-                }
-                read = self._checked_helper_read if page == 0 else self._helper_read
-                payload = read("list-calendar-events", json.dumps(request))
-            if payload is None:
-                use_fallback = True
-                payload = self._fallback_events_payload(page_start, page_end, calendar_id=calendar_id, limit=request_limit)
-            raw_items = payload.get("items", [])
-            if isinstance(raw_items, list):
-                collected = self._dedupe_event_items([*collected, *raw_items], limit=limit)
-            if len(collected) >= limit or (page and not use_fallback):
+        for items in self._event_pages(start, end, calendar_id, limit):
+            collected = self._dedupe_event_items([*collected, *items], limit=limit)
+            if len(collected) >= limit:
                 break
         return [self._normalize_summary(item) for item in collected]
+
+    def list_all_events(self, start: datetime, end: datetime) -> list[EventSummary]:
+        """Every event that touches the window, each repeat included, or an error if any could be missing."""
+        pages = self._event_pages(start, end, None, MAX_LIST_EVENTS_LIMIT, native_only=True)
+        return [self._normalize_summary(item) for item in self._dedupe_event_items([item for items in pages for item in items])]
+
+    def _event_pages(
+        self, start: datetime, end: datetime, calendar_id: str | None, limit: int, *, native_only: bool = False,
+    ) -> Iterator[list[dict[str, object]]]:
+        """Read the window in parts, each of at most limit events, until the caller has enough."""
+        self.unread_calendars = []
+        native = True
+        cursor = start
+        while cursor < end:
+            # EventKit reads everything after the first page at once. Only automation needs short pages.
+            short_end = min(cursor + timedelta(days=LIST_PAGE_WINDOW_DAYS), end)
+            page_end = short_end if cursor == start else end
+            payload = None
+            if native:
+                request = {"start": cursor.isoformat(), "end": page_end.isoformat(), "calendar_id": calendar_id, "limit": limit}
+                read = self._checked_helper_read if cursor == start else self._helper_read
+                payload = read("list-calendar-events", json.dumps(request))
+            if payload is None:
+                if native_only:
+                    raise CalendarBridgeError(
+                        "FULL_ACCESS_REQUIRED",
+                        "This needs full Calendar access. Without it, repeating events cannot be read, so busy times would look free.",
+                        "Call calendar_health to see what is missing, then ask the user to grant Calendar access.",
+                    )
+                native = False
+                page_end = short_end
+                payload = self._fallback_events_payload(cursor.isoformat(), page_end.isoformat(), calendar_id=calendar_id, limit=limit)
+            raw_items = payload.get("items", [])
+            items = [item for item in raw_items if isinstance(item, dict)] if isinstance(raw_items, list) else []
+            yield items
+            if native and len(items) >= MAX_LIST_EVENTS_LIMIT:
+                # The helper returns the earliest events first and stops at its maximum, so go on from the last one.
+                page_end = parse_iso_datetime(str(items[-1]["start"]))
+                if page_end <= cursor:
+                    raise CalendarBridgeError("TOO_MANY_EVENTS", "Too many events overlap to read them all.", "Choose a shorter time window.")
+            cursor = page_end
 
     @staticmethod
     def _is_jxa_token(event_id: str) -> bool:

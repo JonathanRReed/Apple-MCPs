@@ -1,7 +1,9 @@
 import contextlib
 import json
 import os
+import time
 from datetime import datetime, timedelta
+from datetime import time as clock_time
 from typing import Annotated, Any, Literal
 
 from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
@@ -20,9 +22,22 @@ from apple_calendar_mcp.calendar_bridge import (
     match_calendar,
 )
 from apple_calendar_mcp.config import load_settings
-from apple_calendar_mcp.models import CalendarInfo, CalendarListResponse, DeleteEventResponse, ErrorResponse, EventListResponse, EventResponse, EventSummary, HealthResponse, ToolError
+from apple_calendar_mcp.models import (
+    AllDayEvent,
+    CalendarInfo,
+    CalendarListResponse,
+    DeleteEventResponse,
+    ErrorResponse,
+    EventListResponse,
+    EventResponse,
+    EventSummary,
+    FreePeriod,
+    FreeTimeResponse,
+    HealthResponse,
+    ToolError,
+)
 from apple_calendar_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed
-from apple_calendar_mcp.utils import parse_iso_datetime
+from apple_calendar_mcp.utils import free_periods, parse_iso_datetime
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.privacy import helper_permission_guide
 from apple_mcp_common.prompt_tools import install_prompt_tools
@@ -136,6 +151,7 @@ def _capabilities() -> tuple[list[str], bool, bool]:
         [
             "list_calendars",
             "list_events",
+            "find_free_time",
             "get_event",
             "create_event",
             "update_event",
@@ -157,6 +173,16 @@ def _validate_time_window(start_iso: str, end_iso: str, *, max_span: timedelta |
     if max_span is not None and (end - start) > max_span:
         raise ValueError(f"Time window must not exceed {max_span.days} days")
     return start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds")
+
+
+def _parse_daily_hours(value: str) -> tuple[clock_time, clock_time]:
+    try:
+        opens, closes = (datetime.strptime(part.strip(), "%H:%M").time() for part in value.split("-"))
+    except ValueError as exc:
+        raise ValueError("daily_hours must look like 09:00-17:00") from exc
+    if closes <= opens:
+        raise ValueError("daily_hours must end later in the day than it starts")
+    return opens, closes
 
 
 def _validate_alarms(alarms: object) -> list[dict[str, object]] | None:
@@ -430,6 +456,74 @@ def calendar_list_events(
             str(exc),
             f"Provide valid ISO datetimes within {MAX_LIST_WINDOW_DAYS} days and a limit between 1 and {MAX_LIST_EVENTS_LIMIT}.",
         )
+
+
+@mcp.tool(
+    title="Find Free Time",
+    description=(
+        "Find when the user is free or available: the gaps between calendar events that are long enough for a meeting. "
+        "Every event with a time counts as busy, even one marked free, cancelled or declined, because the server cannot tell those apart. "
+        "All-day events do not count as busy and are listed in all_day_events."
+    ),
+    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
+    structured_output=True,
+)
+def calendar_find_free_time(
+    start_iso: Annotated[str, Field(description=f"Start of the time window. {_ISO_DATETIME}")],
+    end_iso: Annotated[str, Field(description=f"End of the time window, at most {MAX_LIST_WINDOW_DAYS} days later. {_ISO_DATETIME}")],
+    duration_minutes: Annotated[int | str, Field(description="Shortest free period to return, in minutes.")],
+    daily_hours: Annotated[str | None, Field(description="Only look between these times each day, in the Mac's time zone, such as 09:00-17:00.")] = None,
+    calendar_ids: Annotated[list[str] | None, Field(description="Only count events in these calendars, by calendar_id from calendar_list_calendars. Omit to count every calendar.")] = None,
+    limit: Annotated[int | str, Field(description="Maximum number of free periods to return (1 or more).")] = 20,
+) -> FreeTimeResponse | ErrorResponse:
+    try:
+        ensure_action_allowed("calendar_find_free_time")
+        time.tzset()  # The Mac may have changed time zone since this server started.
+        shortest = timedelta(minutes=_coerce_int_arg("duration_minutes", duration_minutes, minimum=1))
+        limit_value = _coerce_int_arg("limit", limit, minimum=1)
+        hours = _parse_daily_hours(daily_hours) if daily_hours else None
+        start, end = map(parse_iso_datetime, _validate_time_window(start_iso, end_iso, max_span=timedelta(days=MAX_LIST_WINDOW_DAYS)))
+        bridge = _bridge()
+        events = bridge.list_all_events(start, end)
+        hidden = 0
+        allowed = load_settings().allowed_calendars
+        if allowed or calendar_ids:
+            calendars = bridge.list_calendars()
+            visible = [calendar for calendar in calendars if not allowed or calendar.name in allowed]
+            hidden = len(calendars) - len(visible)
+            counted = [match_calendar(visible, item) for item in calendar_ids] if calendar_ids else visible
+            counted_ids = {calendar.calendar_id for calendar in counted}
+            events = [event for event in events if event.calendar_id in counted_ids]
+        timed = [(parse_iso_datetime(event.start), parse_iso_datetime(event.end)) for event in events if not event.all_day]
+        free = free_periods(timed, start, end, shortest, hours)
+        page = free[:limit_value]
+        return FreeTimeResponse(
+            free=[
+                FreePeriod(
+                    start=opens.astimezone().isoformat(timespec="seconds"),
+                    end=closes.astimezone().isoformat(timespec="seconds"),
+                    minutes=int((closes - opens).total_seconds() // 60),
+                )
+                for opens, closes in page
+            ],
+            count=len(page),
+            has_more=len(free) > len(page),
+            all_day_events=[
+                AllDayEvent(
+                    title=event.title,
+                    calendar_name=event.calendar_name,
+                    first_day=parse_iso_datetime(event.start).astimezone().date().isoformat(),
+                    last_day=parse_iso_datetime(event.end).astimezone().date().isoformat(),
+                )
+                for event in events
+                if event.all_day and any(parse_iso_datetime(event.start) < closes and parse_iso_datetime(event.end) > opens for opens, closes in page)
+            ],
+            hidden_calendars=hidden,
+        )
+    except (SafetyError, CalendarBridgeError) as exc:
+        return _error_response(exc.error_code, exc.message, exc.suggestion)
+    except ValueError as exc:
+        return _error_response("INVALID_INPUT", str(exc), f"Provide valid ISO datetimes within {MAX_LIST_WINDOW_DAYS} days and a duration of 1 minute or more.")
 
 
 @mcp.tool(

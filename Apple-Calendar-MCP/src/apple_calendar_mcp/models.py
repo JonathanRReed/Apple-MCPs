@@ -93,6 +93,28 @@ class EventListResponse(BaseModel):
     unread_calendars: list[str] = Field(default_factory=list, description="Calendars that could not be read, so their events are missing from this list")
 
 
+class FreePeriod(BaseModel):
+    start: str
+    end: str
+    minutes: int
+
+
+class AllDayEvent(BaseModel):
+    title: str
+    calendar_name: str
+    first_day: str
+    last_day: str
+
+
+class FreeTimeResponse(BaseModel):
+    ok: Literal[True] = True
+    free: list[FreePeriod]
+    count: int
+    has_more: bool = Field(description="True if there are more free periods. Search again from the end of the last one, or raise limit.")
+    all_day_events: list[AllDayEvent] = Field(description="All-day events during these free periods. They are not counted as busy: check for a trip or a day off.")
+    hidden_calendars: int = Field(description="Number of calendars this server may not read. Their events are not counted as busy.")
+
+
 class EventResponse(BaseModel):
     ok: Literal[True] = True
     event: EventDetail

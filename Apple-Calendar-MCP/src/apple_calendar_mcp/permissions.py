@@ -3,7 +3,7 @@ from apple_mcp_common.safety import safety_block_suggestion
 
 SAFETY_ENV_VAR = "APPLE_CALENDAR_MCP_SAFETY_MODE"
 
-READ_ACTIONS = frozenset({"calendar_health", "calendar_list_calendars", "calendar_list_events", "calendar_get_event"})
+READ_ACTIONS = frozenset({"calendar_health", "calendar_list_calendars", "calendar_list_events", "calendar_find_free_time", "calendar_get_event"})
 MANAGE_ACTIONS = frozenset({"calendar_create_event", "calendar_update_event", "calendar_delete_event"})
 
 

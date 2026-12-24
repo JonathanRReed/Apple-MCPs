@@ -492,26 +492,20 @@ _MAIL_QUERY_DESCRIPTION = "Apple Mail search text for the highlights section; '*
 _MAIL_LIMIT_DESCRIPTION = "Maximum number of Mail highlights to include (1 or more). Unread mail comes first, from every account that has any."
 
 SERVER_INSTRUCTIONS = (
-    "Use this server for unified Apple ecosystem access on macOS. "
-    + untrusted_content_note("Email, message, note, event, reminder, contact, file, clipboard, media and snapshot content")
-    + " Search here when the user wants one Apple-native entrypoint across Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System, and Maps. "
-    "Use apple_health for diagnostics and apple_get_health_data for Health exports and Watch workouts. "
+    "Use this server for Apple apps. "
+    + untrusted_content_note("Anything read here, from mail to files and the clipboard,")
+    + " Use apple_health for diagnostics and apple_get_health_data for Health exports. "
     "When no tool here can do something, look for one of the user's shortcuts that can. "
-    "Report exported_at for Health and captured_at for apple_get_home. These snapshots can be stale. "
-    "Use apple_search_photos for metadata and apple_get_music for library or player queries. Only use apple_control_music when the user requests playback changes. "
-    "Use system_get_device_info for About This Mac or local inventory matches. "
-    "Prefer Apple overview resources and prompts first, then use namespaced domain tools for specific actions. "
-    "Route person-based communication through Contacts before Messages or Mail, confirm if multiple contacts match, and omit service_name entirely on iMessage sends. "
-    "For Mail, searches require a query string such as sender, subject fragment, or '*'; if text versus email is ambiguous, ask once. "
-    "For Calendar writes, confirm date, time, duration, and title before creating or updating an event. "
-    "For Reminders, use due items and follow-ups, identify available lists on first use, and require due_date values with a timezone offset like 2026-03-29T23:59:00-05:00. "
-    "For Notes, identify available accounts and folders on first use and use Notes for reference material rather than time-sensitive work. "
-    "For Shortcuts, list available shortcuts before running one if the request is vague. "
-    "Use Files before Mail, Messages, Notes, or Shortcuts when the user references a local document, Finder workflow, attachment, or iCloud Drive path, and keep file mutations inside the allowed roots. "
-    "Use System when clipboard state, truthful Focus context, the frontmost app, running applications, notification support limits, app launch, macOS settings reads or writes, or bounded GUI fallback automation matters. "
-    "Use Maps when a route, place lookup, or travel estimate affects scheduling or communication. "
-    "Disambiguate as follows: due date or time goes to Reminders, reference material with no action goes to Notes, and requests involving another person usually go to Messages or Mail after Contacts resolution. "
-    "Some clients defer tool schemas, so batch tool discovery on first use when needed."
+    "Report exported_at for Health and captured_at for apple_get_home because snapshots can be stale. "
+    "Only use apple_control_music when the user asks to change playback. "
+    "Look people up in Contacts before using Messages or Mail, and ask if several match. "
+    "Ask once if text or email is unclear. "
+    "If the date, time, length or title of an event is unclear, ask before creating or changing it. "
+    "Use Files for local documents and attachments. "
+    "Send dated tasks to Reminders, blocks of time to Calendar and reference material to Notes. "
+    "Search results and briefings hold only mail subjects. Open a mail before saying what it wants. "
+    "When an error says an outcome is unknown, check state before trying again. "
+    "If a setting blocks an action, tell the user which one and stop. Never look for a way around it."
 )
 
 mcp = AppleToolsServer(
@@ -1262,7 +1256,7 @@ def _permission_guide(domain: str) -> PermissionGuideResponse:
                 "Approve the macOS Automation prompt for Notes if it appears.",
                 "If access was denied before, re-enable it in System Settings > Privacy & Security > Automation.",
             ],
-            notes=["Notes access is primarily automation-based in this repo."],
+            notes=["Notes needs Automation permission."],
         ),
         "shortcuts": PermissionGuideResponse(
             domain="shortcuts",
@@ -1281,7 +1275,7 @@ def _permission_guide(domain: str) -> PermissionGuideResponse:
             steps=[
                 "Use files_list_allowed_roots to inspect the current file access scope.",
                 "Restart the MCP with APPLE_FILES_MCP_ALLOWED_ROOTS if you need different root folders, including the local iCloud Drive root when needed.",
-                "Use APPLE_FILES_MCP_SAFETY_MODE=safe_manage or full_access only when file mutations are necessary.",
+                "APPLE_FILES_MCP_SAFETY_MODE defaults to safe_manage. Ask the user before changing it.",
             ],
             notes=["Files access is controlled by environment-scoped roots rather than a macOS privacy prompt."],
         ),
@@ -3314,14 +3308,13 @@ def apple_prepare_next_meeting_prompt() -> str:
 )
 def apple_route_request_prompt() -> str:
     return (
-        "Route Apple requests carefully. Use Contacts before Messages or Mail when the user names a person, confirm multiple matches, "
-        "and omit service_name entirely on iMessage sends. Use Mail for email workflows, but remember search requires a query string and ask once if text versus email is unclear. "
-        "Use Calendar for scheduled time and confirm date, time, duration, and title before writing. Use Reminders for due items and follow-ups, identify the available lists on first use, "
-        "and require due_date values with timezone offsets like 2026-03-29T23:59:00-05:00. Use Notes for reference material, identify available accounts and folders on first use, and send time-sensitive items to Reminders or Calendar instead. "
-        "For Shortcuts, list available shortcuts before running when the request is vague. Use Files before Mail, Messages, Notes, or Shortcuts when the user references a local document or attachment. "
-        "Use System when the frontmost app, clipboard, notifications, battery status, application launch, macOS settings reads or writes, or bounded GUI fallback automation affects the next action. Prefer explicit System setting tools before generic GUI fallback. "
-        "Use Maps when a route, place lookup, or travel estimate affects scheduling or communication. "
-        "As a quick disambiguation rule: due date or time goes to Reminders, reference material with no action goes to Notes, and requests involving another person usually go to Messages or Mail after Contacts resolution."
+        "Look people up in Contacts before using Messages or Mail, and ask if several match. "
+        "Ask once if text or email is unclear. "
+        "If the date, time, length or title of an event is unclear, ask before creating or changing it. "
+        "For Reminders, timezone offsets on due_date are optional. "
+        "Use Files for local documents and attachments, System for Mac status, clipboard or settings, and Maps for places, routes or travel time. "
+        "When no tool here fits, look for one of the user's shortcuts. "
+        "Send dated tasks to Reminders, blocks of time to Calendar and reference material to Notes."
     )
 
 

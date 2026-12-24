@@ -35,7 +35,7 @@
     "notes_safety_mode": {
       "type": "string",
       "title": "Notes safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read and search notes only. safe_manage: also create, edit, move, and delete notes and folders. full_access: same as safe_manage. This bundle's default is full_access. Sets APPLE_NOTES_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read and search notes only. safe_manage: also create, edit, move, and delete notes and folders. full_access: same as safe_manage. Sets APPLE_NOTES_MCP_SAFETY_MODE.",
       "required": false,
       "default": "full_access"
     },

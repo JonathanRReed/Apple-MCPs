@@ -1,0 +1,14 @@
+{
+  "name": "apple-mcps",
+  "description": "Setup help for the Apple Tools MCP server on macOS.",
+  "owner": {
+    "name": "Jonathan R. Reed"
+  },
+  "plugins": [
+    {
+      "name": "apple-tools",
+      "source": "./",
+      "description": "Helps an AI agent connect the Apple Tools MCP server to your AI app, choose an access level with you, and fix macOS permissions."
+    }
+  ]
+}

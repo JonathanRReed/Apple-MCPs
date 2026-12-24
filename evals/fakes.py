@@ -21,6 +21,12 @@ FIELD, RECORD, ITEM = "\x1f", "\x1e", "\x1d"
 NOT_FOUND = "Can't get {}. (-1728)"
 
 
+def alarm_json(alarm: dict) -> dict:
+    if "minutes_before" in alarm:
+        return {"type": "relative", "offset_minutes": -int(alarm["minutes_before"])}
+    return {"type": "absolute", "absolute": alarm["absolute_iso"]}
+
+
 class AppError(Exception):
     """The app answered with an error. ``text`` is what the command prints."""
 
@@ -429,7 +435,7 @@ class FakeMac:
         return {
             "event_id": f"occurrence::{event['id']}@{utc(begins)}" if rule else event["id"], "title": event["title"],
             "calendar_id": worlds.uid(f"calendar {event['calendar']}"), "calendar_name": event["calendar"], "start": utc(begins), "end": utc(ends),
-            "all_day": event["all_day"], "location": event["location"], "notes": event["notes"], "recurring": bool(rule), "attendees": event.get("attendees"), "alarms": event.get("alarms", []),
+            "all_day": event["all_day"], "location": event["location"], "notes": event["notes"], "recurring": bool(rule), "attendees": event.get("attendees"), "alarms": [alarm_json(alarm) for alarm in event.get("alarms") or []],
             "recurrence_rule": {"frequency": rule["freq"], "interval": rule.get("interval", 1), "end_date": rule.get("until")} if rule else None,
         }
 

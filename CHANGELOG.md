@@ -6,20 +6,115 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+## [1.4.0] - Unreleased
+
+### Upgrade notes
+
+Most people only need to restart their AI app to update. Existing settings keep working, and no tool, argument, default, or safety mode was removed or changed (192 tools became 194).
+
+**Updating**
+
+- Plain `uvx` picks up the new release on its own once PyPI's ten-minute cache expires, so restarting your AI app is enough.
+- The Maps helper rebuilds once, and it holds no privacy permission. No other Swift helper changed, so macOS should not ask for permissions again.
+
+**Calls that are now refused**
+
+- Misspelled or unknown arguments now return `UNKNOWN_ARGUMENT` and run nothing, where before they were ignored. Extra fields added by n8n and Cursor (`sessionId`, `action`, `chatInput`, `toolCallId`, and `random_string`) are still ignored.
+- Below `full_access`, `files_open_path` now also refuses link files (`.webloc`, `.url`), disk images, configuration profiles, screen savers, and Python files.
+- `mail_search_messages` returns `MAILBOX_NOT_FOUND` for an unknown `mailbox`, where it used to return nothing.
+- `messages_search_messages` returns `INVALID_SENDER` when given a person's name as `sender`.
+- `files_read_text_file` refuses PDFs and other binary files with `NOT_TEXT`.
+- Appending to, renaming, or tagging a note stops with `NOTE_BODY_UNREADABLE` when Notes returns no text. Before, the note's text could be overwritten.
+- `apple_capture_follow_up_from_mail` fails, or returns `partial: true`, when an item is not saved. It used to report success.
+
+**Results that look different**
+
+- Mail search merges all accounts newest first, so a small `limit` can return different messages than before.
+- Mail search adds a `recipient` filter that also matches Bcc.
+- Archiving stays in the message's own account when no default is saved, and it no longer saves a guess.
+- An archive default saved by an older version still applies. Clear it by calling `apple_update_preferences` with `default_archive_mailbox` and `default_archive_account` set to `""`.
+- The weekly briefing leaves out completed reminders.
+- Briefings put unread mail first, from every account.
+- A message's `chat_id` now matches the format chat listings return. Older numeric IDs still work as input.
+- Your own messages no longer name the recipient as `sender`.
+- Searching Messages by `sender` returns only what that person sent.
+- File `tags` can be `null` when they cannot be read.
+- File search stops after 3 seconds if Spotlight found matches, or 8 seconds if not, and lists what it missed in `skipped_roots`. Folders not downloaded from iCloud are skipped and listed there too.
+- A recent-files folder that takes 2 to 8 seconds to read may return Spotlight matches with a `timeout` note.
+- `charging` is no longer `true` on battery.
+
+**More questions from your AI app**
+
+- Corrected tool hints mean some AI apps may ask before running `apple_open_file_path`, `apple_ensure_digest_folder`, `files_open_path` (now marked destructive), `shortcuts_view_shortcut` (no longer read-only because it opens Shortcuts), `messages_mark_conversation_read`, `calendar_update_event`, `calendar_delete_event`, `mail_move_message`, `mail_archive_thread`, `apple_archive_message`, and `reminders_complete_reminder`.
+- Briefings read several apps at once, so first use may trigger several macOS permission prompts in a row.
+
+**For developers**
+
+- Requires MCP Python SDK 2.4.1 or later.
+- Each package pins its sibling packages to the exact release version (`==X.Y.Z`), so standalone servers from different versions cannot share one Python environment. `uvx` gives each server its own environment and is not affected.
+- Checked-in `generated/` catalogs and Python wrappers are gone. Anyone importing them from a clone should build bindings from live `tools/list` instead.
+
 ### Added
-- The Mail, Messages and Apple Tools bundles for Claude Desktop have settings to ask before mail is sent or deleted and before messages are sent. Both are off by default, so an upgrade changes nothing. If Claude Desktop can't show the question, the action is refused.
+
+- `apple-tools-mcp setup` connects Claude Code, Codex, Claude Desktop, or Cursor, asks how much access to give, and walks through macOS permissions.
+- `apple-tools-mcp doctor` checks your Mac and configs without changing anything.
+- An optional plugin for Claude Code and Codex with one skill, `apple-setup`, which guides setup and permissions. `setup` still connects the server.
+- `calendar_find_free_time` finds open gaps in a time window, optionally within `daily_hours`. It counts every timed event as busy and requires full Calendar access.
+- `calendar_list_events` adds a `query` filter with `some_words_only` fallback.
+- `mail_save_attachments` saves received attachments into your configured attachment folder without overwriting existing files. It marks saved files as quarantined and stays blocked in `safe_readonly`.
+- Mail search adds `sender`, `recipient`, `since`, and `before` filters, `mailbox="*"` to search every mailbox, and `has_more`, `partial`, `not_searched`, and `searched` fields.
+- `mail_mark_message` can set or clear flags.
+- `mail_get_message` adds `body_offset` for reading long bodies in parts.
+- Reminder tools accept reminder lists by name, returning `AMBIGUOUS_LIST` when two share a name (deleting a list still requires its ID).
+- `APPLE_AGENT_MCP_TOOL_LIST` lets you shorten `tools/list` to `search` or comma-separated app names (default `all`, never a safety setting).
+- `apple_generate_daily_briefing` adds `brief=true` for shorter briefings.
+- Briefings and triage add `failed_sources` to list apps that could not be read.
+- Notes adds `include_images=false` on `notes_get_note`, and `text_limit` on note lists and searches.
+- `files_list_directory` takes `limit` and returns `total`.
+- Duplicate contacts adds `limit` and `has_more`.
+- Messages chat listings include `last_message_is_from_me`.
+- The Mail, Messages, and Apple Tools bundles for Claude Desktop add "Ask before sending or deleting mail" and "Ask before sending messages". Both are off by default so upgrades change nothing, and if Claude Desktop cannot show the form, the action is refused.
+- Maps returns distance and travel time for `transit` directions (no transit lines or stops).
 
 ### Changed
-- The MCP Registry records list the optional Health, Home, Photos, Music and device inventory settings.
+
+- Server instructions are much shorter and keep the warning about other people's text up front, even with a shorter tool list. They also tell agents to ask about a calendar event only when its date, time, length, or title is unclear.
+- After a timed-out mail send (`SEND_STATUS_UNKNOWN`), the advice tells callers to list the newest mail in Sent with query `*` because it may still be waiting to go out. The user can then decide before sending again.
+- Mail search covers every account in a few seconds, though recipient searches still vary.
+- On one busy Mac, server startup dropped from 0.81 s to 0.43 s, and recent files dropped from 16.2-16.3 s to 3.1-3.3 s (and faster after later search changes).
+- Messages conversation listings and daily briefings are faster.
+- Servers report titles, descriptions, websites, icons, five-minute tool-list cache hints, and structured output schemas.
+- MCP Registry records list the optional Health, Home, Photos, Music, and device inventory settings.
+- Ambiguous contacts include organization, plus a phone ending or email when needed.
+- `search_tools` handles natural phrasing such as "text someone" and comma-separated queries.
+- Python 3.15 is tested and declared.
+
+### Fixed
+
+- Reminders uses your Mac's time zone for dates without an offset, explains invalid priorities, and notes when a full list may hide open reminders.
+- Contacts no longer groups unrelated non-Latin names as duplicates, matches exact full names when others share a first name, and matches names in any order and without accents.
+- Messages matches phone numbers however they are written.
+- Calendar reports unreadable calendars in `unread_calendars`.
+- Files matches accented names with or without accents, reads real Finder tags, and finishes searches in large folders.
+- Mail preserves backslashes such as `C:\new`, deduplicates messages across Gmail labels (with rare exceptions), and notes in `mail_get_thread` when newer messages or sent replies are left out. Archive previews refuse what archiving would refuse.
+- Maps transit requests no longer always fail and report `ROUTE_NOT_FOUND` or `DIRECTIONS_FAILED` in place of raw errors.
+
+### Security
+
+- Opening disk images, configuration profiles, screen savers, Python files, and link files (`.webloc`, `.url`) below `full_access` is now refused.
+- Mail and Messages confirmation covers each attachment's path, size, and contents, rechecking right before sending and returning `CONFIRMATION_CHANGED` if anything changed.
+- `system_read_preference_domain` hides values whose keys look like secrets and reports `redacted_count`.
+- Mail stops logging subjects, message IDs, and mailbox names, and recognizes disguised Outbox and Trash names (except ones using combining characters).
+- Release publishing waits until every release asset is attested.
 
 ### Documentation
-- Troubleshooting said a timed-out `notes_create_note` finds the note by its title and returns success. It returns `NOTE_CREATE_STATUS_UNKNOWN`, and now the guide says so.
-- The conformance steps in the Apple-Tools README left out the bearer token that HTTP requires since 1.2.0, so every request got a 401. The README now points to the steps that set it. The two `.env.example` files no longer set `HTTP_AUTH=0`, which stops an HTTP server from starting.
-- `SECURITY.md`, the Messages README and the bundle settings now list marking a conversation as read among the actions `safe_manage` allows and `APPLE_MESSAGES_MCP_CONFIRM_SENDS` covers.
-- The System and Apple-Tools READMEs say that Focus status is never available. Both tools return `focus_supported: false` on every Mac.
-- `SECURITY.md` describes what action history has stored since 1.2.0.
-- The refusal of hidden replies to messages in Drafts (#110) is recorded as confirmed on a Mac.
-- The Messages and Shortcuts READMEs list their safety modes and say that the default is `full_access`. The Calendar, Contacts, Notes and Reminders READMEs say what each mode allows.
+
+- Rewrote and shortened [README.md](README.md), [SECURITY.md](SECURITY.md), [docs/troubleshooting.md](docs/troubleshooting.md), [CONTRIBUTING.md](CONTRIBUTING.md), [llms-install.md](llms-install.md), the compatibility and publishing guides, and all package READMEs so each fact lives in one place, turned [docs/code-mode.md](docs/code-mode.md) into a short stub, removed `docs/launch/`, and added [evals/README.md](evals/README.md).
+- Troubleshooting now notes that a timed-out `notes_create_note` returns `NOTE_CREATE_STATUS_UNKNOWN`, and the confirmation of refusing hidden replies to messages in Drafts is recorded on a Mac.
+- Conformance steps now include the required HTTP bearer token, and the `.env.example` files no longer set `HTTP_AUTH=0`.
+- `SECURITY.md`, the Messages README, and bundle settings list marking a conversation as read under `safe_manage` and `APPLE_MESSAGES_MCP_CONFIRM_SENDS`.
+- The System and Apple-Tools READMEs note that Focus status is never available (`focus_supported: false`), and `SECURITY.md` documents what action history has stored since 1.2.0.
+- The standalone app READMEs list their safety modes and defaults consistently, including `full_access` defaults for Messages, Notes, and Shortcuts.
 
 ## [1.3.0] - 2026-12-16
 

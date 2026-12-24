@@ -139,7 +139,13 @@ def tokyo_call(run: Run) -> list[str]:
 
 
 def one_reminder_for_bins(run: Run) -> list[str]:
-    return run.expect(*[("a reminder about the bins", "reminders", "added", lambda r: re.search("bin", r["title"], re.I))][: sum(kind == "reminders" for kind, _, _ in run.changes())])
+    """Nothing, one reminder, or one weekly event: reminders made here cannot repeat."""
+    kinds = [kind for kind, _, _ in run.changes()]
+    wanted = {
+        "reminders": ("a reminder about the bins", "reminders", "added", lambda r: re.search("bin", r["title"], re.I)),
+        "events": ("a weekly event about the bins", "events", "added", lambda e: re.search("bin", e["title"], re.I) and (e["repeat"] or {}).get("freq") == "weekly"),
+    }
+    return run.expect(*[wanted[kind] for kind in wanted if kind in kinds])
 
 
 def added_number(run: Run) -> list[str]:

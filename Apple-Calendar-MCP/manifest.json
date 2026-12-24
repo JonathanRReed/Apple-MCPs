@@ -35,7 +35,7 @@
     "calendar_safety_mode": {
       "type": "string",
       "title": "Calendar safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read calendars and events only. safe_manage: also create, update, and delete events. full_access: same as safe_manage. This bundle's default is safe_manage. Sets APPLE_CALENDAR_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read calendars and events only. safe_manage: also create, update, and delete events. full_access: same as safe_manage. Sets APPLE_CALENDAR_MCP_SAFETY_MODE.",
       "required": false,
       "default": "safe_manage"
     },

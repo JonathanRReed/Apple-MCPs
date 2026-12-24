@@ -4,11 +4,11 @@
 _CALENDAR = "Create, change and delete events."
 _NOTES = "Create, change, move and delete notes and folders."
 _SHORTCUTS = "Run any shortcut, whatever it does."
-_MESSAGES = "Send messages, replies and files."
+_MESSAGES = "Send messages, replies and files, and mark conversations as read."
 MODE_ALLOWS = {
     "Mail": {
         "safe_readonly": "Read and search.",
-        "safe_manage": "Save drafts, mark, move, archive and delete mail. It cannot send.",
+        "safe_manage": "Save drafts and attachments, and mark, move, archive and delete mail. It cannot send.",
         "full_access": "Send, reply, forward, move and delete mail.",
     },
     "Messages": {"safe_readonly": "Read history. It cannot send.", "safe_manage": _MESSAGES, "full_access": _MESSAGES},
@@ -28,7 +28,7 @@ MODE_ALLOWS = {
     "Files": {
         "safe_readonly": "List, search and read files in your allowed folders.",
         "safe_manage": "Create folders, move, rename and tag files, and open ordinary ones. It cannot delete them.",
-        "full_access": "Create, move, tag, open, change and delete files, and open apps and scripts.",
+        "full_access": "Create, move, tag, open, change and delete files, and open apps, scripts, disk images, profiles and link files.",
     },
     "System": {
         "safe_readonly": "Read battery, settings, running apps and the clipboard.",

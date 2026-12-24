@@ -146,7 +146,7 @@
         },
         {
           "name": "APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT",
-          "description": "Directory containing files that Mail may attach. Unset disables attachments.",
+          "description": "Folder Mail may attach files from and save received attachments to. Unset disables both.",
           "isRequired": false,
           "format": "string",
           "placeholder": "~/Documents/Mail Attachments"

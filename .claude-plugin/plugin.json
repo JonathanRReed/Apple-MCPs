@@ -1,0 +1,25 @@
+{
+  "name": "apple-tools",
+  "version": "1.3.0",
+  "description": "Helps an AI agent connect the Apple Tools MCP server to your AI app, choose an access level with you, and fix macOS permissions.",
+  "author": {
+    "name": "Jonathan R. Reed",
+    "url": "https://jonathanrreed.com/about/"
+  },
+  "homepage": "https://github.com/JonathanRReed/Apple-MCPs",
+  "repository": "https://github.com/JonathanRReed/Apple-MCPs",
+  "license": "MIT",
+  "keywords": [
+    "apple",
+    "macos",
+    "mcp",
+    "mail",
+    "messages",
+    "calendar",
+    "reminders",
+    "notes",
+    "contacts",
+    "shortcuts",
+    "files"
+  ]
+}

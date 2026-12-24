@@ -169,7 +169,7 @@ def main() -> None:
     parser.add_argument("--judge-model", default="claude-sonnet-5-6")
     parser.add_argument("--tasks", help="comma-separated names; all by default")
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--jobs", type=int, default=3, choices=(1, 2, 3))
+    parser.add_argument("--jobs", type=int, default=1, choices=(1, 2, 3))
     parser.add_argument("--work", type=Path, default=Path(tempfile.gettempdir()) / "apple-evals")
     parser.add_argument("--report", type=Path, nargs="+", metavar="DIR")
     options = parser.parse_args()

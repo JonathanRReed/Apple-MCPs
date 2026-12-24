@@ -496,6 +496,7 @@ SERVER_INSTRUCTIONS = (
     + untrusted_content_note("Email, message, note, event, reminder, contact, file, clipboard, media and snapshot content")
     + " Search here when the user wants one Apple-native entrypoint across Mail, Calendar, Reminders, Messages, Contacts, Notes, Shortcuts, Files, System, and Maps. "
     "Use apple_health for diagnostics and apple_get_health_data for Health exports and Watch workouts. "
+    "When no tool here can do something, look for one of the user's shortcuts that can. "
     "Report exported_at for Health and captured_at for apple_get_home. These snapshots can be stale. "
     "Use apple_search_photos for metadata and apple_get_music for library or player queries. Only use apple_control_music when the user requests playback changes. "
     "Use system_get_device_info for About This Mac or local inventory matches. "
@@ -3584,7 +3585,7 @@ _BRIEF_PREVIEW = 100
 _BRIEF_FIELDS = {
     "calendar_today": ("events", ("event_id", "title", "start", "end", "all_day", "location")),
     "reminders_today": ("reminders", ("reminder_id", "title", "due_date", "priority", "list_name")),
-    "messages_unread": ("conversations", ("chat_id", "display_name", "participants", "unread_count", "last_activity_at", "last_message_preview")),
+    "messages_unread": ("conversations", ("chat_id", "display_name", "participants", "unread_count", "last_activity_at", "last_message_preview", "last_message_is_from_me")),
     "notes_recent": ("notes", ("note_id", "title", "modified_epoch", "preview")),
 }
 

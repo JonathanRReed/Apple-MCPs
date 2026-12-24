@@ -88,6 +88,7 @@ def test_a_full_list_says_that_open_reminders_may_be_missing(monkeypatch) -> Non
 
     assert tools.reminders_list_reminders(limit=3).note is None
     assert "include_completed=false" in tools.reminders_list_reminders(limit=2).note
+    assert "Raise limit" in tools.reminders_list_reminders(limit=2, include_completed=False).note
 
 
 def teardown_function() -> None:

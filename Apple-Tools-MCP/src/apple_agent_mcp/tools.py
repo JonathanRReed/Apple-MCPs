@@ -2632,7 +2632,7 @@ def apple_prepare_unique_contact(query: Annotated[str, Field(description="Contac
 
 @mcp.tool(
     title="Apple List Shortcuts For Capability",
-    description="List likely shortcuts for a requested capability so Apple-Tools can use Shortcuts as an intentional bridge when native coverage is missing.",
+    description="List likely shortcuts for a requested capability so Apple-Tools can use Shortcuts as an intentional bridge when native coverage is missing. Compares names only: if the list is empty, read every name with shortcuts_list_shortcuts.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -2642,7 +2642,10 @@ def apple_list_shortcuts_for_capability(query: Annotated[str, Field(description=
     if isinstance(shortcuts, ShortcutsErrorResponse):
         return _apple_error_response(shortcuts.error.error_code, shortcuts.error.message, shortcuts.error.suggestion)
     values = [item.name for item in shortcuts.shortcuts]
-    suggestions = _filter_text(values, query=query, limit=normalized_limit)
+    words = {word for word in re.findall(r"\w+", query.lower()) if len(word) > 2}
+    shared = {name: len(words & set(re.findall(r"\w+", name.lower()))) for name in values}
+    likely = sorted((name for name in shared if shared[name]), key=lambda name: -shared[name])
+    suggestions = _filter_text([*_filter_text(values, query=query), *likely], limit=normalized_limit)
     return SuggestionListResponse(domain="shortcuts", suggestions=suggestions, count=len(suggestions))
 
 

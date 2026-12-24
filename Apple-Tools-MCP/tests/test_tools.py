@@ -2059,6 +2059,14 @@ def test_suggestions_keep_what_the_search_found(monkeypatch) -> None:
     assert tools.apple_suggest_places("coffee near me").suggestions == ["Corner Cafe / 1 High St"]
 
 
+def test_likely_shortcuts_share_a_word_with_the_request(monkeypatch) -> None:
+    names = ["Water Plants", "Log Water", "Open Garage"]
+    monkeypatch.setattr(tools, "shortcuts_list_shortcuts", lambda: SimpleNamespace(shortcuts=[SimpleNamespace(name=name) for name in names]))
+
+    assert tools.apple_list_shortcuts_for_capability("log water intake").suggestions == ["Log Water", "Water Plants"]
+    assert tools.apple_list_shortcuts_for_capability("garage").suggestions == ["Open Garage"]
+
+
 def test_suggestions_say_when_an_app_could_not_be_read(monkeypatch) -> None:
     refused = tools._apple_error_response("PERMISSION_DENIED", "macOS denied access.")
     monkeypatch.setattr(tools, "calendar_list_calendars", lambda: tools.CalendarErrorResponse(error=refused.error.model_dump()))

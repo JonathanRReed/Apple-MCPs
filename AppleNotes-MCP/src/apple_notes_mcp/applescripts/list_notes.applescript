@@ -6,60 +6,45 @@ on run argv
 	if (count of argv) > 0 then set accountFilter to item 1 of argv
 	if (count of argv) > 1 then set folderFilter to item 2 of argv
 	set jsonItems to {}
+	set storeColumns to missing value
 	tell application "Notes"
-		repeat with acc in accounts
-			set accName to my safe_text(name of acc)
-			set accId to my safe_text(id of acc)
-			if accountFilter is not "" and accName is not accountFilter then
-				-- skip
-			else
-				repeat with fld in folders of acc
-					set fldId to my safe_text(id of fld)
-					set fldName to my safe_text(name of fld)
-					if folderFilter is not "" and fldId is not folderFilter then
-						-- skip
-					else
-						set jsonItems to jsonItems & my folder_notes_json(accId, accName, fldId, fldName, fld)
-					end if
-				end repeat
-			end if
-		end repeat
+		set accountIds to id of every account
+		set accountNames to name of every account
+		set folderIds to id of every folder of every account
+		set folderNames to name of every folder of every account
+		if accountFilter is "" and folderFilter is "" then
+			set storeColumns to my note_columns(a reference to every folder of every account)
+			if (id of every folder of every account) is not folderIds then set storeColumns to missing value
+		end if
 	end tell
+	repeat with a from 1 to count of accountIds
+		set accName to my safe_text(item a of accountNames)
+		set accId to my safe_text(item a of accountIds)
+		if accountFilter is "" or accName is accountFilter then
+			set accountColumns to my pick(storeColumns, a)
+			if accountColumns is missing value and folderFilter is "" then
+				tell application "Notes" to set accountColumns to my note_columns(a reference to every folder of account id (item a of accountIds))
+			end if
+			repeat with f from 1 to count of item a of folderIds
+				set fldId to my safe_text(item f of item a of folderIds)
+				if folderFilter is "" or fldId is folderFilter then
+					set fldName to my safe_text(item f of item a of folderNames)
+					set folderItems to my note_records(accId, accName, fldId, fldName, my pick(accountColumns, f))
+					if folderItems is missing value then
+						tell application "Notes" to set fld to folder id (item f of item a of folderIds) of account id (item a of accountIds)
+						set folderItems to my folder_notes_json(accId, accName, fldId, fldName, fld)
+					end if
+					set jsonItems to jsonItems & folderItems
+				end if
+			end repeat
+		end if
+	end repeat
 	return "{" & quote & "items" & quote & ":[" & my join_list(jsonItems, ",") & "]}"
 end run
 
 on folder_notes_json(accountId, accountName, folderId, folderName, fld)
-	-- Read each property for every note of the folder in one Apple Event.
-	-- Reading per note costs one event per property per note, which timed out
-	-- on large stores. The id list is read again at the end; if the folder
-	-- changed in between, the columns may not line up, so retry.
-	repeat 3 times
-		try
-			tell application "Notes"
-				set noteIds to id of every note of fld
-				if (count of noteIds) is 0 then return {}
-				set noteTitles to name of every note of fld
-				set notePlainTexts to plaintext of every note of fld
-				set noteCreatedDates to creation date of every note of fld
-				set noteModifiedDates to modification date of every note of fld
-				set noteSharedValues to shared of every note of fld
-				set noteAttachmentIds to id of every attachment of every note of fld
-				set noteIdsAfter to id of every note of fld
-			end tell
-			set noteCount to count of noteIds
-			set columnsMatch to (count of noteTitles) is noteCount and (count of notePlainTexts) is noteCount and (count of noteCreatedDates) is noteCount and (count of noteModifiedDates) is noteCount and (count of noteSharedValues) is noteCount and (count of noteAttachmentIds) is noteCount
-			considering case
-				set idsStable to noteIdsAfter = noteIds
-			end considering
-			if columnsMatch and idsStable then
-				set folderItems to {}
-				repeat with i from 1 to noteCount
-					set end of folderItems to my note_json_from_values(accountId, accountName, folderId, folderName, item i of noteIds, item i of noteTitles, item i of notePlainTexts, item i of noteCreatedDates, item i of noteModifiedDates, item i of noteSharedValues, item i of noteAttachmentIds)
-				end repeat
-				return folderItems
-			end if
-		end try
-	end repeat
+	set folderItems to my note_records(accountId, accountName, folderId, folderName, my note_columns(fld))
+	if folderItems is not missing value then return folderItems
 	set folderItems to {}
 	tell application "Notes"
 		repeat with n in notes of fld
@@ -68,6 +53,61 @@ on folder_notes_json(accountId, accountName, folderId, folderName, fld)
 	end tell
 	return folderItems
 end folder_notes_json
+
+on note_columns(noteSource)
+	-- Read each property for every note of the source in one Apple Event. An
+	-- event costs about the same for one note as for all of them, so the source
+	-- is every folder of every account when it can be, and the values come back
+	-- nested the same way. The id list is read again at the end; if the notes
+	-- changed in between, the columns may not line up, so retry.
+	repeat 3 times
+		try
+			tell application "Notes"
+				set noteIds to id of every note of noteSource
+				set noteTitles to name of every note of noteSource
+				set notePlainTexts to plaintext of every note of noteSource
+				set noteCreatedDates to creation date of every note of noteSource
+				set noteModifiedDates to modification date of every note of noteSource
+				set noteSharedValues to shared of every note of noteSource
+				set noteAttachmentIds to id of every attachment of every note of noteSource
+				set noteIdsAfter to id of every note of noteSource
+			end tell
+			considering case
+				set idsStable to noteIdsAfter = noteIds
+			end considering
+			if idsStable then return {noteIds, noteTitles, notePlainTexts, noteCreatedDates, noteModifiedDates, noteSharedValues, noteAttachmentIds}
+		end try
+	end repeat
+	return missing value
+end note_columns
+
+on pick(nestedColumns, position)
+	-- The part of each nested column that belongs to one account or folder.
+	if nestedColumns is missing value then return missing value
+	try
+		set picked to {}
+		repeat with nestedColumn in nestedColumns
+			set end of picked to item position of nestedColumn
+		end repeat
+		return picked
+	end try
+	return missing value
+end pick
+
+on note_records(accountId, accountName, folderId, folderName, columns)
+	-- The JSON records for one folder, or missing value when its columns do not line up.
+	if columns is missing value then return missing value
+	set {noteIds, noteTitles, notePlainTexts, noteCreatedDates, noteModifiedDates, noteSharedValues, noteAttachmentIds} to columns
+	set noteCount to count of noteIds
+	repeat with noteColumn in columns
+		if (count of noteColumn) is not noteCount then return missing value
+	end repeat
+	set folderItems to {}
+	repeat with i from 1 to noteCount
+		set end of folderItems to my note_json_from_values(accountId, accountName, folderId, folderName, item i of noteIds, item i of noteTitles, item i of notePlainTexts, item i of noteCreatedDates, item i of noteModifiedDates, item i of noteSharedValues, item i of noteAttachmentIds)
+	end repeat
+	return folderItems
+end note_records
 
 on note_json_from_values(accountId, accountName, folderId, folderName, rawNoteId, rawTitleText, rawPlainText, rawCreatedDate, rawModifiedDate, rawSharedValue, rawAttachmentIds)
 	set noteId to my safe_text(rawNoteId)

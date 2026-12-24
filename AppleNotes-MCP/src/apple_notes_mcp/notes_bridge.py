@@ -72,7 +72,8 @@ class AppleNotesBridge:
         detail.body_read_failed = bool(raw_note.get("body_read_failed")) or bool(
             self._optional_text(raw_note.get("plaintext")) and not self._optional_text(raw_note.get("body_html"))
         )
-        detail.attachments = self.list_attachments(note_id)
+        if not isinstance(raw_note.get("attachments"), list):
+            detail.attachments = self.list_attachments(note_id)
         detail.attachment_count = len(detail.attachments)
         return detail
 

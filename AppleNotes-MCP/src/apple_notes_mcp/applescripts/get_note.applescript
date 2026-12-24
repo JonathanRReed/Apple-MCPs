@@ -96,6 +96,17 @@ on note_json(accountId, accountName, folderId, folderName, noteRef, includeBody)
 		try
 			tell application "Notes" to set sharedValue to shared of n
 		end try
+	-- null, not an empty list, when the names could not be read: the bridge then
+	-- asks again, and refuses to rewrite a note that has attachments.
+	set attachmentsJson to "null"
+	try
+		tell application "Notes" to set attachmentNames to name of every attachment of noteRef
+		set attachmentItems to {}
+		repeat with attachmentName in attachmentNames
+			set end of attachmentItems to "{" & quote & "name" & quote & ":" & my json_string(my safe_text(contents of attachmentName)) & "}"
+		end repeat
+		set attachmentsJson to "[" & my join_list(attachmentItems, ",") & "]"
+	end try
 	return "{" & ¬
 		quote & "note_id" & quote & ":" & my json_string(noteId) & "," & ¬
 		quote & "title" & quote & ":" & my json_string(titleText) & "," & ¬
@@ -110,7 +121,7 @@ on note_json(accountId, accountName, folderId, folderName, noteRef, includeBody)
 		quote & "plaintext" & quote & ":" & my json_string(plainText) & "," & ¬
 		quote & "body_html" & quote & ":" & my json_string(bodyHtml) & "," & ¬
 		quote & "body_read_failed" & quote & ":" & my json_boolean(bodyReadFailed) & "," & ¬
-		quote & "attachments" & quote & ":[]}"
+		quote & "attachments" & quote & ":" & attachmentsJson & "}"
 end note_json
 
 on local_iso_date(dateValue)

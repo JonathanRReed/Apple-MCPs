@@ -396,3 +396,23 @@ def test_get_note_reports_an_unread_body(monkeypatch) -> None:
     assert bridge.get_note("note-1").body_read_failed is True
     bridge, _ = _bridge_with_note(monkeypatch, body_read_failed=False)
     assert bridge.get_note("note-1").body_read_failed is False
+
+
+@pytest.mark.parametrize(("in_note", "launches"), [([{"name": "scan.pdf"}], 1), (None, 2)])
+def test_a_note_with_attachments_is_not_rewritten_however_they_were_read(monkeypatch, in_note, launches) -> None:
+    bridge = AppleNotesBridge(Path("/tmp/scripts"))
+    scripts: list[str] = []
+
+    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
+        scripts.append(script_name)
+        if script_name == "get_note.applescript":
+            return {"found": True, "note": _note_payload("note-1", "Packing list") | {"body_html": "<div>x</div>", "attachments": in_note}}
+        return {"items": [{"name": "scan.pdf"}]}
+
+    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+    assert bridge.get_note("note-1").attachment_count == 1
+    assert len(scripts) == launches
+    with pytest.raises(NotesBridgeError) as refused:
+        bridge.update_note("note-1", title="Renamed")
+    assert refused.value.error_code == "NOTE_HAS_ATTACHMENTS"
+    assert "update_note.applescript" not in scripts

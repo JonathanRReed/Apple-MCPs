@@ -79,6 +79,17 @@ def test_list_reminders_accepts_string_limit(monkeypatch) -> None:
     assert result.ok is True
 
 
+def test_a_full_list_says_that_open_reminders_may_be_missing(monkeypatch) -> None:
+    monkeypatch.setenv("APPLE_REMINDERS_MCP_SAFETY_MODE", "safe_manage")
+    load_settings.cache_clear()
+    bridge = FakeBridge()
+    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
+    monkeypatch.setattr(bridge, "list_reminders", lambda **kwargs: [bridge.get_reminder("x-apple-reminder://1")] * 2, raising=False)
+
+    assert tools.reminders_list_reminders(limit=3).note is None
+    assert "include_completed=false" in tools.reminders_list_reminders(limit=2).note
+
+
 def teardown_function() -> None:
     load_settings.cache_clear()
 

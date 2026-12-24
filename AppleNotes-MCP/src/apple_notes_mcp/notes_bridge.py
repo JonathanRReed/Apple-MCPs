@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import time
+from datetime import datetime
 from functools import lru_cache
 from html import escape as html_escape
 from pathlib import Path
@@ -327,8 +328,8 @@ class AppleNotesBridge:
             account_name=account_name,
             folder_id=folder_id,
             folder_name=folder_name,
-            created_epoch=self._optional_int(raw_note.get("created_epoch")),
-            modified_epoch=self._optional_int(raw_note.get("modified_epoch")),
+            created_epoch=self._epoch(raw_note, "created"),
+            modified_epoch=self._epoch(raw_note, "modified"),
             password_protected=bool(raw_note.get("password_protected", False)),
             shared=bool(raw_note.get("shared", False)),
             tags=tags,
@@ -359,6 +360,17 @@ class AppleNotesBridge:
             return None
         text = str(value).strip()
         return text or None
+
+    def _epoch(self, raw_note: dict[str, object], field: str) -> int | None:
+        """The scripts that read notes give local ISO dates, or "" for a date Notes would not give."""
+        local = raw_note.get(f"{field}_local")
+        if not isinstance(local, str):
+            return self._optional_int(raw_note.get(f"{field}_epoch"))
+        time.tzset()  # The Mac may have changed time zone since this server started.
+        try:
+            return int(datetime.fromisoformat(local).timestamp())
+        except (ValueError, OverflowError):
+            return 0
 
     def _optional_int(self, value: object) -> int | None:
         if not isinstance(value, (int, float, str)):

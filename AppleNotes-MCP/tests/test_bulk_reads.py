@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -67,7 +68,7 @@ def test_bulk_note_values_build_the_same_json_as_before(tmp_path) -> None:
         "list_notes",
         "note_json_from_values",
         "note_record_json",
-        "date_to_epoch",
+        "local_iso_date",
         "safe_text",
         "json_boolean",
         "json_string",
@@ -81,8 +82,8 @@ def test_bulk_note_values_build_the_same_json_as_before(tmp_path) -> None:
         "account_name",
         "folder_id",
         "folder_name",
-        "created_epoch",
-        "modified_epoch",
+        "created_local",
+        "modified_local",
         "shared",
         "attachment_count",
         "plaintext",
@@ -94,14 +95,14 @@ def test_bulk_note_values_build_the_same_json_as_before(tmp_path) -> None:
         "account_name": "iCloud",
         "folder_id": "fld-1",
         "folder_name": "Notes",
-        "created_epoch": 1710055800,
-        "modified_epoch": 4102444800,
+        "created_local": datetime.fromtimestamp(1710055800).isoformat(),
+        "modified_local": datetime.fromtimestamp(4102444800).isoformat(),
         "shared": True,
         "attachment_count": 2,
         "plaintext": "line 1\nline 2\n#tag",
     }
     assert second["title"] == "missing value"
-    assert (second["created_epoch"], second["modified_epoch"], second["shared"], second["attachment_count"]) == (0, 0, False, 0)
+    assert (second["created_local"], second["modified_local"], second["shared"], second["attachment_count"]) == ("", "", False, 0)
 
 
 @on_macos
@@ -160,9 +161,16 @@ def test_list_folders_compares_parent_class_inside_notes_context() -> None:
     ],
 )
 def test_get_note_says_when_the_body_could_not_be_read(tmp_path, fields, body_html, plaintext, failed) -> None:
-    names = ("note_json", "date_to_epoch", "safe_text", "json_boolean", "json_string", "replace_text")
+    names = ("note_json", "local_iso_date", "safe_text", "json_boolean", "json_string", "replace_text")
     handlers = _handlers("get_note", *names).replace('tell application "Notes"', "tell current application")
     run_body = f'return my note_json("acc-1", "iCloud", "fld-1", "Notes", {{id:"note-1", name:"Title", {fields}}}, true)'
     note = _run_probe(tmp_path, run_body, handlers)
 
     assert (note["body_html"], note["plaintext"], note["body_read_failed"]) == (body_html, plaintext, failed)
+
+
+def test_note_scripts_avoid_calls_that_dominate_their_run_time() -> None:
+    # The first Objective-C call cost about 360 ms of CPU per script, and `ASCII character` about 50 us per string.
+    for script in SCRIPTS.glob("*.applescript"):
+        source = script.read_text()
+        assert "current application" not in source and "ASCII character" not in source, script.name

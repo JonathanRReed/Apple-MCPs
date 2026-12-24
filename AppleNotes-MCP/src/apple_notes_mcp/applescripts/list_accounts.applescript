@@ -45,7 +45,7 @@ on json_boolean(boolValue)
 end json_boolean
 
 on json_string(valueText)
-	set backslash to ASCII character 92
+	set backslash to "\\"
 	set escapedText to my replace_text(valueText as text, backslash, backslash & backslash)
 	set escapedText to my replace_text(escapedText, quote, backslash & quote)
 	set escapedText to my replace_text(escapedText, return, backslash & "n")

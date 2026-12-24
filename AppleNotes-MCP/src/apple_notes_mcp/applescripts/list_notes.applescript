@@ -1,4 +1,3 @@
-use framework "Foundation"
 use scripting additions
 
 on run argv
@@ -74,8 +73,8 @@ on note_json_from_values(accountId, accountName, folderId, folderName, rawNoteId
 	set noteId to my safe_text(rawNoteId)
 	set titleText to ""
 	set plainText to ""
-	set createdEpoch to 0
-	set modifiedEpoch to 0
+	set createdLocal to ""
+	set modifiedLocal to ""
 	set sharedValue to false
 	set attachmentCount to 0
 	try
@@ -85,10 +84,10 @@ on note_json_from_values(accountId, accountName, folderId, folderName, rawNoteId
 		set plainText to my safe_text(rawPlainText)
 	end try
 	try
-		set createdEpoch to my date_to_epoch(rawCreatedDate)
+		set createdLocal to my local_iso_date(rawCreatedDate)
 	end try
 	try
-		set modifiedEpoch to my date_to_epoch(rawModifiedDate)
+		set modifiedLocal to my local_iso_date(rawModifiedDate)
 	end try
 	try
 		set sharedValue to rawSharedValue
@@ -96,7 +95,7 @@ on note_json_from_values(accountId, accountName, folderId, folderName, rawNoteId
 	try
 		set attachmentCount to count of rawAttachmentIds
 	end try
-	return my note_record_json(accountId, accountName, folderId, folderName, noteId, titleText, plainText, createdEpoch, modifiedEpoch, sharedValue, attachmentCount)
+	return my note_record_json(accountId, accountName, folderId, folderName, noteId, titleText, plainText, createdLocal, modifiedLocal, sharedValue, attachmentCount)
 end note_json_from_values
 
 on note_json(accountId, accountName, folderId, folderName, n)
@@ -104,8 +103,8 @@ on note_json(accountId, accountName, folderId, folderName, n)
 	set noteId to my safe_text(rawNoteId)
 	set titleText to ""
 	set plainText to ""
-	set createdEpoch to 0
-	set modifiedEpoch to 0
+	set createdLocal to ""
+	set modifiedLocal to ""
 		set sharedValue to false
 		set attachmentCount to 0
 		try
@@ -118,11 +117,11 @@ on note_json(accountId, accountName, folderId, folderName, n)
 	end try
 	try
 		tell application "Notes" to set rawCreatedDate to creation date of n
-		set createdEpoch to my date_to_epoch(rawCreatedDate)
+		set createdLocal to my local_iso_date(rawCreatedDate)
 	end try
 	try
 		tell application "Notes" to set rawModifiedDate to modification date of n
-		set modifiedEpoch to my date_to_epoch(rawModifiedDate)
+		set modifiedLocal to my local_iso_date(rawModifiedDate)
 	end try
 		try
 			tell application "Notes" to set sharedValue to shared of n
@@ -130,10 +129,10 @@ on note_json(accountId, accountName, folderId, folderName, n)
 	try
 		tell application "Notes" to set attachmentCount to count of attachments of n
 	end try
-	return my note_record_json(accountId, accountName, folderId, folderName, noteId, titleText, plainText, createdEpoch, modifiedEpoch, sharedValue, attachmentCount)
+	return my note_record_json(accountId, accountName, folderId, folderName, noteId, titleText, plainText, createdLocal, modifiedLocal, sharedValue, attachmentCount)
 end note_json
 
-on note_record_json(accountId, accountName, folderId, folderName, noteId, titleText, plainText, createdEpoch, modifiedEpoch, sharedValue, attachmentCount)
+on note_record_json(accountId, accountName, folderId, folderName, noteId, titleText, plainText, createdLocal, modifiedLocal, sharedValue, attachmentCount)
 	return "{" & ¬
 		quote & "note_id" & quote & ":" & my json_string(noteId) & "," & ¬
 		quote & "title" & quote & ":" & my json_string(titleText) & "," & ¬
@@ -141,19 +140,17 @@ on note_record_json(accountId, accountName, folderId, folderName, noteId, titleT
 		quote & "account_name" & quote & ":" & my json_string(accountName) & "," & ¬
 		quote & "folder_id" & quote & ":" & my json_string(folderId) & "," & ¬
 		quote & "folder_name" & quote & ":" & my json_string(folderName) & "," & ¬
-		quote & "created_epoch" & quote & ":" & createdEpoch & "," & ¬
-		quote & "modified_epoch" & quote & ":" & modifiedEpoch & "," & ¬
+		quote & "created_local" & quote & ":" & my json_string(createdLocal) & "," & ¬
+		quote & "modified_local" & quote & ":" & my json_string(modifiedLocal) & "," & ¬
 			quote & "shared" & quote & ":" & my json_boolean(sharedValue) & "," & ¬
 		quote & "attachment_count" & quote & ":" & attachmentCount & "," & ¬
 		quote & "plaintext" & quote & ":" & my json_string(plainText) & "}"
 end note_record_json
 
-on date_to_epoch(dateValue)
-	-- NSDate's epoch is an absolute UTC instant, independent of local timezone.
-	set cocoaDate to current application's NSDate's dateWithTimeInterval:0 sinceDate:dateValue
-	-- AppleScript numeric text is locale-sensitive and its integer range is too small.
-	return ((current application's NSNumber's numberWithDouble:(cocoaDate's timeIntervalSince1970()))'s stringValue()) as text
-end date_to_epoch
+on local_iso_date(dateValue)
+	-- The bridge turns this into an epoch. Asking NSDate here cost more than the rest of the script.
+	return (dateValue as «class isot») as string
+end local_iso_date
 
 on safe_text(valueText)
 	try
@@ -171,7 +168,7 @@ on json_boolean(boolValue)
 end json_boolean
 
 on json_string(valueText)
-	set backslash to ASCII character 92
+	set backslash to "\\"
 	set escapedText to my replace_text(valueText as text, backslash, backslash & backslash)
 	set escapedText to my replace_text(escapedText, quote, backslash & quote)
 	set escapedText to my replace_text(escapedText, return, backslash & "n")

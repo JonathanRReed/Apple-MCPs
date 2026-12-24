@@ -6,6 +6,7 @@ on a search it could not trust. They do not show what real Mail does; the
 check itself is for that.
 """
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,7 +33,10 @@ def _mailboxes(*names: str) -> str:
 
 
 def _found(mailbox: str, subject: str = SUBJECT, apple_id: str = "7", account: str = "Personal") -> str:
-    return "\x1f".join([account, mailbox, apple_id, subject, "me@example.com", "date", "true", ""]) + "\x1e"
+    return json.dumps({
+        "account": account, "mailbox": mailbox, "ids": [int(apple_id)], "subjects": [subject], "senders": ["me@example.com"],
+        "utcDates": ["2026-01-07 09:00:00 +0000"], "dateTexts": "date", "readFlags": [True], "recipients": [],
+    }) + "\n"
 
 
 def _run(monkeypatch, stdout_for, wait_seconds: float = 30.0) -> tuple[int, list[str], list[str]]:

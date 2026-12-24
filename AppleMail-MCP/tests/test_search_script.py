@@ -14,13 +14,12 @@ from pathlib import Path
 import pytest
 
 from apple_mail_mcp.config import Settings
-from apple_mail_mcp.mail_bridge import AppleMailBridge, MailBridgeError
+from apple_mail_mcp.mail_bridge import AppleMailBridge, MailBridgeError, _contains
 from apple_mail_mcp.tools import mail_search_messages
 
 SCRIPT = Path(__file__).resolve().parents[1] / "src" / "apple_mail_mcp" / "applescripts" / "search_messages.applescript"
 EVENTS = {
-    "listAccounts": 2, "unifiedInboxes": 3, "mailboxesNamed": 2, "everyMailbox": 2, "accountEnabled": 1, "messageCount": 1,
-    "receivedAt": 1, "datesOf": 1, "readColumns": 6, "recipientsOf": 2,
+    "listAccounts": 2, "unifiedInboxes": 3, "mailboxesNamed": 2, "everyMailbox": 2, "accountEnabled": 1, "readColumns": 7,
 }
 
 FAKE_MAIL = """
@@ -83,62 +82,29 @@ script fakeMail
         set my eventTotal to (my eventTotal) + 1
         return true
     end accountEnabled
-    on messageCount(boxKey)
-        set my eventTotal to (my eventTotal) + 1
-        set candidate to my boxNamed(boxKey)
-        if failure of candidate is not 0 then error "Mail got an error." number (failure of candidate)
-        return count of mail of candidate
-    end messageCount
-    on receivedAt(boxKey, messageIndex)
-        set my eventTotal to (my eventTotal) + 1
-        return received of item messageIndex of mail of my boxNamed(boxKey)
-    end receivedAt
-    on messagesFrom(boxKey, firstIndex, lastIndex)
-        return items firstIndex thru lastIndex of mail of my boxNamed(boxKey)
-    end messagesFrom
-    on matchesIn(boxKey, criteria, lowerDate)
-        set candidate to my boxNamed(boxKey)
-        if failure of candidate is not 0 then error "Mail got an error." number (failure of candidate)
-        set matched to {}
-        repeat with entry in mail of candidate
-            set entry to contents of entry
-            set keep to (queryText of criteria is "" or topic of entry contains queryText of criteria or author of entry contains queryText of criteria)
-            if senderText of criteria is not "" and author of entry does not contain senderText of criteria then set keep to false
-            if unreadOnly of criteria and seen of entry then set keep to false
-            if lowerDate is not missing value and (received of entry < lowerDate or received of entry ≥ beforeDate of criteria) then set keep to false
-            if keep then set end of matched to entry
-        end repeat
-        return matched
-    end matchesIn
-    on datesOf(theMessages)
-        set my eventTotal to (my eventTotal) + 1
-        set found to {}
-        repeat with entry in theMessages
-            set end of found to received of entry
-        end repeat
-        return found
-    end datesOf
-    on readColumns(theMessages)
+    on readColumns(boxKey, withRecipients)
         set my eventTotal to (my eventTotal) + 6
         set my reads to (my reads) + 1
+        set candidate to my boxNamed(boxKey)
+        if failure of candidate is not 0 then error "Mail got an error." number (failure of candidate)
         set columns to {{}, {}, {}, {}, {}, {}}
-        repeat with entry in theMessages
+        repeat with entry in mail of candidate
             set end of item 1 of columns to messageId of entry
             set end of item 2 of columns to topic of entry
             set end of item 3 of columns to author of entry
             set end of item 4 of columns to received of entry
             set end of item 5 of columns to seen of entry
-            set end of item 6 of columns to messageId of entry
+            set end of item 6 of columns to recipients of entry
         end repeat
+        if withRecipients then
+            set my eventTotal to (my eventTotal) + 1
+        else
+            set columns to items 1 thru 5 of columns
+        end if
+        set secondIds to item 1 of columns
         ON_READ
-        return columns
+        return columns & {secondIds}
     end readColumns
-    on recipientsOf(boxKey, wantedId)
-        set my eventTotal to (my eventTotal) + 2
-        repeat with entry in mail of my boxNamed(boxKey)
-            if messageId of entry is wantedId then return recipients of entry
-        end repeat
-    end recipientsOf
     OVERRIDE
 end script
 """
@@ -148,10 +114,15 @@ def _quoted(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def message(number: int, epoch: int, subject: str = "Hello", sender: str = "a@example.com", read: bool = True, to: str = "me@example.com") -> str:
+def _applescript_text(value: str) -> str:
+    return "(" + " & ".join(f"(character id {ord(char)})" for char in value) + ")"
+
+
+def message(number: int, epoch: int | None, subject: str = "Hello", sender: str = "a@example.com", read: bool = True, to: str = "me@example.com") -> str:
+    received = "missing value" if epoch is None else f"dateFromEpoch({epoch})"
     return (
-        f"{{messageId:{number}, topic:{_quoted(subject)}, author:{_quoted(sender)}, received:subjectScript's dateFromEpoch({_quoted(str(epoch))}), "
-        f"seen:{str(read).lower()}, recipients:{{{_quoted(to)}}}}}"
+        f"{{messageId:{number}, topic:{_quoted(subject)}, author:{_quoted(sender)}, received:{received}, "
+        f"seen:{str(read).lower()}, recipients:{{{', '.join(map(_quoted, to.split()))}}}}}"
     )
 
 
@@ -184,9 +155,12 @@ def fake_mail(compiled, monkeypatch) -> Search:
         source = source.replace("{BOXES}", "{" + ", ".join(boxes) + "}").replace("ON_READ", on_read).replace("OVERRIDE", override)
         # A script object's properties are set before the variables of `run` exist, so both live in one handler.
         harness = (
+            'use framework "Foundation"\nuse scripting additions\n'
+            "on dateFromEpoch(epoch)\nreturn (current application's NSDate's dateWithTimeIntervalSince1970:epoch) as date\nend dateFromEpoch\n"
+            "on halfAnEmoji()\nreturn ((current application's NSString's stringWithString:(character id 128077))'s substringToIndex:1) as text\nend halfAnEmoji\n"
             "on search(subjectScript, arguments)\n" + source + "\nset output to fakeMail's searchMail(arguments)\n"
             "return ((eventTotal of fakeMail) as text) & linefeed & output\nend search\n"
-            "on run argv\nreturn my search(load script (POSIX file (item 1 of argv)), items 2 thru -1 of argv)\nend run\n"
+            "on run argv\nreturn my search(load script ((item 1 of argv) as POSIX file), items 2 thru -1 of argv)\nend run\n"
         )
         bridge = AppleMailBridge(script_timeout=60)
 
@@ -304,7 +278,7 @@ def test_the_result_says_where_it_looked(fake_mail) -> None:
     assert '"Archive"' in empty and '"*"' in empty and "mail_list_mailboxes" in empty
 
 
-def test_a_star_searches_every_mailbox_for_one_event_each(fake_mail) -> None:
+def test_a_star_searches_every_mailbox_for_six_events_each(fake_mail) -> None:
     quiet = [box("Work", f"Project {number}", [message(100 + number, 10)], inbox=False) for number in range(20)]
     bridge, events = fake_mail([box("Work", "INBOX", [message(1, 100)]), box("Work", "Archive", [message(2, 50, "Leeds trip")], inbox=False), *quiet], accounts=("Work",))
 
@@ -312,8 +286,8 @@ def test_a_star_searches_every_mailbox_for_one_event_each(fake_mail) -> None:
 
     assert [(item.mailbox, item.subject) for item in result.results] == [("Archive", "Leeds trip")]
     assert result.searched == "Every mailbox in every account"
-    # Two for the accounts, two to list the mailboxes, one date query for each of the 22, one more pass of six where there was a match.
-    assert events == [2 + 2 + 22 + 6]
+    # Two for the accounts, two to list the mailboxes, six for each of the 22.
+    assert events == [2 + 2 + 22 * 6]
 
 
 def test_many_unread_mailboxes_are_reported_together(fake_mail) -> None:
@@ -348,7 +322,7 @@ def test_running_out_of_time_returns_what_was_found_and_says_so(fake_mail) -> No
     result = mail_search_messages("*", bridge=bridge, settings=Settings())
 
     assert (ids(result), result.partial) == ([1], True)
-    assert "ran out of time" in result.not_searched[0].reason and "since" in result.not_searched[0].reason
+    assert "ran out of time" in result.not_searched[0].reason and "leave out recipient" in result.not_searched[0].reason
 
 
 def test_the_script_stops_asking_mail_at_its_deadline(compiled) -> None:
@@ -410,22 +384,22 @@ def test_the_newest_messages_are_read_from_a_mailbox_that_lists_the_oldest_first
 
 
 def test_mail_arriving_during_a_read_does_not_mix_up_rows(fake_mail) -> None:
-    shifted = "if my reads is 1 then set item 6 of columns to {99} & item 6 of columns"
+    shifted = "if my reads is 1 then set secondIds to {99} & secondIds"
     bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 100)])], on_read=shifted)
     assert ids(mail_search_messages("*", account="Work", bridge=bridge, settings=Settings())) == [1]
 
-    bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 100)])], on_read="set item 6 of columns to {99}")
+    bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 100)])], on_read="set secondIds to {99}")
     assert "kept changing" in mail_search_messages("*", account="Work", bridge=bridge, settings=Settings()).message
 
 
-def test_a_recipient_search_past_its_bound_says_so(fake_mail) -> None:
-    mail = [message(number, 1000 - number) for number in range(1, 204)]
+def test_every_message_is_checked_for_the_recipient(fake_mail) -> None:
+    mail = [message(number, 1000 - number) for number in range(1, 300)]
+    mail.append(message(300, 1, to="me@example.com Hidden.Copy@example.com"))
     bridge, _ = fake_mail([box("Work", "INBOX", mail)])
 
-    result = mail_search_messages("*", recipient="nobody@", account="Work", bridge=bridge, settings=Settings())
+    result = mail_search_messages("*", recipient="hidden.copy@", account="Work", bridge=bridge, settings=Settings())
 
-    assert (result.results, result.partial) == ([], True)
-    assert "newest 200" in result.not_searched[0].reason
+    assert (ids(result), result.partial) == ([300], False)
 
 
 def test_a_thread_scan_never_settles_for_part_of_the_mailbox(fake_mail) -> None:
@@ -449,15 +423,61 @@ def test_a_25_result_search_costs_a_fixed_number_of_events(fake_mail) -> None:
         assert mail_search_messages(limit=25, bridge=bridge, settings=Settings(), **arguments).count == 25
         return events[0]
 
-    assert cost(30, query="*") == cost(200, query="*") == 14
-    assert cost(30, query="Hello") == cost(200, query="Hello") == 12
+    assert cost(30, query="*") == cost(200, query="*") == cost(200, query="Hello") == 11
+    assert cost(200, query="*", recipient="me@") == 12
 
 
 def test_the_event_counts_used_here_match_the_script() -> None:
     source = SCRIPT.read_text()
     for name, expected in EVENTS.items():
         body = source.split(f"on {name}(", 1)[1].split(f"end {name}", 1)[0]
-        assert len(re.findall(r"\bget \w|to return (?:enabled|count|date received) of", body)) == expected, name
+        assert len(re.findall(r"\bget \w", body)) == expected, name
+
+
+def test_a_message_without_a_date_comes_last_and_is_outside_every_range(fake_mail) -> None:
+    bridge, _ = fake_mail([box("Work", "INBOX", [message(1, None), message(2, 100000)])])
+
+    result = mail_search_messages("*", account="Work", bridge=bridge, settings=Settings())
+    assert [(item.date_received == "", item.received_at) for item in result.results] == [(False, 100000), (True, None)]
+
+    ranged = mail_search_messages("*", since="1970-01-01", account="Work", bridge=bridge, settings=Settings())
+    assert ids(ranged) == [2]
+
+
+def test_any_subject_arrives_whole(fake_mail) -> None:
+    odd = "C:\\new \\\"quoted\" \x1d\x1e\x1f\x00 a\nb\u2028c \U0001f600"
+    bridge, _ = fake_mail([box("Work", "INBOX", [message(1, 200, subject="ODD"), message(2, 100)])], on_read=f"set item 1 of item 2 of columns to {_applescript_text(odd)}")
+
+    assert [item.subject for item in mail_search_messages("*", account="Work", bridge=bridge, settings=Settings()).results] == [odd, "Hello"]
+
+
+def test_half_an_emoji_in_one_message_does_not_cost_the_mailbox(fake_mail) -> None:
+    for field in ("subject", "sender"):
+        broken = message(1, 200, **{field: "HALF"}).replace('"HALF"', '(halfAnEmoji() & " tail")')
+        bridge, _ = fake_mail([box("Work", "INBOX", [broken, message(2, 100, subject="caf\u00e9")])])
+        result = mail_search_messages("*", account="Work", bridge=bridge, settings=Settings())
+        assert (ids(result), result.results[1].subject) == ([1, 2], "caf\u00e9")
+        assert getattr(result.results[0], field) == "\ufffd tail"
+
+
+CONTAINS_CASES = [
+    ("Caf\u00e9", "CAF\u00c9"), ("Caf\u00e9", "cafe"), ("cafe", "caf\u00e9"), ("Cafe\u0301", "caf\u00e9"), ("Caf\u00e9", "cafe\u0301"), ("Cafe\u0301", "cafe"),
+    ("Stra\u00dfe", "STRASSE"), ("STRASSE", "stra\u00dfe"), ("\u0130stanbul", "istanbul"), ("Istanbul", "\u0131stanbul"),
+    ("\u039f\u0394\u039f\u03a3", "\u03bf\u03b4\u03bf\u03c2"), ("\u041f\u0440\u0438\u0432\u0435\u0442", "\u043f\u0420\u0418"), ("\ufb01le", "file"), ("\uff46ull", "full"),
+    ("don\u2019t", "don't"), ("a b", "a\u00a0b"), ("\u65e5\u672c\u8a9e", "\u672c"), ("\u304b\u3099", "\u304c"), ("Re: Hello", "re: h"), ("Hello", "help"),
+]
+
+
+def test_text_matches_as_it_does_inside_mail(compiled) -> None:
+    # Mail filters with Foundation's scripting comparison, which any process can call.
+    harness = (
+        'use framework "Foundation"\non run argv\nset found to {}\nrepeat with i from 1 to (count of argv) by 2\n'
+        "set end of found to ((current application's NSString's stringWithString:(item i of argv))'s scriptingContains:(item (i + 1) of argv)) as boolean\n"
+        'end repeat\nset AppleScript\'s text item delimiters to " "\nreturn found as text\nend run'
+    )
+    result = subprocess.run(["osascript", "-", *(text for case in CONTAINS_CASES for text in case)], input=harness, capture_output=True, text=True, timeout=90, check=True)
+
+    assert [str(_contains(*case)).lower() for case in CONTAINS_CASES] == result.stdout.split()
 
 
 def test_date_received_iso_is_the_same_instant_with_an_offset(fake_mail) -> None:

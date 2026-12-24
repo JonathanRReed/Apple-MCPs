@@ -1,3 +1,5 @@
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 from subprocess import TimeoutExpired
 
@@ -25,6 +27,16 @@ from apple_mail_mcp.tools import (
     mail_search_messages,
     mail_send_message,
 )
+
+
+def _mailbox_line(account: str, mailbox: str, *messages: tuple[str, str, str, str, str]) -> str:
+    """What the search script prints for one mailbox. Each message is (id, subject, sender, date text, epoch)."""
+    ids, subjects, senders, date_texts, epochs = zip(*messages, strict=True)
+    return json.dumps({
+        "account": account, "mailbox": mailbox, "ids": [int(apple_id) for apple_id in ids], "subjects": subjects, "senders": senders,
+        "utcDates": [f"{datetime.fromtimestamp(int(epoch), UTC):%Y-%m-%d %H:%M:%S} +0000" if epoch else None for epoch in epochs],
+        "dateTexts": "\n".join(date_texts), "readFlags": [True] * len(ids), "recipients": [],
+    })
 
 
 def test_mail_automation_denial_names_the_settings_switch(monkeypatch):
@@ -76,8 +88,8 @@ def test_search_messages_without_account_searches_all_accounts(monkeypatch) -> N
     bridge = AppleMailBridge()
 
     def fake_run_script(script_name: str, args: list[str]) -> str:
-        assert args[-1] == ""
-        return "Work\x1fInbox\x1f42\x1fHello\x1fa@example.com\x1fdate\x1ffalse\x1fHello\x1e"
+        assert args[:2] == ["", ""]
+        return _mailbox_line("Work", "Inbox", ("42", "Hello", "a@example.com", "date", "100"))
 
     monkeypatch.setattr(bridge, "_run_script", fake_run_script)
 
@@ -279,15 +291,13 @@ def thread_bridge(monkeypatch):
 
         def fake_run_script(script_name, args):
             if script_name == "get_message.applescript":
-                return "\x1f".join(["Work", "INBOX", "42", "Hello", "Ann <a@example.com>", "me@example.com", anchor_cc, anchor_date, "true", "Body", "", anchor_epoch])
+                return "\x1f".join(["Work", "INBOX", "42", "Hello", "Ann <a@example.com>", "me@example.com", anchor_cc, anchor_date, "true", "Body", "", datetime.fromtimestamp(int(anchor_epoch)).isoformat()])
             if script_name == "search_messages.applescript":
-                assert args[:3] == ["Hello", "INBOX", "false"]
-                assert args[4] == "Work"
-                rows = search_messages if args[3] == "all" else search_messages[:int(args[3])]
-                return "\x1e".join(
-                    "\x1f".join(["Work", "INBOX", apple_id, "Re: Hello", sender[0] if sender else "A@Example.com", display_date, "true", "Hello", epoch])
-                    for apple_id, display_date, epoch, *sender in rows
-                )
+                assert args[:2] == ["INBOX", "Work"]
+                return _mailbox_line("Work", "INBOX", *(
+                    (apple_id, "Re: Hello", sender[0] if sender else "A@Example.com", display_date, epoch)
+                    for apple_id, display_date, epoch, *sender in search_messages
+                ))
             assert script_name == "reply_message.applescript"
             assert args[:2] == ["Work", "INBOX"]
             replied_to.append(args[2])
@@ -627,13 +637,11 @@ def test_get_thread_filters_candidates_from_other_account_or_mailbox(monkeypatch
 
     def fake_run_script(script_name: str, args: list[str]) -> str:
         if script_name == "get_message.applescript":
-            return "\x1f".join(["Work", "INBOX", "42", "Hello", "a@example.com", "me@example.com", "", "date", "true", "Body", "", "100"])
-        return "\x1e".join(
-            [
-                "\x1f".join(["Other", "INBOX", "99", "Re: Hello", "a@example.com", "date", "true", "Hello", "200"]),
-                "\x1f".join(["Work", "Archive", "98", "Re: Hello", "a@example.com", "date", "true", "Hello", "201"]),
-            ]
-        )
+            return "\x1f".join(["Work", "INBOX", "42", "Hello", "a@example.com", "me@example.com", "", "date", "true", "Body", "", "2026-01-07T09:00:00"])
+        return "\n".join([
+            _mailbox_line("Other", "INBOX", ("99", "Re: Hello", "a@example.com", "date", "200")),
+            _mailbox_line("Work", "Archive", ("98", "Re: Hello", "a@example.com", "date", "201")),
+        ])
 
     monkeypatch.setattr(bridge, "_run_script", fake_run_script)
     thread = mail_get_thread(MESSAGE_ID, bridge=bridge, settings=FULL_ACCESS)
@@ -714,7 +722,7 @@ def test_a_thread_that_was_not_read_in_full_is_not_archived(monkeypatch) -> None
 
     def fake_run_script(script_name: str, args: list[str]) -> str:
         calls.append(script_name)
-        return GET_MESSAGE_ROW if script_name == "get_message.applescript" else "Work\x1fINBOX\x1fMail got an error. (-10000)"
+        return GET_MESSAGE_ROW if script_name == "get_message.applescript" else '{"account": "Work", "mailbox": "INBOX", "reason": "Mail got an error. (-10000)"}'
 
     monkeypatch.setattr(bridge, "_run_script", fake_run_script)
     result = mail_archive_thread(MESSAGE_ID, bridge=bridge, settings=FULL_ACCESS)

@@ -1,19 +1,21 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import sys
+from datetime import datetime
 from email.utils import getaddresses
 from importlib.resources import as_file, files
-from itertools import zip_longest
-from math import ceil, isfinite
+from itertools import repeat, zip_longest
+from math import isfinite
 from os.path import splitext
 from pathlib import Path
 from re import sub
 from shutil import copyfileobj
 from subprocess import CompletedProcess, TimeoutExpired, run
 from tempfile import TemporaryDirectory
-from time import time
+from time import time, tzset
 from unicodedata import category, normalize
 from urllib.parse import quote, unquote
 
@@ -212,13 +214,28 @@ def _parse_number(value: str) -> float | None:
     return epoch if isfinite(epoch) else None
 
 
+def _parse_date(value: str | None) -> float | None:
+    """Read a local ISO date, or the UTC text that an NSDate gives."""
+    try:
+        return datetime.fromisoformat((value or "").replace(" +0000", "+00:00")).timestamp()
+    except (ValueError, OverflowError):
+        return None
+
+
+def _fold(text: str) -> str:
+    return normalize("NFC", normalize("NFC", text).casefold())
+
+
+def _contains(text: str, wanted: str) -> bool:
+    """Match as Mail's own `contains` does: any case, but accents count."""
+    return _fold(wanted) in _fold(text)
+
+
 def _gap_reason(reason: str) -> str:
     if reason == "NO_INBOX":
         return "No inbox was found for this account. Call mail_list_mailboxes and pass its inbox name as mailbox."
-    if reason == "RECIPIENT_SCAN_LIMIT":
-        return "Only the newest 200 candidates were checked for the recipient. Add since, before, sender or query to reach older ones."
     if reason.endswith("(-1712)"):
-        return "The search ran out of time here. Search this account and mailbox alone, or add since to cover fewer days."
+        return "The search ran out of time here. Search this account and mailbox alone, and leave out recipient, which is the slowest to read."
     return f"Mail could not read it: {reason}"
 
 
@@ -446,17 +463,17 @@ class AppleMailBridge:
 
         ``each_account`` keeps the newest match of every account, as far as the limit allows.
         """
-        if limit is None and query.strip() in {"", "*", "%"}:
+        query = "" if query.strip() in {"*", "%"} else query
+        if limit is None and not query.strip():
             raise MailBridgeError("Wildcard Mail search requires a positive limit.")
         try:
             raw = self._run_script(
                 "search_messages.applescript",
                 [
-                    query, mailbox or "", "true" if unread_only else "false", "all" if limit is None else str(limit), account or "",
+                    mailbox or "", account or "", "true" if limit is None else "false",
                     # The script stops itself early enough to hand back what it has.
                     str(max(1, int(self.script_timeout * 0.85))),
-                    sender or "", recipient or "",
-                    *("" if value is None else str(ceil(value)) for value in (since, before)),
+                    "true" if recipient else "false",
                 ],
             )
         except MailBridgeError as exc:
@@ -466,28 +483,47 @@ class AppleMailBridge:
                     _FIND_NAMES,
                 ) from exc
             raise
+
+        def wanted(subject: str, sender_text: str, received_at: float | None, is_read: bool, recipients: list[str]) -> bool:
+            if query and not (_contains(subject, query) or (limit is not None and _contains(sender_text, query))):
+                return False
+            if unread_only and is_read:
+                return False
+            if since is not None and (received_at is None or received_at < since):
+                return False
+            if before is not None and (received_at is None or received_at >= before):
+                return False
+            return (not sender or _contains(sender_text, sender)) and (not recipient or _contains("\n".join(recipients), recipient))
+
         found: dict[str, MessageSummary] = {}
         gaps: list[SearchGap] = []
-        for row in _split_records(raw):
-            if len(row) == 3:
-                account_name, mailbox_name, reason = map(_restore_text, row)
-                gaps.append(SearchGap(account_name, mailbox_name or None, _gap_reason(reason)))
-            if len(row) < 8:
+        for line in raw.split("\n"):
+            if not line:
                 continue
-            account_name, mailbox_name, apple_id, subject, sender_text, date_received, is_read, preview = map(_restore_text, row[:8])
-            message = MessageSummary(
-                message_id=encode_message_id(account_name, mailbox_name, apple_id),
-                subject=subject,
-                sender=sender_text,
-                date_received=date_received,
-                mailbox=mailbox_name,
-                account=account_name,
-                is_read=_parse_bool(is_read),
-                preview=preview,
-            )
-            if len(row) > 8:
-                message.set_received_at(_parse_number(row[8]))
-            found.setdefault(message.message_id, message)
+            box = json.loads(line)
+            if "reason" in box:
+                gaps.append(SearchGap(box["account"], box["mailbox"] or None, _gap_reason(box["reason"])))
+                continue
+            recipients = box["recipients"] or repeat([])
+            for apple_id, subject, sender_text, date, date_text, is_read, addresses in zip(
+                box["ids"], box["subjects"], box["senders"], box["utcDates"], box["dateTexts"].split("\n"), box["readFlags"], recipients, strict=False,
+            ):
+                received_at = _parse_date(date)
+                if not wanted(subject or "", sender_text or "", received_at, is_read, addresses):
+                    continue
+                message = MessageSummary(
+                    message_id=encode_message_id(box["account"], box["mailbox"], str(apple_id)),
+                    subject=subject or "",
+                    sender=sender_text or "",
+                    date_received="" if received_at is None else date_text,
+                    mailbox=box["mailbox"],
+                    account=box["account"],
+                    is_read=is_read,
+                    # The preview is the subject. Reading a body during a search can hang.
+                    preview=subject or "",
+                )
+                message.set_received_at(received_at)
+                found.setdefault(message.message_id, message)
         newest = sorted(found.values(), key=lambda item: item.received_at if item.received_at is not None else float("-inf"), reverse=True)
         chosen = newest[:limit]
         if each_account:
@@ -533,7 +569,8 @@ class AppleMailBridge:
             body_next_offset=next_offset if truncated else None,
         )
         if len(row) > 11:
-            message.set_received_at(_parse_number(row[11]))
+            tzset()  # The Mac may have changed time zone since this server started.
+            message.set_received_at(_parse_date(row[11]))
         return message
 
     def save_attachments(self, message_id: str, names: list[str] | None, folder: Path) -> AttachmentSaveRecord:

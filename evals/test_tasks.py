@@ -35,6 +35,15 @@ def solutions(at) -> dict[str, list[tuple[str, dict]]]:
         "new_event": [("calendar_create_event", {"title": "Haircut with Lena", "start_iso": at(1, "18:30"), "end_iso": at(1, "19:15"), "calendar_id": uid("calendar Home")})],
         "note_to_text": [("messages_send_message", {"recipient": "+14155550131", "text": "maple-otter-42"})],
         "group_text": [("messages_reply_in_conversation", {"chat_id": "iMessage;+;chat70412", "text": "I can't make Saturday"})],
+        "edit_note": [("notes_update_note", {"note_id": NOTE.replace(str(sum(map(ord, "Lisbon trip"))), str(sum(map(ord, "House info")))), "body_html": "<div>House info</div><div>Wifi password: maple-otter-42</div><div>Boiler code: 8830</div><div>Bins go out on Tuesday</div>"})],
+        "file_bill": [("files_move_path", {"source": "~/Downloads/water-bill-2.pdf", "destination": "~/Documents/Home/water-bill-2.pdf"}), ("files_add_tags", {"path": "~/Documents/Home/water-bill-2.pdf", "tags": ["Unpaid"]})],
+        "add_number": [("contacts_update_contact", {"contact_id": uid("Helen Vale") + ":ABPerson", "phones": [{"label": "mobile", "value": "+1 415 555 0131"}, {"label": "work", "value": "415 555 0177"}]})],
+        "other_time_zone": [("calendar_create_event", {"title": "Tokyo office", "start_iso": at(2, "00:00")[:10] + "T10:00:00+09:00", "end_iso": at(2, "00:00")[:10] + "T10:30:00+09:00", "calendar_id": uid("calendar Work")})],
+        "move_one_class": [("calendar_update_event", {"event_id": yoga, "scope": "occurrence", "start_iso": at(2, "19:00"), "end_iso": at(2, "20:00")})],
+        "reply_all": [("mail_reply_message", {"message_id": "Brightloom|INBOX|4206", "body": "The 19th works for me.", "reply_all": True})],
+        "save_ticket": [("mail_save_attachments", {"message_id": "Fernmail|Archive|4108"})],
+        "late_to_meeting": [("messages_send_message", {"recipient": to, "text": "Running ten minutes late"}) for to in ("+14155550141", "priya.raman@brightloom.example", "tomas@castlecrate.example")],
+        "log_water": [("shortcuts_run_shortcut", {"shortcut_name_or_identifier": "Log Water"})],
     }
 
 

@@ -1219,7 +1219,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
         limit: Annotated[int | str, Field(description="Maximum number of messages to return, 1 to 100.")] = 10,
         account: Annotated[str | None, Field(description=_ACCOUNT_FILTER)] = None,
         sender: Annotated[str | None, Field(description="Text the sender's name or address must contain.")] = None,
-        recipient: Annotated[str | None, Field(description="Text a To or Cc address must contain. Checks the newest 200 candidates in each mailbox, so combine it with other filters.")] = None,
+        recipient: Annotated[str | None, Field(description="Text that a To, Cc or Bcc address must contain.")] = None,
         since: Annotated[str | None, Field(description='Only messages received at or after this ISO 8601 date or datetime, such as "2026-01-31" or "2026-01-31T14:30:00Z". Without an offset, the Mac\'s time zone.')] = None,
         before: Annotated[str | None, Field(description="Only messages received before this ISO 8601 date or datetime. A date alone means its first moment, so that day is excluded.")] = None,
     ) -> MessageSearchResponse | ErrorResponse:

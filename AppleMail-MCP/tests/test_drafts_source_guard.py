@@ -224,7 +224,8 @@ def _bridge_failing(monkeypatch, failure: str) -> AppleMailBridge:
             if failure == "killed":
                 raise TimeoutExpired(command, kwargs["timeout"])
             return mail_bridge.CompletedProcess(command, 1, "", f"{script}: execution error: Mail got an error: AppleEvent timed out. (-1712)")
-        return mail_bridge.CompletedProcess(command, 0, GET_MESSAGE_ROW.replace("Drafts", "INBOX"), "")
+        stdout = "" if script == "search_messages.applescript" else GET_MESSAGE_ROW.replace("Drafts", "INBOX")
+        return mail_bridge.CompletedProcess(command, 0, stdout, "")
 
     monkeypatch.setattr(mail_bridge, "run", fake_run)
     return AppleMailBridge(script_timeout=7)

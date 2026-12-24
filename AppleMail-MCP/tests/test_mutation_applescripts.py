@@ -435,22 +435,29 @@ def test_send_message_compiles(tmp_path):
     compile_script("send_message.applescript", tmp_path)
 
 
-@pytest.mark.parametrize("name", ["search_messages.applescript", "get_message.applescript"])
-def test_received_date_becomes_the_same_instant_in_any_date_format(name, tmp_path):
+def test_received_date_becomes_the_same_instant_in_any_date_format(tmp_path):
+    from apple_mail_mcp.mail_bridge import _parse_date
+
     result = run_pure_handler(
-        compile_script(name, tmp_path),
+        compile_script("get_message.applescript", tmp_path),
         "set theDate to current date\n"
         "    set day of theDate to 1\n"
         "    set year of theDate to 2026\n"
         "    set month of theDate to (item 2 of argv) as integer\n"
         "    set day of theDate to (item 3 of argv) as integer\n"
         "    set time of theDate to 9 * hours\n"
-        "    return subjectScript's date_to_epoch(theDate)",
+        "    return subjectScript's localISODate(theDate)",
         "2", "9",
     )
 
     assert result.returncode == 0, result.stderr
-    assert float(result.stdout) == datetime(2026, 2, 9, 9).timestamp()
+    assert _parse_date(result.stdout.strip()) == datetime(2026, 2, 9, 9).timestamp()
+
+
+def test_reading_one_message_does_not_load_foundation():
+    # Loading it costs more processor time than the rest of the script.
+    source = (SCRIPTS / "get_message.applescript").read_text()
+    assert "current application" not in source and "use framework" not in source
 
 
 @pytest.mark.parametrize("compiled_script", ["reply_message.applescript"], indirect=True)
@@ -537,7 +544,7 @@ def test_mark_leaves_a_status_alone_when_it_was_not_given():
 
 
 TEXT_SCRIPTS = (
-    "search_messages.applescript", "get_message.applescript", "list_mailboxes.applescript", "compose_draft.applescript",
+    "get_message.applescript", "list_mailboxes.applescript", "compose_draft.applescript",
     "send_message.applescript", "reply_message.applescript", "forward_message.applescript",
 )
 

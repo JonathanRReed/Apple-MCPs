@@ -120,7 +120,7 @@ class FakeMac:
     def dispatch(self, name: str, argv: list[str], given: str | None):
         args = argv[1:]
         if name == "osascript" and args[0].endswith(".applescript"):
-            script = Path(args[0])
+            self.script = script = Path(args[0])
             app = "mail" if "apple_mail_mcp" in script.parts else "notes"
             self.check_fault(app)
             return getattr(self, f"{app}_{script.stem}")(*args[1:])
@@ -179,6 +179,8 @@ class FakeMac:
 
     def mail_search_messages(self, query: str, mailbox: str, unread: str, limit: str, account: str, *newer: str) -> str:
         """Subject and sender only, inboxes unless a mailbox is named. Newer scripts take more filters and read every account."""
+        if not newer and account in {"true", "false"}:
+            return self.mail_columns(query, mailbox, account == "true")
         _seconds, sender, recipient, since, before = newer or ("", "", "", "", "")
         if account and account not in self.w["accounts"]:
             raise AppError("execution error: ACCOUNT_NOT_FOUND (-2700)")
@@ -208,6 +210,29 @@ class FakeMac:
                 rows.append(FIELD.join((name, m["mailbox"], str(m["id"]), m["subject"], m["sender"], date, str(m["read"]).lower(), m["subject"], epoch)))
         return RECORD.join(rows if newer or limit == "all" else rows[: int(limit)])
 
+    def mail_columns(self, mailbox: str, account: str, with_recipients: bool) -> str:
+        """The newest script takes no filters. It prints every message of each mailbox, one line of JSON for each."""
+        if account and account not in self.w["accounts"]:
+            raise AppError("execution error: ACCOUNT_NOT_FOUND (-2700)")
+        boxes = [box for box in self.w["mailboxes"] if mailbox == "*" or box.lower() == (mailbox or "INBOX").lower()]
+        if not boxes:
+            raise AppError("execution error: MAILBOX_NOT_FOUND (-2700)")
+        lines = []
+        for name in self.w["accounts"]:
+            if account not in ("", name):
+                continue
+            if name == self.w["faults"].get("mail_gap"):
+                lines.append({"account": name, "mailbox": "INBOX", "reason": "Mail got an error: AppleEvent timed out. (-1712)"})
+                continue
+            for box in boxes:
+                found = self.messages_in(name, box)
+                lines.append({
+                    "account": name, "mailbox": box, "ids": [m["id"] for m in found], "subjects": [m["subject"] for m in found], "senders": [m["sender"] for m in found],
+                    "utcDates": [when(m["date"]).astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S +0000") for m in found], "dateTexts": "\n".join(self.mail_date(m)[0] for m in found),
+                    "readFlags": [m["read"] for m in found], "recipients": [m["to"] + m["cc"] for m in found] if with_recipients else [],
+                })
+        return "\n".join(map(json.dumps, lines))
+
     @staticmethod
     def mail_date(message: dict) -> tuple[str, str]:
         date = when(message["date"])
@@ -215,8 +240,10 @@ class FakeMac:
 
     def mail_get_message(self, account: str, mailbox: str, number: str) -> str:
         m = self.mail_find(account, mailbox, number)
-        date, epoch = self.mail_date(m)
-        return FIELD.join((account, m["mailbox"], number, m["subject"], m["sender"], ITEM.join(m["to"]), ITEM.join(m["cc"]), date, str(m["read"]).lower(), clean(m["body"]), ITEM.join(m["attachments"]), epoch, "false", "", ""))
+        date, received = self.mail_date(m)
+        if "isot" in self.script.read_text():
+            received = when(m["date"]).strftime("%Y-%m-%dT%H:%M:%S")
+        return FIELD.join((account, m["mailbox"], number, m["subject"], m["sender"], ITEM.join(m["to"]), ITEM.join(m["cc"]), date, str(m["read"]).lower(), clean(m["body"]), ITEM.join(m["attachments"]), received, "false", "", ""))
 
     def mail_save_attachments(self, account: str, mailbox: str, number: str, folder: str, *wanted: str) -> str:
         self.mail_find(account, mailbox, number)

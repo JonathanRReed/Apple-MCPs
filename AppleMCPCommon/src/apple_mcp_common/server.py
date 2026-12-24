@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 from difflib import get_close_matches
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
 from mcp.server.caching import CacheableMethod, CacheHint
 from mcp.server.mcpserver import Context, MCPServer
@@ -14,6 +15,7 @@ from starlette.applications import Starlette
 
 from apple_mcp_common.confirmation import ConfirmationRounds
 from apple_mcp_common.http_auth import RequireBearerToken, load_http_token
+from apple_mcp_common.lazy_tools import LazyTool
 from apple_mcp_common.runtime import loopback_transport_security
 
 
@@ -104,14 +106,16 @@ class AppleMCPServer(MCPServer[Any]):
     Its Streamable HTTP app checks Host and Origin for every loopback host and
     requires bearer authentication before creating or serving an HTTP session.
     ``folder`` names the server's repository folder, which holds the icon clients show.
+    ``schemas`` is a file that ``scripts/tool_snapshot.py`` wrote: tool name -> its input and output schema.
     """
 
-    def __init__(self, *args: Any, env_prefix: str | None = None, folder: str | None = None, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, env_prefix: str | None = None, folder: str | None = None, schemas: Path | None = None, **kwargs: Any) -> None:
         if folder is not None:
             # A link, not image data: 2026-07-28 results repeat the server's identity every time.
             kwargs.setdefault("icons", [Icon(src=f"{ICON_ROOT}/{folder}/icon.png")])
             kwargs.setdefault("website_url", REPOSITORY_URL)
         kwargs.setdefault("cache_hints", dict.fromkeys(LIST_METHODS, LIST_CACHE_HINT))
+        self._recorded_schemas: dict[str, list[Any]] = json.loads(schemas.read_bytes()) if schemas is not None else {}
         super().__init__(*args, **kwargs)
         self._env_prefix = env_prefix
         self._confirmation_rounds = ConfirmationRounds()
@@ -125,6 +129,13 @@ class AppleMCPServer(MCPServer[Any]):
         app = super().streamable_http_app(transport_security=transport_security, host=host, **kwargs)
         app.add_middleware(RequireBearerToken, token=token)
         return app
+
+    def add_tool(self, fn: Any, name: str | None = None, **options: Any) -> None:  # ty: ignore[incompatible-method-override]
+        # Options pass through by name, so one that a later SDK adds does not stop the server from starting.
+        name = name or str(fn.__name__)
+        if self._tool_manager.get_tool(name) is not None:
+            return super().add_tool(fn, name=name)  # warns, and keeps the first one
+        self._tool_manager._tools[name] = cast(Tool, LazyTool(fn, self._recorded_schemas.get(name), name=name, **options))
 
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None

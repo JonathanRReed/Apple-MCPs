@@ -8,6 +8,8 @@ from typing import Annotated, Any, Literal
 import pytest
 from mcp import Client
 from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.tools import Tool
 from mcp.server.mcpserver.utilities.func_metadata import ArgModelBase
 from mcp.types import CallToolResult, TextContent
 from pydantic import AliasChoices, BaseModel, Field, create_model
@@ -290,3 +292,40 @@ def test_a_list_changed_notification_ends_the_cached_list_early() -> None:
             assert await names() == before | {"added"}
 
     asyncio.run(scenario())
+
+
+def test_recorded_schemas_are_listed_without_building_the_tool_but_calls_still_check_arguments(tmp_path, monkeypatch) -> None:
+    built = []
+    build = Tool.from_function
+    monkeypatch.setattr(Tool, "from_function", lambda fn, **options: built.append(options["name"]) or build(fn, **options))
+    schemas = tmp_path / "schemas.json"
+    schemas.write_text(json.dumps({"double": [{"recorded": "input"}, {"recorded": "output"}]}))
+    server = AppleMCPServer("Test", schemas=schemas)
+
+    @server.tool(description="Double a number.")
+    def double(value: int) -> dict[str, int]:
+        return {"value": value * 2}
+
+    @server.tool()
+    def not_recorded(value: int) -> dict[str, int]:
+        return {"value": value}
+
+    listed = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+    assert built == ["not_recorded"]
+    assert (listed["double"].input_schema, listed["double"].output_schema) == ({"recorded": "input"}, {"recorded": "output"})
+    assert listed["not_recorded"].input_schema["required"] == ["value"]
+
+    result = asyncio.run(server.call_tool("double", {"value": "4"}))
+    assert isinstance(result, CallToolResult) and result.structured_content == {"value": 8}
+    with pytest.raises(ToolError, match="valid integer"):
+        asyncio.run(server.call_tool("double", {"value": "four"}))
+
+
+def test_a_tool_option_that_a_later_sdk_adds_reaches_the_built_tool(monkeypatch) -> None:
+    build, received = Tool.from_function, []
+    monkeypatch.setattr(Tool, "from_function", lambda fn, *, later=None, **options: received.append(later) or build(fn, **options))
+    server = AppleMCPServer("Test")
+    server.add_tool(lambda: None, name="new", later="kept")
+
+    assert [tool.name for tool in asyncio.run(server.list_tools())] == ["new"]
+    assert received == ["kept"]

@@ -22,3 +22,7 @@ def test_tools_match_the_snapshot() -> None:
                 change = "added" if name not in before else "removed" if name not in after else "changed"
                 changes.append(f"{server}: {name} {change}")
     assert not changes, "\n".join([*changes, f"If you meant to change these tools, run: {tool_snapshot.UPDATE_COMMAND}"])
+
+
+def test_the_schemas_that_apple_tools_lists_are_the_real_ones() -> None:
+    assert tool_snapshot.SCHEMAS.read_text() == tool_snapshot.current_schemas(), f"Run: {tool_snapshot.UPDATE_COMMAND}"

@@ -58,7 +58,7 @@ Most people only need to restart their AI app to update. Existing settings keep 
 
 - `apple-tools-mcp setup` connects Claude Code, Codex, Claude Desktop, or Cursor, asks how much access to give, and walks through macOS permissions.
 - `apple-tools-mcp doctor` checks your Mac and configs without changing anything.
-- Two agent skills (`apple-triage` for a daily or weekly catch-up, and `apple-setup` for setup and permissions) packaged as an optional skills-only plugin for Claude Code and Codex. Run `setup` first to connect the server.
+- An optional plugin for Claude Code and Codex with one skill, `apple-setup`, which guides setup and permissions. `setup` still connects the server.
 - `calendar_find_free_time` finds open gaps in a time window, optionally within `daily_hours`. It counts every timed event as busy and requires full Calendar access.
 - `calendar_list_events` adds a `query` filter with `some_words_only` fallback.
 - `mail_save_attachments` saves received attachments into your configured attachment folder without overwriting existing files. It marks saved files as quarantined and stays blocked in `safe_readonly`.

@@ -1,6 +1,6 @@
 {
   "name": "apple-mcps",
-  "description": "Skills for Apple Tools MCP on macOS.",
+  "description": "Setup help for the Apple Tools MCP server on macOS.",
   "owner": {
     "name": "Jonathan R. Reed"
   },
@@ -8,7 +8,7 @@
     {
       "name": "apple-tools",
       "source": "./",
-      "description": "Run uvx apple-tools-mcp setup to connect the Apple Tools MCP server. Adds two agent skills: catching up across Apple apps on macOS, and setup or permission checks."
+      "description": "Helps an AI agent connect the Apple Tools MCP server to your AI app, choose an access level with you, and fix macOS permissions."
     }
   ]
 }

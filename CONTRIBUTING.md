@@ -20,7 +20,7 @@ The workspace installs every server into `.venv/bin`. Each server folder also ha
 | `Apple<Domain>-MCP/` | Standalone servers (Calendar uses `Apple-Calendar-MCP`) |
 | `AppleMCPCommon/` | Shared server, discovery, confirmation, and HTTP auth (`apple-mcp-common`) |
 | `Companions/` | Home Snapshot, the optional Mac app that saves HomeKit readings |
-| `skills/` | Bundled agent skills for the Claude Code and Codex plugin |
+| `skills/` | The setup skill in the Claude Code and Codex plugin |
 | `evals/` | Agent task runner against a fake Mac |
 | `scripts/` | Checks, smoke tests, tool snapshots, and release scripts |
 | `docs/` | Troubleshooting, compatibility, and publishing guides |
@@ -59,6 +59,8 @@ kill "$server_pid" && unset test_token server_pid
 - Add or update tests for behavior changes, and document any new permission prompt, setting, or user-facing change in the one doc that owns that fact (`SECURITY.md` for modes and limits, `docs/troubleshooting.md` for permissions and error codes, `README.md` for install).
 
 ## Manual checks on a real Mac
+
+Before a release, run `uv run python scripts/live_check.py`. It reads a little from each app you have allowed, prints only counts and times, and changes nothing.
 
 When testing changes against live Apple apps:
 

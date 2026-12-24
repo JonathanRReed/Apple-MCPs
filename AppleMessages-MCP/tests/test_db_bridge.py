@@ -249,7 +249,9 @@ def test_search_without_a_query_lists_what_one_person_sent(tmp_path) -> None:
 
     assert [message.message_id for message in bridge.search_messages(query="", sender=person)] == ["their-photo", "msg-1"]
     assert [message.message_id for message in bridge.search_messages(query="hello", sender=person)] == ["msg-1"]
-    assert [message.message_id for message in bridge.search_messages(query="hello")] == ["my-answer", "msg-1"]
+    mine, theirs = bridge.search_messages(query="hello")
+    assert (mine.message_id, mine.is_from_me, mine.sender) == ("my-answer", True, None)
+    assert (theirs.message_id, theirs.sender.address) == ("msg-1", person)
     for written in ("+1 555 123 4567", "(555) 123-4567"):
         assert [message.message_id for message in bridge.search_messages(query="hello", sender=written)] == ["msg-1"]
     assert bridge.search_messages(query="", sender="+1 555 123 9999") == []

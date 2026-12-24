@@ -452,7 +452,8 @@ class MessagesDBBridge:
 
     def _message_record(self, row: sqlite3.Row) -> MessageRecord:
         sender = None
-        if row["sender_address"]:
+        # A message sent from this Mac carries the recipient's handle, which is not its sender.
+        if row["sender_address"] and not row["is_from_me"]:
             sender = ParticipantRecord(
                 handle_id=str(row["sender_address"]),
                 address=str(row["sender_address"]),

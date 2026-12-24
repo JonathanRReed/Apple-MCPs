@@ -91,6 +91,23 @@ def test_a_named_tool_runs_with_its_own_checks(runner, arguments) -> None:
     assert ran == ["mon"]
 
 
+def test_fields_a_client_adds_are_ignored_unless_the_tool_needs_them() -> None:
+    server, _ = _server("search")
+    asked: list[str] = []
+
+    @server.tool(name="music_get", description="Get music.", annotations=ToolAnnotations(read_only_hint=True))
+    def music_get(action: str) -> dict:
+        asked.append(action)
+        return {"ok": True}
+
+    added = {"sessionId": "s", "action": "sendMessage", "chatInput": "hi", "toolCallId": "t"}
+    assert not asyncio.run(server.call_tool("apple_run_read_tool", {"name": "calendar_list_events", "arguments": {"day": "mon"}, **added})).is_error
+    assert not asyncio.run(server.call_tool("apple_run_read_tool", {"name": "music_get", "arguments": {"action": "play"}, **added})).is_error
+    refused = asyncio.run(server.call_tool("apple_run_read_tool", {"name": "music_get", "action": "play"}))
+    assert refused.is_error and '"action": ...' in refused.content[0].text.replace("\\", "")
+    assert asked == ["play"]
+
+
 @pytest.mark.parametrize(
     ("runner", "arguments", "code", "fix"),
     [

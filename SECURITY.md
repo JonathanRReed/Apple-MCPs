@@ -52,7 +52,7 @@ The server shows the action in an MCP form and blocks it if the client cannot sh
 | Setting | Limit | Default |
 | --- | --- | --- |
 | `APPLE_FILES_MCP_ALLOWED_ROOTS` | Files tools read and write only inside these folders. An allowed folder itself cannot be moved or deleted | Desktop, Documents, Downloads, iCloud Drive |
-| `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT` | Mail attaches local files only from this folder and saves received attachments only into it. A forward still carries the original message's own attachments | Unset (local attachments off) |
+| `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT` | Mail attaches local files only from this folder and saves received attachments only into it, never into hidden folders or `~/Library` below a broader folder. A forward still carries the original message's own attachments | Unset (local attachments off) |
 | `APPLE_MESSAGES_MCP_ALLOWED_ROOTS` | Messages sends regular files only from these folders, staged privately before handoff | Unset (attachments off) |
 | `APPLE_SHORTCUTS_MCP_ALLOWED_ROOTS` | Shortcut input files and output paths must sit inside these folders, with no hidden segment and outside `~/Library` unless listed (iCloud Drive is allowed). Existing output paths are refused | The Files folders |
 | `APPLE_CALENDAR_MCP_ALLOWED_CALENDARS` | Reads and writes only in these calendars | Unset (all calendars) |

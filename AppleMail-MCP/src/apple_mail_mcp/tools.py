@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import datetime
 from email.utils import getaddresses
 from hashlib import file_digest
@@ -284,6 +285,20 @@ def _validate_attachments(attachments: list[str] | None, allowed_root: Path | No
     return validated
 
 
+def _is_hidden_or_library(folder: Path, root: Path) -> bool:
+    """Whether a folder below a broad root, such as home, is hidden or in ~/Library, where a new file can run by itself.
+
+    A root the user chose inside one of those places still works. Ignores case, as APFS does by default.
+    """
+    if any(part.startswith(".") for part in folder.relative_to(root).parts):
+        return True
+    library, icloud = (Path(os.path.realpath(Path.home() / name).lower()) for name in ("Library", "Library/Mobile Documents/com~apple~CloudDocs"))
+    folded, chosen = Path(str(folder).lower()), Path(str(root).lower())
+    if chosen != library and chosen.is_relative_to(library):
+        return False
+    return folded.is_relative_to(library) and not folded.is_relative_to(icloud)
+
+
 def mail_save_attachments_tool(
     bridge: AppleMailBridge,
     settings: Settings,
@@ -304,6 +319,8 @@ def mail_save_attachments_tool(
             raise InvalidInputError(f"The folder does not exist: {folder}", f"Pass an existing folder inside {root}, or omit folder.") from exc
         if not requested.is_absolute() or not destination.is_dir() or not destination.is_relative_to(root):
             raise InvalidInputError(f"Not a folder inside the allowed attachment folder: {folder}", f"Pass the absolute path of a folder inside {root}, or omit folder.")
+    if _is_hidden_or_library(destination, root):
+        raise InvalidInputError(f"Attachments are not saved into hidden folders or Library: {destination}", "Pass an ordinary folder, such as one inside Downloads or Documents.")
     result = bridge.save_attachments(message_id, names, destination)
     LOGGER.info("mail_save_attachments ok saved=%s failed=%s", len(result.saved), len(result.failed))
     return result

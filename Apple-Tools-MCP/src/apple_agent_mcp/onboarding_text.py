@@ -82,6 +82,10 @@ NOT_SAVED = "Nothing was changed in {client}."
 SAVED = "Saved."
 BACKUP = "Your old file is at {path}."
 BY_HAND = "To do it yourself, use this:"
+BY_HAND_REPLACES = "If Apple Tools is already set up there, this replaces its settings, limits included. Copy those over first."
+BY_HAND_EDIT = "To do it yourself, keep the Apple Tools entry in {path} and change only these settings in its env:"
+PROJECT_ENTRIES = "Claude Code also has Apple Tools set up for single projects. In these folders those settings win, and setup does not change them:"
+PROJECT_ENTRY = "  {folder}\n    To remove it, run this there: claude mcp remove --scope local {name}"
 CONFIG_UNREADABLE = "The config file could not be read. Nothing was changed."
 CONFIG_UNPARSABLE = "The config file is not in a form setup understands. Nothing was changed."
 CONFIG_CHANGED = "The config file changed while setup was running. Nothing was changed. Run setup again."
@@ -203,6 +207,11 @@ NO_CLIENT = ("Apple Tools is not set up in Claude Code, Codex, Claude Desktop or
 CLIENT_OK = "{client}: set up."
 CLIENT_HTTP = "{client}: set up over HTTP. Its access is set where you start the server."
 CLIENT_BROKEN = ("{client}: its config file could not be read.", "Check the file for mistakes. Look for a missing comma or quote.")
+CLIENT_PROJECT = (
+    "Claude Code: also set up for single projects ({count}). There, the project's own settings win.",
+    "To remove one, run this in the project's folder: claude mcp remove --scope local apple-tools",
+)
+ONE_PROJECT = "Claude Code in one project"
 CLIENT_EXTENSION = "Claude Desktop: set up as an extension."
 CLIENT_TWICE = ("Claude Desktop: set up twice, as an extension and in its config file.", "Remove one of them.")
 MODES = "{client} access: {modes}."

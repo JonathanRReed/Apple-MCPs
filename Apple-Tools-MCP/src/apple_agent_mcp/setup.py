@@ -60,6 +60,21 @@ def _show_change(client: str, old: dict[str, Any] | None, entry: dict[str, Any])
         print(text.WILL_REPLACE)
 
 
+def _show_by_hand(client: str, old: dict[str, Any] | None, entry: dict[str, Any], understood: bool) -> None:
+    """Never print a whole entry in place of an old one: it would drop limits, or show a secret."""
+    if old is None:
+        print(f"{text.BY_HAND}\n{clients.snippet(client, entry)}" + ("" if understood else f"\n{text.BY_HAND_REPLACES}"))
+        return
+    if old == entry:
+        print(text.NOTHING_TO_CHANGE.format(client=clients.CLIENTS[client]))
+        return
+    before = old.get("env", {})
+    print(text.BY_HAND_EDIT.format(path=_short(clients.config_path(client))))
+    for variable in (*clients.MODE_VARIABLES.values(), *clients.CONFIRM_VARIABLES.values()):
+        if before.get(variable) != entry["env"].get(variable):
+            print(f"  {variable}={entry['env'][variable]}")
+
+
 def _short(path: Path) -> str:
     return str(path).replace(str(Path.home()), "~", 1)
 
@@ -71,15 +86,22 @@ def _configure(client: str, level: str, confirm: bool, options: argparse.Namespa
         _show_access(fresh["env"])
         print(f"\n{text.PASTE_THIS}\n{clients.snippet(client, fresh)}")
         return fresh["env"]
-    title = clients.CLIENTS[client]
+    title, path = clients.CLIENTS[client], clients.config_path(client)
+    entry, old, understood = fresh, None, False
     try:
-        path = clients.config_path(client)
-        if client not in clients.TERMINAL_CLIENTS:
-            clients.refuse_symlink(path)
         content = clients.read_config(path)
         name, old = clients.find_entry(client, content)
+        projects = clients.project_entries(client, content)
+        understood = True
+        if old is not None:
+            entry = {**old, "env": clients.merged_env(level, confirm, old.get("env", {}))}
+        if projects:
+            print(f"\n{text.PROJECT_ENTRIES}")
+            for folder, project_name, _ in projects:
+                print(text.PROJECT_ENTRY.format(folder=_short(Path(folder)), name=project_name))
         clients.check_editable(client, old)
-        entry = fresh
+        if client not in clients.TERMINAL_CLIENTS:
+            clients.refuse_symlink(path)
         if old is not None:
             before = old.get("env", {})
             looser = clients.loosened(level, before)
@@ -90,7 +112,8 @@ def _configure(client: str, level: str, confirm: bool, options: argparse.Namespa
             allow = bool(looser) and not options.yes and not options.dry_run and _agree(text.ASK_LOOSEN, default=False)
             if looser and not allow:
                 print(text.KEPT_STRICT)
-            entry = {**old, "env": clients.merged_env(level, confirm, before, loosen=allow)}
+            if allow:
+                entry = {**old, "env": clients.merged_env(level, confirm, before, loosen=True)}
         _show_access(entry["env"])
         if old == entry:
             print(f"\n{text.NOTHING_TO_CHANGE.format(client=title)}")
@@ -105,11 +128,12 @@ def _configure(client: str, level: str, confirm: bool, options: argparse.Namespa
             return None
         backup = clients.save_entry(client, name, entry, old, content)
     except clients.EntryError as error:
-        _show_access(fresh["env"])
+        _show_access(entry["env"])
         print(f"\n{error}")
         return None
     except clients.ConfigError as error:
-        print(f"\n{error}\n{text.BY_HAND}\n{clients.snippet(client, fresh)}")
+        print(f"\n{error}")
+        _show_by_hand(client, old, entry, understood)
         return None
     print(text.SAVED)
     if backup is not None:

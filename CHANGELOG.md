@@ -27,6 +27,10 @@ Most people only need to restart their AI app to update. Existing settings keep 
 - Appending to, renaming, or tagging a note stops with `NOTE_BODY_UNREADABLE` when Notes returns no text. Before, the note's text could be overwritten.
 - `apple_capture_follow_up_from_mail` fails, or returns `partial: true`, when an item is not saved. It used to report success.
 
+**A setting that now allows more**
+
+- `APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT` used to allow only attaching files from that folder. With `safe_manage` or `full_access`, agents can now also save received attachments into it. If you set it to a broad folder such as your home folder, pick a dedicated one. Attachments are never saved into hidden folders or `~/Library`, unless you chose a folder inside one of them.
+
 **Results that look different**
 
 - Mail search merges all accounts newest first, so a small `limit` can return different messages than before.
@@ -57,13 +61,14 @@ Most people only need to restart their AI app to update. Existing settings keep 
 ### Added
 
 - `apple-tools-mcp setup` connects Claude Code, Codex, Claude Desktop, or Cursor, asks how much access to give, and walks through macOS permissions.
-- `apple-tools-mcp doctor` checks your Mac and configs without changing anything.
+- `apple-tools-mcp doctor` checks your Mac and configs without changing anything. It also reports Claude Code entries saved for a single project.
 - An optional plugin for Claude Code and Codex with one skill, `apple-setup`, which guides setup and permissions. `setup` still connects the server.
 - `calendar_find_free_time` finds open gaps in a time window, optionally within `daily_hours`. It counts every timed event as busy and requires full Calendar access.
 - `calendar_list_events` adds a `query` filter with `some_words_only` fallback.
 - `mail_save_attachments` saves received attachments into your configured attachment folder without overwriting existing files. It marks saved files as quarantined and stays blocked in `safe_readonly`.
 - Mail search adds `sender`, `recipient`, `since`, and `before` filters, `mailbox="*"` to search every mailbox, and `has_more`, `partial`, `not_searched`, and `searched` fields.
 - `mail_mark_message` can set or clear flags.
+- `messages_search_messages` no longer needs a `query` when you filter by `sender`.
 - `mail_get_message` adds `body_offset` for reading long bodies in parts.
 - Reminder tools accept reminder lists by name, returning `AMBIGUOUS_LIST` when two share a name (deleting a list still requires its ID).
 - `APPLE_AGENT_MCP_TOOL_LIST` lets you shorten `tools/list` to `search` or comma-separated app names (default `all`, never a safety setting).

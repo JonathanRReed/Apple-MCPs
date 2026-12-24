@@ -17,7 +17,7 @@ from mcp.types import CallToolResult, InputRequiredResult, TextContent, ToolAnno
 from pydantic import Field
 
 from apple_agent_mcp.config import TOOL_LIST_APPS, TOOL_LIST_VARIABLE, parse_tool_list
-from apple_mcp_common.server import AppleMCPServer
+from apple_mcp_common.server import CLIENT_ADDED_ARGUMENTS, AppleMCPServer
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +101,9 @@ class AppleToolsServer(AppleMCPServer):
             closest = info.structured_content["error"]["suggestions"] if target and isinstance(info, CallToolResult) else []
             suggestion = f"Closest names: {', '.join(closest)}. If none fits, use search_tools." if closest else "Use search_tools to find the right tool name."
             return _refusal("UNKNOWN_TOOL", f"Unknown tool: {target}", suggestion)
-        misplaced = sorted(arguments.keys() - {"name", "arguments"})
+        # A client's own extra field is ignored, unless the tool needs an argument of that name and did not get it.
+        needed = tool.parameters.get("properties", {}).keys() - (values if isinstance(values, dict) else {})
+        misplaced = sorted(arguments.keys() - {"name", "arguments"} - (CLIENT_ADDED_ARGUMENTS - needed))
         if misplaced or not isinstance(values, dict):
             inside = ", ".join(f'"{key}": ...' for key in [*(values if isinstance(values, dict) else ()), *misplaced]) or "..."
             problem = f"{', '.join(misplaced)} must be inside arguments, not beside it." if misplaced else "arguments must be a JSON object."

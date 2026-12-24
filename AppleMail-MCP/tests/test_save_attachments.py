@@ -172,6 +172,28 @@ def test_a_folder_outside_the_allowed_one_is_refused_before_mail(monkeypatch, ro
     assert result.error_code == "INVALID_INPUT" and str(root) in result.suggestion
 
 
+@pytest.mark.parametrize(("chosen", "folder", "allowed"), [
+    ("", ".ssh", False),
+    ("", "Documents/.git/hooks", False),
+    ("", "Library/LaunchAgents", False),
+    ("", "library/launchagents", False),
+    ("Library", "Library/LaunchAgents", False),
+    ("", "Downloads", True),
+    ("", "Library/Mobile Documents/com~apple~CloudDocs/Mail", True),
+    (".mail-files", ".mail-files/2026", True),
+    ("Library/Mail Files", "Library/Mail Files/2026", True),
+])
+def test_a_broad_root_does_not_open_hidden_folders_or_library(monkeypatch, root, chosen, folder, allowed) -> None:
+    monkeypatch.setenv("HOME", str(root))
+    (root / folder).mkdir(parents=True, exist_ok=True)
+    bridge = bridge_with(monkeypatch, ("authorized_keys", b"key"))
+
+    result = mail_save_attachments(MESSAGE_ID, folder=str(root / folder), bridge=bridge, settings=settings(root / chosen))
+
+    assert [path.name for path in (root / folder).iterdir()] == (["authorized_keys"] if allowed else [])
+    assert allowed or (result.error_code == "INVALID_INPUT" and "Downloads" in result.suggestion)
+
+
 @pytest.mark.parametrize("configured", [None, Path("/"), Path("/nonexistent-folder")])
 def test_without_a_usable_allowed_folder_the_setting_is_named(monkeypatch, configured) -> None:
     bridge = AppleMailBridge()

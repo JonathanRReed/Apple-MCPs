@@ -278,6 +278,53 @@ def test_symbolic_links_are_refused(home, link) -> None:
     assert (real / "mcp.json").read_text() == "{}"
 
 
+LIMITS = {"APPLE_MAIL_MCP_SAFETY_PROFILE": "safe_readonly", "APPLE_CALENDAR_MCP_ALLOWED_CALENDARS": SECRET}
+
+
+def _by_hand(output: str) -> str:
+    return output[output.index("To do it yourself"):]
+
+
+def test_steps_by_hand_keep_the_limits_of_an_entry_behind_a_link(home, capsys) -> None:
+    (home / "real.json").write_text(json.dumps({"mcpServers": {"apple-tools": {"command": "uvx", "args": ["apple-tools-mcp"], "env": LIMITS}}}))
+    (home / ".cursor").mkdir()
+    (home / ".cursor/mcp.json").symlink_to(home / "real.json")
+    assert setup.main(["--client", "cursor", "--access", "full", "--yes"]) == 1
+    output = capsys.readouterr().out
+    assert "keep the Apple Tools entry" in _by_hand(output) and "mcpServers" not in output and SECRET not in output
+    assert "APPLE_NOTES_MCP_SAFETY_MODE=full_access" in _by_hand(output) and "APPLE_MAIL_MCP" not in _by_hand(output)
+
+
+def test_steps_by_hand_keep_the_limits_when_the_codex_command_fails(commands, capsys) -> None:
+    _write("codex", '[mcp_servers.apple-tools]\ncommand = "uvx"\nargs = ["apple-tools-mcp"]\n[mcp_servers.apple-tools.env]\n' + "".join(f'{key} = "{value}"\n' for key, value in LIMITS.items()))
+    commands.failing = ("mcp", "add")
+    assert setup.main(["--client", "codex", "--access", "full", "--yes"]) == 1
+    output = _by_hand(capsys.readouterr().out)
+    assert "codex mcp add" not in output and "APPLE_MAIL_MCP" not in output and SECRET not in output
+
+
+def test_steps_by_hand_for_a_file_that_cannot_be_read_warn_about_limits(capsys) -> None:
+    _write("cursor", "{// a comment\n}")
+    assert setup.main(["--client", "cursor", "--access", "full", "--yes"]) == 1
+    assert "limits included" in _by_hand(capsys.readouterr().out)
+
+
+def test_entries_for_one_project_are_reported(home, capsys) -> None:
+    entry = {"command": "uvx", "args": ["apple-tools-mcp"], "env": {"APPLE_MESSAGES_MCP_SAFETY_MODE": "full_access"}}
+    other = {"command": "npx", "args": ["other"]}
+    path = _write("claude-code", json.dumps({"projects": {f"{home}/{SECRET}": {"mcpServers": {"mine": entry}}, "/other-project": {"mcpServers": {"other": other}}, "/c": {}}}))
+    before = path.read_text()
+    assert setup.main(["--client", "claude-code", "--access", "read", "--yes"]) == 0
+    output = capsys.readouterr().out
+    assert f"~/{SECRET}" in output and "claude mcp remove --scope local mine" in output and "/other-project" not in output
+    assert path.read_text() == before
+
+    doctor.main([])
+    report = capsys.readouterr().out
+    assert "single projects (1)" in report and "Messages full_access" in report and "not set up in" not in report
+    assert SECRET not in report
+
+
 def test_a_file_that_changed_meanwhile_is_not_overwritten() -> None:
     path = _write("cursor", '{"new": 1}')
     with pytest.raises(clients.ConfigError):

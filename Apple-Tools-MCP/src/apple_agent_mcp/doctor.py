@@ -125,7 +125,9 @@ def _clients() -> list[Check]:
     extension = clients.desktop_extension_installed()
     for client, name in clients.CLIENTS.items():
         try:
-            _, entry = clients.find_entry(client, clients.read_config(clients.config_path(client)))
+            content = clients.read_config(clients.config_path(client))
+            _, entry = clients.find_entry(client, content)
+            projects = clients.project_entries(client, content)
         except clients.ConfigError:
             checks.append(_bad("problem", text.CLIENT_BROKEN, client=name))
             continue
@@ -138,6 +140,9 @@ def _clients() -> list[Check]:
         elif entry is not None:
             env = entry.get("env", {})
             checks += [*_access(name, env), _tool_list(name, env), _http(name, env)]
+        if projects:
+            checks.append(_bad("warning", text.CLIENT_PROJECT, count=str(len(projects))))
+            checks += [check for _, _, own in projects if "command" in own for check in _access(text.ONE_PROJECT, own.get("env", {}))]
     return checks or [_bad("warning", text.NO_CLIENT)]
 
 

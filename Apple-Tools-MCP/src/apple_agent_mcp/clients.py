@@ -99,15 +99,29 @@ def find_entry(client: str, content: str | None) -> tuple[str, dict[str, Any] | 
         return SERVER, None
     try:
         config = tomllib.loads(content) if client == "codex" else json.loads(content)
-        servers = config.get("mcp_servers" if client == "codex" else "mcpServers", {})
-        for name, entry in sorted(servers.items(), key=lambda item: item[0] != SERVER):
-            launch = [entry.get("command"), *entry.get("args", [])]
-            if name == SERVER or any(STARTS_SERVER.fullmatch(str(part)) for part in launch):
-                entry.get("env", {}).items()
-                return name, entry
+        return _ours(config.get("mcp_servers" if client == "codex" else "mcpServers", {}))
     except (ValueError, AttributeError, TypeError, RecursionError):
         raise ConfigError(text.CONFIG_UNPARSABLE) from None
+
+
+def _ours(servers: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    for name, entry in sorted(servers.items(), key=lambda item: item[0] != SERVER):
+        launch = [entry.get("command"), *entry.get("args", [])]
+        if name == SERVER or any(STARTS_SERVER.fullmatch(str(part)) for part in launch):
+            entry.get("env", {}).items()
+            return name, entry
     return SERVER, None
+
+
+def project_entries(client: str, content: str | None) -> list[tuple[str, str, dict[str, Any]]]:
+    """Folder, name and entry of each Claude Code entry saved for one project. In that folder it wins over the user's entry."""
+    if client != "claude-code" or content is None or not content.strip():
+        return []
+    try:
+        found = [(folder, *_ours(project.get("mcpServers") or {})) for folder, project in json.loads(content).get("projects", {}).items()]
+    except (ValueError, AttributeError, TypeError, RecursionError):
+        raise ConfigError(text.CONFIG_UNPARSABLE) from None
+    return [(folder, name, entry) for folder, name, entry in found if entry is not None]
 
 
 def new_entry(env: dict[str, Any]) -> dict[str, Any]:

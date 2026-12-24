@@ -3496,9 +3496,42 @@ def _summarize_mail_results(query: str, limit: int, failed_sources: list[FailedS
     ]
 
 
-def _build_daily_briefing_payload(mail_query: str, mail_limit: int) -> DailyBriefing:
-    today = json.loads(apple_today_resource())
-    overview = json.loads(apple_overview_resource())
+_BRIEF_ROWS = 10
+_BRIEF_PREVIEW = 100
+# The rows of each section, and the fields an agent needs to say what matters or to open the item.
+_BRIEF_FIELDS = {
+    "calendar_today": ("events", ("event_id", "title", "start", "end", "all_day", "location")),
+    "reminders_today": ("reminders", ("reminder_id", "title", "due_date", "priority", "list_name")),
+    "messages_unread": ("conversations", ("chat_id", "display_name", "participants", "unread_count", "last_activity_at", "last_message_preview")),
+    "notes_recent": ("notes", ("note_id", "title", "modified_epoch", "preview")),
+}
+
+
+def _brief_row(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    brief = {field: row[field] for field in fields if row.get(field) not in (None, "", [], False)}
+    if "participants" in brief:
+        brief["participants"] = [person.get("display_name") or person.get("address") for person in brief["participants"][:3]]
+    for preview in {"last_message_preview", "preview"} & brief.keys():
+        brief[preview] = brief[preview][:_BRIEF_PREVIEW]
+    return brief
+
+
+def _brief_today() -> dict[str, Any]:
+    today: dict[str, Any] = {
+        "calendar_today": _safe_resource_call(calendar_events_today_resource),
+        "reminders_today": _safe_resource_call(reminders_today_resource),
+        "messages_unread": _safe_resource_call(messages_unread_resource),
+        "notes_recent": _safe_resource_call(notes_recent_resource),
+    }
+    for section, (rows, fields) in _BRIEF_FIELDS.items():
+        if today[section].get("ok") is not False:
+            today[section][rows] = [_brief_row(row, fields) for row in today[section].get(rows, [])[:_BRIEF_ROWS]]
+    return today
+
+
+def _build_daily_briefing_payload(mail_query: str, mail_limit: int, brief: bool = False) -> DailyBriefing:
+    today = _brief_today() if brief else json.loads(apple_today_resource())
+    health = {} if brief else json.loads(apple_overview_resource())["health"]
     failed_sources: list[FailedSource] = []
     for section, payload in today.items():
         if payload.get("ok") is False:
@@ -3513,7 +3546,7 @@ def _build_daily_briefing_payload(mail_query: str, mail_limit: int) -> DailyBrie
         "today": today,
         "focus": today.get("system_context", {}).get("focus"),
         "mail_highlights": mail_highlights,
-        "domain_health": overview["health"],
+        "domain_health": health,
     }
 
 
@@ -3584,9 +3617,9 @@ def _build_triage_payload(mail_query: str, mail_limit: int, conversation_limit: 
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_generate_daily_briefing(mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 5) -> DailyBriefing:
+def apple_generate_daily_briefing(mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 5, brief: Annotated[bool, Field(description="Set true for a short answer: up to 10 rows each of today's events, reminders, unread conversations and recent notes, without files, settings or health checks. Each count is still the full count.")] = False) -> DailyBriefing:
     limit = _coerce_int_arg("mail_limit", mail_limit, minimum=1)
-    return _build_daily_briefing_payload(str(mail_query or "*"), limit)
+    return _build_daily_briefing_payload(str(mail_query or "*"), limit, brief)
 
 
 @mcp.tool(

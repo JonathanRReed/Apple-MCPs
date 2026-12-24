@@ -144,37 +144,7 @@ jobs:
         run: uv sync --all-packages --all-extras
 
       - name: Run per-package test suites
-        run: |
-          set -u
-          failed=""
-          for package in \
-            AppleMCPCommon \
-            Apple-Tools-MCP \
-            Apple-Calendar-MCP \
-            AppleContacts-MCP \
-            AppleFiles-MCP \
-            AppleMail-MCP \
-            AppleMaps-MCP \
-            AppleMessages-MCP \
-            AppleNotes-MCP \
-            AppleReminders-MCP \
-            AppleShortcuts-MCP \
-            AppleSystem-MCP
-          do
-            echo "::group::${package}"
-            if uv run --project "$package" --no-sync python -m pytest "$package/tests" -q; then
-              echo "PASS ${package}"
-            else
-              echo "FAIL ${package}"
-              failed="$failed $package"
-            fi
-            echo "::endgroup::"
-          done
-          if [ -n "$failed" ]; then
-            echo "Failing packages:$failed"
-            exit 1
-          fi
-          echo "All package test suites passed."
+        run: uv run --no-sync python scripts/ci_test_packages.py
 
   generated-drift:
     # Fails if a tool changed but scripts/tool_snapshot.json did not.

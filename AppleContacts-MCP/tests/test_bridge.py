@@ -70,6 +70,18 @@ def test_resolve_recipient_finds_contact_after_first_thousand(monkeypatch) -> No
     assert recipient.recipient_value == "+1 555 777 9999"
 
 
+def test_search_contacts_matches_names_in_other_orders_and_without_accents(monkeypatch) -> None:
+    bridge = AppleContactsBridge(Path("/tmp/scripts"), helper_source=Path("/tmp/helper.swift"))
+    directory = [contact_item("priya", name="Priya S. Raman"), contact_item("zoe", name="Zoë Lind")]
+    monkeypatch.setattr(
+        bridge, "_run_script", lambda script_name, *_: {"items": directory if script_name.startswith("list") else [], "total": len(directory)}
+    )
+
+    found = [[contact.contact_id for contact in bridge.search_contacts(query)] for query in ("Raman, Priya", "Priya Raman", "Zoe", "Priya Lind", "Pri", "...")]
+
+    assert found == [["priya"], ["priya"], ["zoe"], [], [], []]
+
+
 def test_search_contacts_prefers_direct_name_search(monkeypatch) -> None:
     bridge = AppleContactsBridge(Path("/tmp/scripts"))
 

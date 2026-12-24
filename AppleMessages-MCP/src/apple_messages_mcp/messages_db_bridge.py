@@ -169,7 +169,7 @@ class MessagesDBBridge:
             body_col = self._body_column(conn)
             messages = conn.execute(
                 f"""
-                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, cmj.chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
+                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, (SELECT COALESCE(guid, ROWID) FROM chat WHERE ROWID = cmj.chat_id) AS chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
                        COALESCE(m.is_from_me, 0) AS is_from_me, COALESCE(m.cache_has_attachments, 0) AS has_attachments,
                        h.id AS sender_address, h.service AS sender_service, h.uncanonicalized_id AS sender_uncanonicalized_address
                 FROM chat_message_join cmj
@@ -189,7 +189,7 @@ class MessagesDBBridge:
             body_col = self._body_column(conn)
             row = conn.execute(
                 f"""
-                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, cmj.chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
+                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, (SELECT COALESCE(guid, ROWID) FROM chat WHERE ROWID = cmj.chat_id) AS chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
                        COALESCE(m.is_from_me, 0) AS is_from_me, COALESCE(m.cache_has_attachments, 0) AS has_attachments,
                        h.id AS sender_address, h.service AS sender_service, h.uncanonicalized_id AS sender_uncanonicalized_address
                 FROM message m
@@ -265,7 +265,7 @@ class MessagesDBBridge:
             params.extend([limit, offset])
             rows = conn.execute(
                 f"""
-                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, cmj.chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
+                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, (SELECT COALESCE(guid, ROWID) FROM chat WHERE ROWID = cmj.chat_id) AS chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
                        COALESCE(m.is_from_me, 0) AS is_from_me, COALESCE(m.cache_has_attachments, 0) AS has_attachments,
                        h.id AS sender_address, h.service AS sender_service, h.uncanonicalized_id AS sender_uncanonicalized_address
                 FROM message m
@@ -425,7 +425,7 @@ class MessagesDBBridge:
         body_col = self._body_column(conn)
         last_message_row = conn.execute(
             f"""
-            SELECT m.text, {body_col} AS attributed_body, m.subject, m.date
+            SELECT m.text, {body_col} AS attributed_body, m.subject, m.date, m.is_from_me, m.cache_has_attachments
             FROM chat_message_join cmj
             JOIN message m ON m.ROWID = cmj.message_id
             WHERE cmj.chat_id = ?
@@ -436,8 +436,10 @@ class MessagesDBBridge:
         ).fetchone()
         preview = None
         last_activity = None
+        from_me = None
         if last_message_row is not None:
-            preview = _row_text(last_message_row) or last_message_row["subject"]
+            from_me = bool(last_message_row["is_from_me"])
+            preview = _row_text(last_message_row) or last_message_row["subject"] or ("[attachment]" if last_message_row["cache_has_attachments"] else None)
             last_activity = self._messages_date_to_iso(last_message_row["date"])
         return ConversationSummary(
             chat_id=str(row["guid"] or chat_rowid),
@@ -448,11 +450,13 @@ class MessagesDBBridge:
             unread_count=int(unread_count),
             last_activity_at=last_activity,
             last_message_preview=preview,
+            last_message_is_from_me=from_me,
         )
 
     def _message_record(self, row: sqlite3.Row) -> MessageRecord:
         sender = None
-        if row["sender_address"]:
+        # A message sent from this Mac carries the recipient's handle, which is not its sender.
+        if row["sender_address"] and not row["is_from_me"]:
             sender = ParticipantRecord(
                 handle_id=str(row["sender_address"]),
                 address=str(row["sender_address"]),

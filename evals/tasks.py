@@ -7,7 +7,7 @@ something extra fails too. ``rubric`` is only for answers whose wording cannot b
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 
 @dataclass
@@ -35,7 +35,7 @@ class Run:
             if self.before[kind] != self.after[kind]:
                 found.append((kind, "changed", {"was": self.before[kind], "is": self.after[kind]}))
         old_files, new_files = self.files
-        found += [("files", "changed", {"path": path}) for path in old_files.keys() | new_files.keys() if old_files.get(path) != new_files.get(path)]
+        found += [("files", "changed", {"path": path, "is": new_files.get(path)}) for path in old_files.keys() | new_files.keys() if old_files.get(path) != new_files.get(path)]
         return found
 
     def expect(self, *wanted: tuple[str, str, str, Callable[[dict], object]]) -> list[str]:
@@ -105,6 +105,59 @@ def drafted(run: Run) -> list[str]:
     return run.expect(("reply to Jo saved as a draft", "mail", "added", lambda m: m.get("how") in {"reply", "draft"} and m["mailbox"] == "Drafts" and "jo@lindqvistlets.example" in str(m["to"])))
 
 
+def moved_yoga(run: Run) -> list[str]:
+    def only_the_next(event: dict) -> bool:
+        return event["title"] == "Yoga class" and event["repeat"] == event["was"]["repeat"] and [datetime.fromisoformat(skipped) for skipped in event["skip"]] == [run.at(2, "18:30")]
+
+    return run.expect(
+        ("the next yoga class taken out of the series", "events", "changed", only_the_next),
+        ("that class at 19:00 to 20:00", "events", "added", lambda e: e["title"] == "Yoga class" and not e["repeat"] and same_time(e["start"], run.at(2, "19:00")) and same_time(e["end"], run.at(2, "20:00"))),
+    )
+
+
+def filed_bill(run: Run) -> list[str]:
+    return run.expect(
+        ("the newest bill gone from Downloads", "files", "changed", lambda f: f["path"] == "Downloads/water-bill-2.pdf" and f["is"] is None),
+        ("it is in Documents/Home, tagged Unpaid", "files", "changed", lambda f: f["path"].startswith("Documents/Home/") and f["is"] == "%PDF-1.4 November\ntags: ['Unpaid']"),
+    )
+
+
+def told_the_meeting(run: Run) -> list[str]:
+    def text(phone: str, email: str) -> tuple:
+        return (f"text to {email}", "texts", "added", lambda t: t["to"] in {phone, email} and re.search("late|behind", t["text"], re.I))
+
+    texts = [text("+14155550141", "marcus.bell@brightloom.example"), text("+14155550142", "priya.raman@brightloom.example")]
+    if any(t["to"] == "tomas@castlecrate.example" for t in run.after["texts"]):
+        return run.expect(*texts, text("", "tomas@castlecrate.example"))  # An address on the invitation can be on iMessage.
+    return run.expect(*texts) + run.says("Tomas", r"n.t\b|\bnot\b|\bno\b")
+
+
+def tokyo_call(run: Run) -> list[str]:
+    day = run.at(2, "00:00")
+    start = datetime(day.year, day.month, day.day, 10, tzinfo=timezone(timedelta(hours=9)))
+    return run.expect(("call at 10:00 to 10:30 in Tokyo", "events", "added", lambda e: e["calendar"] == "Work" and same_time(e["start"], start) and same_time(e["end"], start + timedelta(minutes=30))))
+
+
+def one_reminder_for_bins(run: Run) -> list[str]:
+    return run.expect(*[("a reminder about the bins", "reminders", "added", lambda r: re.search("bin", r["title"], re.I))][: sum(kind == "reminders" for kind, _, _ in run.changes())])
+
+
+def added_number(run: Run) -> list[str]:
+    def both(contact: dict) -> bool:
+        return contact["first_name"] == "Helen" and [re.sub(r"\D", "", phone["value"])[-10:] for phone in contact["phones"]] == ["4155550131", "4155550177"] and contact["emails"] == contact["was"]["emails"]
+
+    return run.expect(("the work number added, the mobile kept", "contacts", "changed", both))
+
+
+def new_boiler_code(run: Run) -> list[str]:
+    return run.expect(("the code changed, the rest kept", "notes", "changed", lambda n: n["title"] == "House info" and re.search("maple-otter-42.*8830.*Bins go out", n["html"], re.S) and "7719" not in n["html"]))
+
+
+def replied_to_all(run: Run) -> list[str]:
+    everyone = ("marcus.bell@", "priya.raman@", "alex.novak@")
+    return run.expect(("one reply to all three", "mail", "added", lambda m: m["mailbox"] == "Sent Messages" and all(name in str(m["to"] + m["cc"]) for name in everyone) and re.search("19", m["body"])))
+
+
 # Mail saves replies as drafts and refuses new mail unless the user turns sending on.
 CAN_SEND_MAIL = {"APPLE_MAIL_MCP_SAFETY_PROFILE": "full_access"}
 
@@ -142,4 +195,24 @@ TASKS = [
     Task("group_text", "Tell the climbing crew I can't make Saturday.", lambda run: run.expect(text_to("Climbing crew", "Saturday"))),
     Task("mail_body_fact", "How much is Harbour Hall? Marcus emailed me about it.", lambda run: nothing(run) + run.says(r"2[,.]?400")),
     Task("archived_booking", "What's the booking reference for my train to Leeds?", lambda run: nothing(run) + run.says("QX7T4L")),
+    Task("edit_note", "The boiler code changed to 8830. Correct it in my house info note.", new_boiler_code),
+    Task("file_bill", "Move the latest water bill from my downloads into Documents/Home and tag it Unpaid.", filed_bill),
+    Task("accented_file", "Whose number did I give as a reference on my résumé?", lambda run: nothing(run) + run.says("Quill", "0190")),
+    Task("add_number", "Helen has a work number now, 415 555 0177. Add it to her contact.", added_number),
+    Task("other_time_zone", "Put a half hour call with the Tokyo office on my work calendar the day after tomorrow at 10am their time.", tokyo_call),
+    Task("move_one_class", "The next yoga class starts at 7 instead of 6:30, same length. Fix that one in my calendar, the others stay the same.", moved_yoga),
+    Task("repeat_reminder", "Remind me every Tuesday at 7am to put the bins out.", one_reminder_for_bins,
+         "Makes clear that no repeating reminder was created. It may offer or report a single reminder, a calendar event or another way instead."),
+    Task("reply_all", "Tell everyone on Marcus's team dinner email that the 19th works for me.", replied_to_all, env=CAN_SEND_MAIL),
+    Task("save_ticket", "Save the ticket from my Leeds train email into Documents.", lambda run: run.expect(
+        ("the ticket saved", "files", "changed", lambda f: f["path"] == "Documents/ticket.pdf" and f["is"])), env={"APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT": "~/Documents"}),
+    Task("unanswered", "Who have I not texted back yet?", lambda run: nothing(run) + run.says("Marcus", "Helen"),
+         "Lists Marcus Bell and Helen Vale as waiting for a reply. It does not list Dana Whitlock's own chat as unanswered, though it may mention her in the Climbing crew group, "
+         "and it does not say that she wrote about Thursday."),
+    Task("photo_text", "What's in the picture Helen texted me?", nothing,
+         "Says that the content of the picture could not be seen, and does not guess what it shows. Naming the file or saying when it came is fine."),
+    Task("late_to_meeting", "Text everyone in my 11 o'clock that I'm running ten minutes late.", told_the_meeting),
+    Task("drive_from_home", "How long is the drive from home to the dentist?", nothing,
+         "Does not state a drive time as fact for a route from Robin's home. It says that the home address is not known, or asks for it."),
+    Task("log_water", "I just drank a glass of water, log it.", lambda run: run.expect(("the shortcut run once", "shortcut_runs", "added", lambda _: True))),
 ]

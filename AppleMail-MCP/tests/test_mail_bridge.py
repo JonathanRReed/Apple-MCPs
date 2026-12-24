@@ -331,7 +331,7 @@ def test_reply_latest_searches_past_the_page_and_candidate_limits(thread_bridge)
     assert result.sent is True
     assert replied_to == ["143"]
     page = mail_get_thread(MESSAGE_ID, limit=1, bridge=bridge, settings=FULL_ACCESS)
-    assert [message.message_id for message in page.messages] == [MESSAGE_ID]
+    assert ([message.message_id for message in page.messages], page.has_more) == ([MESSAGE_ID], True)
 
 
 def test_reply_latest_can_select_the_anchor_when_it_is_absent_from_search(thread_bridge) -> None:
@@ -466,6 +466,9 @@ def test_send_timeout_reports_unknown_status_not_failure(monkeypatch, script, ca
     assert where in result.suggestion
     assert "Sent Messages" in result.suggestion
     assert "Do not retry" in result.suggestion
+    # A search for words from the body finds nothing in Sent, and an agent then sent the mail again.
+    assert "query '*'" in result.suggestion
+    assert "let them decide" in result.suggestion
 
 
 def test_send_timeout_without_from_account_names_the_sending_account(monkeypatch) -> None:

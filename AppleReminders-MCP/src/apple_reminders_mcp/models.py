@@ -63,6 +63,7 @@ class ReminderListItemsResponse(BaseModel):
     ok: Literal[True] = True
     reminders: list[ReminderSummary]
     count: int
+    note: str | None = None
 
 
 class ReminderResponse(BaseModel):

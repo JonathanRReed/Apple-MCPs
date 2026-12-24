@@ -324,6 +324,7 @@ class ThreadRecord:
     account: str
     messages: list[MessageSummary] = field(default_factory=list)
     count: int = 0
+    has_more: Annotated[bool, Field(description="True if newer messages were left out. Raise limit to get them.")] = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -334,6 +335,7 @@ class ThreadRecord:
             "account": self.account,
             "messages": [message.to_dict() for message in self.messages],
             "count": self.count,
+            "has_more": self.has_more,
         }
 
 

@@ -187,6 +187,15 @@ def test_text_read_is_bounded_before_decoding(monkeypatch, tmp_path):
     assert reads == [4]
 
 
+@pytest.mark.parametrize("raw", [b"%PDF-1.4 text", b"PK\x03\x04\x00\x00"])
+def test_text_read_refuses_files_that_are_not_text(tmp_path, raw):
+    target = tmp_path / "file"
+    target.write_bytes(raw)
+    with pytest.raises(FilesBridgeError) as error:
+        FilesBridge((tmp_path,)).read_text_file(str(target))
+    assert error.value.error_code == "NOT_TEXT"
+
+
 def test_fifo_read_is_rejected_without_opening(tmp_path):
     target = tmp_path / "fifo"
     os.mkfifo(target)

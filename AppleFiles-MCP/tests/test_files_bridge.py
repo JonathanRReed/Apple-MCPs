@@ -171,6 +171,17 @@ def test_search_uses_spotlight_when_the_walk_is_too_slow(monkeypatch, tmp_path, 
     assert commands[0][:4] == ["/usr/bin/mdfind", "-0", "-onlyin", str(root)]
 
 
+def test_search_finds_accented_names_as_mac_apps_store_them(monkeypatch, tmp_path) -> None:
+    root = tmp_path.resolve()
+    stored = "Re\u0301sume\u0301.txt"
+    (root / stored).touch()
+    bridge = FilesBridge((root,))
+
+    assert [[entry.name for entry in bridge.search_files(query)[0]] for query in ("resume", "r\u00e9sum\u00e9", stored)] == [[stored]] * 3
+    monkeypatch.setattr(subprocess, "run", lambda command, **_: subprocess.CompletedProcess(command, 0, stdout=f"{root}/{stored}\0".encode()))
+    assert bridge._spotlight_names(root, "resume") == [f"{root}/{stored}"]
+
+
 def test_spotlight_search_text_cannot_change_the_query(monkeypatch, tmp_path) -> None:
     queries = []
 
@@ -180,7 +191,7 @@ def test_spotlight_search_text_cannot_change_the_query(monkeypatch, tmp_path) ->
 
     monkeypatch.setattr(subprocess, "run", run)
     FilesBridge((tmp_path,))._spotlight_names(tmp_path, '" || kMDItemFSName == "*\\')
-    assert queries == [r'''kMDItemFSName == "*\" || kMDItemFSName == \"\*\\*"c''']
+    assert queries == [r'''kMDItemFSName == "*\" || kMDItemFSName == \"\*\\*"cd''']
 
 
 @pytest.mark.parametrize("limit", [0, -1])

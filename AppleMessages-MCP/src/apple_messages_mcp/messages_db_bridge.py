@@ -425,7 +425,7 @@ class MessagesDBBridge:
         body_col = self._body_column(conn)
         last_message_row = conn.execute(
             f"""
-            SELECT m.text, {body_col} AS attributed_body, m.subject, m.date
+            SELECT m.text, {body_col} AS attributed_body, m.subject, m.date, m.is_from_me
             FROM chat_message_join cmj
             JOIN message m ON m.ROWID = cmj.message_id
             WHERE cmj.chat_id = ?
@@ -436,7 +436,9 @@ class MessagesDBBridge:
         ).fetchone()
         preview = None
         last_activity = None
+        from_me = None
         if last_message_row is not None:
+            from_me = bool(last_message_row["is_from_me"])
             preview = _row_text(last_message_row) or last_message_row["subject"]
             last_activity = self._messages_date_to_iso(last_message_row["date"])
         return ConversationSummary(
@@ -448,6 +450,7 @@ class MessagesDBBridge:
             unread_count=int(unread_count),
             last_activity_at=last_activity,
             last_message_preview=preview,
+            last_message_is_from_me=from_me,
         )
 
     def _message_record(self, row: sqlite3.Row) -> MessageRecord:

@@ -131,11 +131,11 @@ def test_list_conversations_orders_by_newest_message_with_or_without_join_dates(
 
     conversations = bridge.list_conversations()
 
-    assert [(chat.chat_id, chat.last_message_preview, chat.unread_count) for chat in conversations] == [
-        ("newest", "latest", 2),
-        ("middle", "middle", 0),
-        ("chat-guid-1", "hi back", 1),
-        ("empty", None, 0),
+    assert [(chat.chat_id, chat.last_message_preview, chat.last_message_is_from_me, chat.unread_count) for chat in conversations] == [
+        ("newest", "latest", False, 2),
+        ("middle", "middle", False, 0),
+        ("chat-guid-1", "hi back", True, 1),
+        ("empty", None, None, 0),
     ]
     with closing(sqlite3.connect(db_path)) as conn:
         assert (bridge._message_date(conn) == "cmj.message_date") is uses_join_date

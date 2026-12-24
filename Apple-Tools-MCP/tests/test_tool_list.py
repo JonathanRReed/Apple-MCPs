@@ -92,20 +92,22 @@ def test_a_named_tool_runs_with_its_own_checks(runner, arguments) -> None:
 
 
 @pytest.mark.parametrize(
-    ("runner", "arguments", "code"),
+    ("runner", "arguments", "code", "fix"),
     [
-        ("apple_run_read_tool", {"name": "mail_send", "arguments": {"to": "a"}}, "NOT_READ_ONLY"),
-        ("apple_run_tool", {"name": "nope"}, "UNKNOWN_TOOL"),
-        ("apple_run_tool", {"name": "apple_run_tool", "arguments": {"name": "mail_send"}}, "UNKNOWN_TOOL"),
-        ("apple_run_tool", {}, "UNKNOWN_TOOL"),
-        ("apple_run_tool", {"name": "mail_send", "to": "a"}, "INVALID_ARGUMENTS"),
-        ("apple_run_tool", {"name": "mail_send", "arguments": "to a"}, "INVALID_ARGUMENTS"),
+        ("apple_run_read_tool", {"name": "mail_send", "arguments": {"to": "a"}}, "NOT_READ_ONLY", "Run it with apple_run_tool."),
+        ("apple_run_tool", {"name": "nope"}, "UNKNOWN_TOOL", "Use search_tools"),
+        ("apple_run_read_tool", {"name": "calendar_list"}, "UNKNOWN_TOOL", "Closest names: calendar_list_events"),
+        ("apple_run_tool", {"name": "apple_run_tool", "arguments": {"name": "mail_send"}}, "UNKNOWN_TOOL", "search_tools"),
+        ("apple_run_tool", {}, "UNKNOWN_TOOL", "Use search_tools"),
+        ("apple_run_tool", {"name": "mail_send", "to": "a"}, "INVALID_ARGUMENTS", 'apple_run_tool again with {"name": "mail_send", "arguments": {"to": ...}}'),
+        ("apple_run_tool", {"name": "mail_send", "arguments": "to a"}, "INVALID_ARGUMENTS", '"arguments": {...}'),
     ],
 )
-def test_a_wrong_run_request_does_nothing(runner, arguments, code) -> None:
+def test_a_wrong_run_request_does_nothing_and_says_how_to_fix_it(runner, arguments, code, fix) -> None:
     server, ran = _server("search")
     result = asyncio.run(server.call_tool(runner, arguments))
-    assert result.is_error and json.loads(result.content[0].text)["error"]["error_code"] == code
+    error = json.loads(result.content[0].text)["error"]
+    assert result.is_error and error["error_code"] == code and fix in error["suggestion"]
     assert ran == []
 
 

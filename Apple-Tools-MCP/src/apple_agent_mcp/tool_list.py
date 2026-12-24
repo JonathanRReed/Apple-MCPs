@@ -24,8 +24,8 @@ logger = logging.getLogger(__name__)
 _ALWAYS_LISTED = {"search_tools", "get_tool_info", "apple_health"}
 _RUN_READ, _RUN = "apple_run_read_tool", "apple_run_tool"
 _SEARCH_INSTRUCTIONS = (
-    f"Most of this server's tools are not listed. Find them with search_tools, check the arguments with get_tool_info, then run read-only tools "
-    f"with {_RUN_READ} and all others with {_RUN}. "
+    "Most of this server's tools are not listed. Find them with search_tools, which describes the arguments of its first results. One search can name several "
+    f"apps, such as 'calendar events, reminders and unread mail'. Then run read-only tools with {_RUN_READ} and all others with {_RUN}. "
 )
 
 
@@ -71,8 +71,8 @@ class AppleToolsServer(AppleMCPServer):
 
     def _add_runners(self) -> None:
         async def run(
-            name: Annotated[str, Field(description="Exact tool name from search_tools.")],
-            arguments: Annotated[dict[str, Any] | None, Field(description="The tool's arguments, as get_tool_info describes them.")] = None,
+            name: Annotated[str, Field(description="Exact tool name from search_tools. Do not guess it.")],
+            arguments: Annotated[dict[str, Any] | None, Field(description="All of the tool's own arguments, as search_tools or get_tool_info describes them.")] = None,
         ) -> dict[str, Any]:
             raise AssertionError("call_tool runs the named tool instead")
 
@@ -96,9 +96,15 @@ class AppleToolsServer(AppleMCPServer):
                 values = json.loads(values)
         tool = self._tool_manager.get_tool(target) if isinstance(target, str) and target not in {_RUN_READ, _RUN} else None
         if tool is None:
-            return _refusal("UNKNOWN_TOOL", f"Unknown tool: {target}", "Use search_tools to find the right tool name.")
-        if not isinstance(values, dict) or arguments.keys() - {"name", "arguments"}:
-            return _refusal("INVALID_ARGUMENTS", f"{tool.name} was not run.", "Pass name, and arguments as an object that holds the tool's own arguments.")
+            info = await super().call_tool("get_tool_info", {"name": str(target)})
+            closest = info.structured_content["error"]["suggestions"] if target else []
+            suggestion = f"Closest names: {', '.join(closest)}. If none fits, use search_tools." if closest else "Use search_tools to find the right tool name."
+            return _refusal("UNKNOWN_TOOL", f"Unknown tool: {target}", suggestion)
+        misplaced = sorted(arguments.keys() - {"name", "arguments"})
+        if misplaced or not isinstance(values, dict):
+            inside = ", ".join(f'"{key}": ...' for key in [*(values if isinstance(values, dict) else ()), *misplaced]) or "..."
+            problem = f"{', '.join(misplaced)} must be inside arguments, not beside it." if misplaced else "arguments must be a JSON object."
+            return _refusal("INVALID_ARGUMENTS", f"{tool.name} was not run. {problem}", f'Call {name} again with {{"name": "{tool.name}", "arguments": {{{inside}}}}}.')
         if name == _RUN_READ and not (tool.annotations and tool.annotations.read_only_hint):
             return _refusal("NOT_READ_ONLY", f"{tool.name} can change something, so it was not run.", f"Run it with {_RUN}.")
         # From here on this is an ordinary call, with the tool's own checks, safety mode and confirmation.

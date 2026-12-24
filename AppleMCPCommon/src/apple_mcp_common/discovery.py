@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -55,6 +56,9 @@ QUERY_ACTIONS: dict[str, set[str]] = {
     "show": {"get", "list", "search"},
     "text": {"send"},
 }
+
+# Describing the arguments of every result would make each search half as long again.
+DESCRIBED_RESULTS = 3
 
 DOMAIN_ALIASES: dict[str, tuple[str, ...]] = {
     "calendar": ("calendar", "event", "events", "meeting", "meetings", "schedule"),
@@ -159,7 +163,7 @@ class SearchFirstDiscovery:
                 list[str] | None, Field(description="Only return tools whose domain or tags include one of these, such as ['mail'].")
             ] = None,
             mode: Annotated[
-                str, Field(description="Result detail: 'compact' (default), 'detail' adds usage intent and aliases, 'full' adds examples.")
+                str, Field(description="Result detail: 'compact' (default) is enough to call a tool, 'detail' adds usage intent and aliases, 'full' adds examples.")
             ] = "compact",
         ) -> SearchToolsResult:
             catalog = await self.catalog_entries()
@@ -208,7 +212,7 @@ class SearchFirstDiscovery:
             search_tools,
             name=self.discovery_tool_names[0],
             title="Search Tools",
-            description="Search this server's tool catalog by keyword, alias, or domain tag.",
+            description="Search this server's tool catalog by keyword, alias, or domain tag. The first results describe every argument; get_tool_info does it for any other tool.",
             annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
             structured_output=True,
         )
@@ -262,16 +266,17 @@ class SearchFirstDiscovery:
                 continue
             scored.append((score, entry))
         scored.sort(key=lambda item: (-item[0], item[1]["name"]))
+        scored = self._best_of_each_app_first(scored, set(query_tokens))
         results: list[ToolMatch] = []
-        for score, entry in scored[: max(1, limit)]:
+        for position, (score, entry) in enumerate(scored[: max(1, limit)]):
             shaped: ToolMatch = {
                 "name": entry["name"],
                 "title": entry["title"],
                 "description": entry["description"],
                 "domain": entry["domain"],
-                "tags": entry["tags"],
+                "tags": [tag for tag in entry["tags"] if not {f"{tag}s", f"{tag}es"}.intersection(entry["tags"])],
                 "risk_level": entry["risk_level"],
-                "argument_summary": entry["argument_summary"],
+                "argument_summary": entry["argument_summary"] if position < DESCRIBED_RESULTS else [text.split(" - ")[0] for text in entry["argument_summary"]],
                 "score": round(score, 2),
             }
             if mode in {"detail", "full"}:
@@ -283,6 +288,16 @@ class SearchFirstDiscovery:
                 shaped["read_only"] = entry["read_only"]
             results.append(shaped)
         return results
+
+    def _best_of_each_app_first(self, scored: list[tuple[float, dict[str, Any]]], query_tokens: set[str]) -> list[tuple[float, dict[str, Any]]]:
+        """For a query that names several apps, so that one app does not fill the results. The first result stays first."""
+        named = {app for app, words in DOMAIN_ALIASES.items() if app != self.domain and query_tokens.intersection({app, *words})}
+        if len(named) < 2:
+            return scored
+        best = {id(scored[0][1])} if scored else set()
+        for app in named:
+            best.update(id(entry) for _, entry in [item for item in scored if item[1]["domain"] == app][:1])
+        return sorted(scored, key=lambda item: id(item[1]) not in best)
 
     def _catalog_entry(self, tool: types.Tool, metadata: ToolSearchMetadata) -> dict[str, Any]:
         tags = self._tags_for_tool(tool, metadata)
@@ -342,6 +357,8 @@ class SearchFirstDiscovery:
                     score += 6
                 elif token and token in haystack:
                     score += 2
+        if not score:
+            return 0.0  # The preferences below only order tools that match.
         score += self._tool_kind_bias(entry["name"], query_tokens)
         if entry["read_only"]:
             score += 0.25
@@ -386,10 +403,18 @@ class SearchFirstDiscovery:
         required = set(schema.get("required", [])) if isinstance(schema, Mapping) else set()
         summaries: list[str] = []
         for name, definition in properties.items():
-            type_name = self._schema_type_name(definition)
-            suffix = "required" if name in required else "optional"
-            summaries.append(f"{name}: {type_name} ({suffix})")
-        return summaries[:8]
+            summary = f"{name}: {self._schema_type_name(definition)} ({'required' if name in required else 'optional'})"
+            if values := self._allowed_values(definition):
+                summary += f" one of {', '.join(map(json.dumps, values))}"
+            if description := definition.get("description"):
+                summary += f" - {description}"
+            summaries.append(summary)
+        return summaries
+
+    def _allowed_values(self, definition: Mapping[str, Any]) -> list[Any]:
+        # Optional enums render as anyOf [{enum}, {null}].
+        options = [definition, *definition.get("anyOf", ())]
+        return next((option["enum"] for option in options if isinstance(option, Mapping) and option.get("enum")), [])
 
     def _example_call(self, tool: types.Tool) -> dict[str, Any]:
         schema = tool.input_schema or {}
@@ -407,12 +432,8 @@ class SearchFirstDiscovery:
         return {"tool": tool.name, "arguments": arguments}
 
     def _example_value(self, name: str, definition: Mapping[str, Any]) -> Any:
-        if definition.get("enum"):
-            return definition["enum"][0]
-        # Optional enums render as anyOf [{enum}, {null}].
-        for option in definition.get("anyOf", ()):
-            if isinstance(option, Mapping) and option.get("enum"):
-                return option["enum"][0]
+        if values := self._allowed_values(definition):
+            return values[0]
         schema_type = self._schema_type_name(definition)
         if schema_type == "boolean":
             return False

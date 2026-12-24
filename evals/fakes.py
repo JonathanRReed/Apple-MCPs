@@ -176,14 +176,14 @@ class FakeMac:
         _seconds, sender, recipient, since, before = newer or ("", "", "", "", "")
         if account and account not in self.w["accounts"]:
             raise AppError("execution error: ACCOUNT_NOT_FOUND (-2700)")
-        if newer and mailbox and mailbox.lower() not in map(str.lower, self.w["mailboxes"]):
+        if newer and mailbox and mailbox != "*" and mailbox.lower() not in map(str.lower, self.w["mailboxes"]):
             raise AppError("execution error: MAILBOX_NOT_FOUND (-2700)")
         query = "" if query in "*%" else query.lower()
 
         def keep(m: dict) -> bool:
             received = when(m["date"]).timestamp()
             return (
-                m["mailbox"].lower() == (mailbox or "INBOX").lower() and query in (m["subject"] if limit == "all" else f"{m['subject']}\n{m['sender']}").lower()
+                ((newer and mailbox == "*") or m["mailbox"].lower() == (mailbox or "INBOX").lower()) and query in (m["subject"] if limit == "all" else f"{m['subject']}\n{m['sender']}").lower()
                 and not (unread == "true" and m["read"]) and sender.lower() in m["sender"].lower() and recipient.lower() in " ".join(m["to"] + m["cc"]).lower()
                 and float(since or 0) <= received < float(before or "inf")
             )

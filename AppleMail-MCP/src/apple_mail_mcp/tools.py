@@ -74,7 +74,10 @@ SERVER_INSTRUCTIONS = (
 _ATTACHMENT_ROOT_TITLE = "Mail attachment folder"
 _MESSAGE_ID = "Message ID exactly as returned by mail_search_messages, mail_get_thread or mail_get_message; it encodes the account, mailbox and message."
 _ACCOUNT_FILTER = "Mail account name as returned by mail_list_mailboxes. Omit to cover all accounts."
-_FROM_ACCOUNT = "Sender: an account email address or account name from mail_list_mailboxes. Omit to use Mail's default account."
+_FROM_ACCOUNT = (
+    "Sender: an account email address or account name from mail_list_mailboxes. For new mail, pass the account that already exchanges mail with this person: "
+    "find a message from them with mail_search_messages and use its account. Omit it only if there is none; Mail then uses its default account, which may be the wrong one, such as a personal account for work mail."
+)
 _RECIPIENTS = "Recipient email addresses, one per item."
 _ATTACHMENTS = (
     "Absolute paths of files to attach. Each must be a regular file under the configured "

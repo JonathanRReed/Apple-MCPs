@@ -73,17 +73,15 @@ SERVER_INSTRUCTIONS = (
 
 
 _ATTACHMENT_ROOT_TITLE = "Mail attachment folder"
-_MESSAGE_ID = "Message ID exactly as returned by mail_search_messages, mail_get_thread or mail_get_message; it encodes the account, mailbox and message."
-_ACCOUNT_FILTER = "Mail account name as returned by mail_list_mailboxes. Omit to cover all accounts."
-_FROM_ACCOUNT = "Sender: an account email address or account name from mail_list_mailboxes. Omit to use Mail's default account. To write from the account this person already mails, use the account on their messages in mail_search_messages."
-_RECIPIENTS = "Recipient email addresses, one per item."
-_ATTACHMENTS = (
-    "Absolute paths of files to attach. Each must be a regular file under the configured "
-    "APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT; attachments are rejected when no root is configured."
-)
-_THREAD_LIMIT = "Maximum number of thread messages to consider (1 or more); the thread is matched by normalized subject in the anchor message's mailbox."
-_REPLY_ALL = "True to reply to the sender and all other recipients; false (default) replies to the sender only."
+_MESSAGE_ID = "From mail_search_messages."
+_ACCOUNT_FILTER = "Mail account name. Omit for all accounts."
+_FROM_ACCOUNT = "Omit for Mail's default. mail_search_messages shows the account this person already mails."
+_RECIPIENTS = "Email addresses."
+_ATTACHMENTS = "Absolute paths, inside the allowed attachment folder."
+_THREAD_LIMIT = "Most messages to look at."
+_REPLY_ALL = "True for everyone on the email, false for the sender only."
 _DATE_HELP = 'Pass dates like "2026-01-31", "2026-01-31T14:30" or "2026-01-31T14:30:00Z", with since earlier than before.'
+_SENT_OR_DRAFT = "With safe_manage it is saved as a draft instead of sent. Check `sent` and `note`: sent means Mail accepted it, not that it was delivered."
 
 
 def configure_logging(settings: Settings) -> None:
@@ -1188,7 +1186,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_health",
         title="Mail Health",
-        description="Report the active Apple Mail MCP configuration.",
+        description="Report the Mail server's settings.",
         annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )
@@ -1218,7 +1216,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_list_mailboxes",
         title="List Mailboxes",
-        description="List Apple Mail mailboxes, optionally filtered by account.",
+        description="List mailboxes.",
         annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )
@@ -1228,24 +1226,20 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_search_messages",
         title="Search Mail",
-        description=(
-            "Search Apple Mail and return the newest matches first, merged across accounts. All filters must match. "
-            "Omit mailbox to search every account's inbox. Message bodies are not searched, and results hold only the subject: open a message with mail_get_message before saying what it asks. "
-            "If partial is true, messages can be missing: not_searched says where and what to do."
-        ),
+        description="Search email and return the newest matches first, merged across accounts. All filters must match. Omit mailbox to search every account's inbox. Message bodies are not searched, and results hold only the subject: open a message with mail_get_message before saying what it asks. If partial is true, not_searched says what is missing and what to do.",
         annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )
     def mail_search_messages_registered(
         query: Annotated[str, Field(description='Text matched against message subject or sender (case-insensitive contains). Use "*" to match every message.')],
         mailbox: Annotated[str | None, Field(description='Omit to search inboxes. To search another mailbox, pass its name from mail_list_mailboxes, such as "Archive". "*" searches every mailbox, Sent, Junk and Trash included; it is slower, so give a query, sender or date with it.')] = None,
-        unread_only: Annotated[bool, Field(description="True to return only unread messages.")] = False,
-        limit: Annotated[int | str, Field(description="Maximum number of messages to return, 1 to 100.")] = 10,
+        unread_only: Annotated[bool, Field(description="Only unread messages.")] = False,
+        limit: Annotated[int | str, Field(description="Most to return, up to 100.")] = 10,
         account: Annotated[str | None, Field(description=_ACCOUNT_FILTER)] = None,
         sender: Annotated[str | None, Field(description="Text the sender's name or address must contain.")] = None,
-        recipient: Annotated[str | None, Field(description="Text that a To, Cc or Bcc address must contain.")] = None,
-        since: Annotated[str | None, Field(description='Only messages received at or after this ISO 8601 date or datetime, such as "2026-01-31" or "2026-01-31T14:30:00Z". Without an offset, the Mac\'s time zone.')] = None,
-        before: Annotated[str | None, Field(description="Only messages received before this ISO 8601 date or datetime. A date alone means its first moment, so that day is excluded.")] = None,
+        recipient: Annotated[str | None, Field(description="Text in a To, Cc or Bcc address.")] = None,
+        since: Annotated[str | None, Field(description='Received at or after this ISO 8601 date or time. No offset means the Mac\'s time zone.')] = None,
+        before: Annotated[str | None, Field(description="Received before this date or time. A date alone leaves that day out.")] = None,
     ) -> MessageSearchResponse | ErrorResponse:
         return mail_search_messages(
             query=query,
@@ -1264,34 +1258,34 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_get_message",
         title="Get Email",
-        description="Fetch one Apple Mail message by message_id, with its attachment names, types and sizes. A body longer than 50,000 characters comes in parts: see body_truncated.",
+        description="Read one email, with its attachment names. A body longer than 50,000 characters comes in parts: see body_truncated.",
         annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )
     def mail_get_message_registered(
         message_id: Annotated[str, Field(description=_MESSAGE_ID)],
-        body_offset: Annotated[int | str, Field(description="Where in the body to start. Pass body_next_offset from the previous call to read on.")] = 0,
+        body_offset: Annotated[int | str, Field(description="body_next_offset from the previous call, to read on.")] = 0,
     ) -> MessageRecord | ErrorResponse:
         return mail_get_message(message_id=message_id, body_offset=body_offset, bridge=mail_bridge)
 
     @mcp.tool(
         name="mail_save_attachments",
         title="Save Email Attachments",
-        description="Save a message's attachments into the folder set by APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT. Never replaces a file: a taken name gets a number. Use the returned path, as unsafe characters are removed from names. The files come from the sender, so do not open or run them without asking the user.",
+        description="Save an email's attachments in the allowed attachment folder. Names can change, so use the returned path. The files come from the sender: do not open or run them without asking the user.",
         annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False),
         structured_output=True,
     )
     def mail_save_attachments_registered(
         message_id: Annotated[str, Field(description=_MESSAGE_ID)],
-        names: Annotated[list[str] | None, Field(description="Attachment names as returned by mail_get_message. Omit to save all of them.")] = None,
-        folder: Annotated[str | None, Field(description="Absolute path of an existing folder inside the allowed one. Omit to use the allowed folder itself.")] = None,
+        names: Annotated[list[str] | None, Field(description="Names from mail_get_message. Omit for all.")] = None,
+        folder: Annotated[str | None, Field(description="Absolute path of a folder inside the allowed one. Omit for the allowed one itself.")] = None,
     ) -> AttachmentSaveRecord | ErrorResponse:
         return mail_save_attachments(message_id=message_id, names=names, folder=folder, bridge=mail_bridge, settings=server_settings)
 
     @mcp.tool(
         name="mail_get_thread",
         title="Get Thread",
-        description="Find messages with the same subject in the same mailbox, oldest first, anchored on a message_id. Replies the user sent are in the Sent mailbox, so they are not here.",
+        description="List messages with the same subject in the same mailbox, oldest first. The user's own replies are in Sent, not here.",
         annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )
@@ -1304,16 +1298,16 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_compose_draft",
         title="Compose Draft",
-        description="Create a draft message in Apple Mail without sending it. Optionally specify from_account as an email address or account name to set the sender.",
+        description="Save a new email as a draft in Mail without sending it.",
         annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
         structured_output=True,
     )
     def mail_compose_draft_registered(
         to: Annotated[list[str], Field(description=_RECIPIENTS)],
-        cc: Annotated[list[str] | None, Field(description="Carbon-copy email addresses, one per item.")] = None,
-        bcc: Annotated[list[str] | None, Field(description="Blind carbon-copy email addresses, one per item.")] = None,
+        cc: Annotated[list[str] | None, Field(description=_RECIPIENTS)] = None,
+        bcc: Annotated[list[str] | None, Field(description=_RECIPIENTS)] = None,
         subject: Annotated[str, Field(description="Subject line.")] = "",
-        body: Annotated[str, Field(description="Plain-text message body.")] = "",
+        body: Annotated[str, Field(description="Plain text.")] = "",
         attachments: Annotated[list[str] | None, Field(description=_ATTACHMENTS)] = None,
         from_account: Annotated[str | None, Field(description=_FROM_ACCOUNT)] = None,
     ) -> DraftRecord | ErrorResponse:
@@ -1332,16 +1326,16 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_send_message",
         title="Send Email",
-        description="Send an email immediately via Apple Mail. Optionally specify from_account as an email address or account name to set the sender. A true `sent` means Mail accepted the message for sending without confirming delivery.",
+        description="Send a new email now. A true `sent` means Mail accepted it, not that it was delivered.",
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
         structured_output=True,
     )
     def mail_send_message_registered(
         to: Annotated[list[str], Field(description=_RECIPIENTS)],
-        cc: Annotated[list[str] | None, Field(description="Carbon-copy email addresses, one per item.")] = None,
-        bcc: Annotated[list[str] | None, Field(description="Blind carbon-copy email addresses, one per item.")] = None,
+        cc: Annotated[list[str] | None, Field(description=_RECIPIENTS)] = None,
+        bcc: Annotated[list[str] | None, Field(description=_RECIPIENTS)] = None,
         subject: Annotated[str, Field(description="Subject line.")] = "",
-        body: Annotated[str, Field(description="Plain-text message body.")] = "",
+        body: Annotated[str, Field(description="Plain text.")] = "",
         attachments: Annotated[list[str] | None, Field(description=_ATTACHMENTS)] = None,
         from_account: Annotated[str | None, Field(description=_FROM_ACCOUNT)] = None,
     ) -> SendRecord | ErrorResponse:
@@ -1360,13 +1354,13 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_reply_message",
         title="Reply to Message",
-        description="Reply to an existing email message. Provide a message_id and body text. Set reply_all=true to reply to all recipients. Optionally specify from_account. In full_access, a true `sent` means Mail accepted the reply for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
+        description="Reply to an email. " + _SENT_OR_DRAFT,
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
         structured_output=True,
     )
     def mail_reply_message_registered(
-        message_id: Annotated[str, Field(description=_MESSAGE_ID + " This is the message being replied to.")],
-        body: Annotated[str, Field(description="Plain-text reply body, placed above the quoted original.")],
+        message_id: Annotated[str, Field(description=_MESSAGE_ID)],
+        body: Annotated[str, Field(description="Plain text, without the quoted original.")],
         reply_all: Annotated[bool, Field(description=_REPLY_ALL)] = False,
         from_account: Annotated[str | None, Field(description=_FROM_ACCOUNT)] = None,
     ) -> ReplyRecord | ErrorResponse:
@@ -1382,14 +1376,14 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_forward_message",
         title="Forward Message",
-        description="Forward an existing email message to new recipients. Provide a message_id and the to list. Optionally prepend body text and specify from_account. In full_access, a true `sent` means Mail accepted the forward for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
+        description="Forward an email. " + _SENT_OR_DRAFT,
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
         structured_output=True,
     )
     def mail_forward_message_registered(
-        message_id: Annotated[str, Field(description=_MESSAGE_ID + " This is the message being forwarded.")],
+        message_id: Annotated[str, Field(description=_MESSAGE_ID)],
         to: Annotated[list[str], Field(description=_RECIPIENTS)],
-        body: Annotated[str, Field(description="Optional plain-text note placed above the forwarded message. With a note, the original is included as plain text and its attachments are kept.")] = "",
+        body: Annotated[str, Field(description="Plain text above the forwarded email, which then becomes plain text too. Attachments are kept.")] = "",
         from_account: Annotated[str | None, Field(description=_FROM_ACCOUNT)] = None,
     ) -> ForwardRecord | ErrorResponse:
         return mail_forward_message(
@@ -1404,14 +1398,14 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_mark_message",
         title="Mark Message Read or Flagged",
-        description="Mark an email message as read or unread, set or clear its flag, or both. What you leave out stays as it is.",
+        description="Mark an email read or unread, or set or clear its flag.",
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )
     def mail_mark_message_registered(
         message_id: Annotated[str, Field(description=_MESSAGE_ID)],
-        is_read: Annotated[bool | None, Field(description="True to mark the message read, false to mark it unread. Omit to leave it.")] = None,
-        is_flagged: Annotated[bool | None, Field(description="True to flag the message, false to clear its flag. Omit to leave it.")] = None,
+        is_read: Annotated[bool | None, Field(description="True for read, false for unread. Omit to leave it.")] = None,
+        is_flagged: Annotated[bool | None, Field(description="True to flag, false to clear the flag. Omit to leave it.")] = None,
     ) -> MarkRecord | ErrorResponse:
         return mail_mark_message(
             message_id=message_id,
@@ -1424,14 +1418,14 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_move_message",
         title="Move Message",
-        description="Move an email message to a different mailbox. Optionally specify target_account if the mailbox is in a different account.",
+        description="Move an email to another mailbox.",
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=True),
         structured_output=True,
     )
     def mail_move_message_registered(
         message_id: Annotated[str, Field(description=_MESSAGE_ID)],
-        target_mailbox: Annotated[str, Field(description="Exact name of the destination mailbox, as returned by mail_list_mailboxes.")],
-        target_account: Annotated[str | None, Field(description="Account that owns target_mailbox. Omit to use the message's own account.")] = None,
+        target_mailbox: Annotated[str, Field(description="From mail_list_mailboxes.")],
+        target_account: Annotated[str | None, Field(description="Omit for the email's own account.")] = None,
     ) -> MoveRecord | ErrorResponse:
         return mail_move_message(
             message_id=message_id,
@@ -1444,12 +1438,12 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_delete_message",
         title="Delete Message",
-        description="Delete (trash) an email message by its message_id.",
+        description="Delete an email: move it to its account's Trash.",
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )
     def mail_delete_message_registered(
-        message_id: Annotated[str, Field(description=_MESSAGE_ID + " The message is moved to the account's Trash.")],
+        message_id: Annotated[str, Field(description=_MESSAGE_ID)],
     ) -> DeleteRecord | ErrorResponse:
         return mail_delete_message(
             message_id=message_id,
@@ -1460,16 +1454,16 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_reply_latest_in_thread",
         title="Reply To Latest In Thread",
-        description="Find the latest related message in the same mailbox thread and reply to that message. In full_access, a true `sent` means Mail accepted the reply for sending without confirming delivery. In safe_manage it is saved as an unsent draft in Mail for the user to review (check `sent` and `note` in the result).",
+        description="Reply to the latest message of a mail thread, in its mailbox. " + _SENT_OR_DRAFT,
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
         structured_output=True,
     )
     def mail_reply_latest_in_thread_registered(
-        message_id: Annotated[str, Field(description=_MESSAGE_ID + " Any message in the thread; the reply goes to the latest one.")],
-        body: Annotated[str, Field(description="Plain-text reply body, placed above the quoted original.")],
+        message_id: Annotated[str, Field(description=_MESSAGE_ID)],
+        body: Annotated[str, Field(description="Plain text, without the quoted original.")],
         reply_all: Annotated[bool, Field(description=_REPLY_ALL)] = False,
         from_account: Annotated[str | None, Field(description=_FROM_ACCOUNT)] = None,
-        limit: Annotated[int | str, Field(description="Accepted for compatibility (1 or more). The reply considers all matching messages in the anchor's mailbox.")] = 25,
+        limit: Annotated[int | str, Field(description="Not used.")] = 25,
     ) -> ReplyRecord | ErrorResponse:
         return mail_reply_latest_in_thread(
             message_id=message_id,
@@ -1484,15 +1478,15 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_archive_thread",
         title="Archive Thread",
-        description="Move related messages in the same mailbox thread to the target archive mailbox.",
+        description="Move an email's thread, as found in its mailbox, to the archive mailbox.",
         annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
         structured_output=True,
     )
     def mail_archive_thread_registered(
-        message_id: Annotated[str, Field(description=_MESSAGE_ID + " Any message in the thread to archive.")],
-        archive_mailbox: Annotated[str, Field(description='Exact name of the destination mailbox (default "Archive"), as returned by mail_list_mailboxes.')] = "Archive",
-        archive_account: Annotated[str | None, Field(description="Account that owns archive_mailbox. Omit to use each message's own account.")] = None,
-        limit: Annotated[int | str, Field(description="Maximum number of thread messages to move (1 or more); the thread is matched by normalized subject in the anchor message's mailbox.")] = 25,
+        message_id: Annotated[str, Field(description=_MESSAGE_ID)],
+        archive_mailbox: Annotated[str, Field(description="From mail_list_mailboxes.")] = "Archive",
+        archive_account: Annotated[str | None, Field(description="Omit for each email's own account.")] = None,
+        limit: Annotated[int | str, Field(description="Most messages to move.")] = 25,
     ) -> ThreadMutationRecord | ErrorResponse:
         return mail_archive_thread(
             message_id=message_id,

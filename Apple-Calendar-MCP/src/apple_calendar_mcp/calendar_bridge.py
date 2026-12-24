@@ -11,6 +11,7 @@ from urllib.parse import unquote
 from apple_calendar_mcp.alarm_validation import validate_alarms
 from apple_calendar_mcp.models import CalendarInfo, EventDetail, EventSummary
 from apple_calendar_mcp.utils import parse_iso_datetime
+from apple_mcp_common import signed_helper
 from apple_mcp_common.apple_events import AppleEventFailure, classify_apple_event_error
 from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable, run_helper
 
@@ -593,6 +594,23 @@ class CalendarBridge:
         return calendar.calendar_id
 
     def _run_helper(self, command: str, *args: str) -> dict[str, Any]:
+        answer = self._signed_read(command, *args)
+        if answer is not None:
+            return answer
+        try:
+            return self._run_built_helper(command, *args)
+        finally:
+            if command.startswith(("create-", "update-", "delete-")):
+                signed_helper.wrote()
+
+    @staticmethod
+    def _signed_read(command: str, *args: str) -> dict[str, Any] | None:
+        try:
+            return signed_helper.read(command, *args)
+        except NativeHelperError as exc:
+            raise CalendarBridgeError(exc.error_code, str(exc), exc.suggestion) from exc
+
+    def _run_built_helper(self, command: str, *args: str) -> dict[str, Any]:
         helper_binary = self._ensure_helper()
         try:
             completed = run_helper([str(helper_binary), command, *args], timeout=self._HELPER_TIMEOUT_SECONDS)
@@ -705,6 +723,8 @@ class CalendarBridge:
         return not self._helper_read_confirmed()
 
     def _helper_read_confirmed(self) -> bool:
+        if signed_helper.answers("Calendar"):
+            return True
         try:
             payload = self.calendar_access_status()
         except CalendarBridgeError:
@@ -736,8 +756,11 @@ class CalendarBridge:
 
         The check costs about as much as a read, so once it has passed the two run together.
         The check cannot be skipped: with write-only access EventKit answers a read with an
-        empty list, not an error.
+        empty list, not an error. The signed helper checks for itself before every read.
         """
+        answer = self._signed_read(*command)
+        if answer is not None:
+            return answer
         if self.helper_source not in self._readable_helpers:
             return None if self._helper_read_blocked() else self._helper_read(*command)
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -1322,6 +1345,9 @@ function run(argv) {
                     warning = f"{error.apple_event_failure.suggestion} {warning}"
                 raise CalendarBridgeError(error.error_code, error.message, warning) from error
             raise
+        finally:
+            if mutation:
+                signed_helper.wrote()
         if mutation and not payload:
             raise CalendarBridgeError("INVALID_HELPER_OUTPUT", "Calendar returned no mutation result.",
                 "The mutation outcome is unknown. Inspect Calendar.app before retrying.")

@@ -6,6 +6,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from apple_mcp_common import signed_helper
 from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable, run_helper
 from apple_reminders_mcp.config import load_settings
 from apple_reminders_mcp.models import (
@@ -53,6 +54,11 @@ REMINDERS_HELPER_BUNDLE = HelperBundle(
         "NSRemindersFullAccessUsageDescription": "Apple Reminders MCP reads and changes reminders when your AI assistant asks it to.",
     },
 )
+
+
+WRITE_COMMANDS = {
+    "create-reminder", "update-reminder", "set-reminder-completed", "delete-reminder", "create-reminder-list", "delete-reminder-list",
+}
 
 
 class RemindersBridge:
@@ -195,13 +201,26 @@ class RemindersBridge:
         return DeleteReminderListResponse.model_validate({**payload, "list_id": payload["object_id"]})
 
     def _run_helper(self, command: str, *args: str) -> dict[str, Any]:
+        try:
+            answer = signed_helper.read(command, *args)
+        except NativeHelperError as exc:
+            raise RemindersBridgeError(exc.error_code, str(exc), exc.suggestion) from exc
+        if answer is not None:
+            return answer
+        try:
+            return self._run_built_helper(command, *args)
+        finally:
+            if command in WRITE_COMMANDS:
+                signed_helper.wrote()
+
+    def _run_built_helper(self, command: str, *args: str) -> dict[str, Any]:
         helper_binary = self._ensure_helper()
         try:
             completed = run_helper([str(helper_binary), command, *args], timeout=self._HELPER_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired as exc:
             message = "Apple Reminders helper timed out while waiting for EventKit."
             suggestion = "Retry the request, or confirm Reminders access is available on this Mac."
-            if command.startswith(("create-", "update-", "delete-")) or command == "set-reminder-completed":
+            if command in WRITE_COMMANDS:
                 message += " The write outcome is unknown."
                 suggestion = "List or fetch the affected reminder or reminder list before retrying."
             raise RemindersBridgeError("HELPER_TIMEOUT", message, suggestion) from exc

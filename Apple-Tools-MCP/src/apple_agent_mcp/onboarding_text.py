@@ -130,6 +130,12 @@ TURN_ON_DATA = "Open System Settings > Privacy & Security > {pane} and turn on '
 TURN_ON_AUTOMATION = "Open System Settings > Privacy & Security > Automation > {host} and turn on {app}."
 HELD_BY_HELPER = "The helper holds this permission, so it also works in your other AI apps on this Mac."
 HELD_BY_HOST = "{host} holds this permission. Another AI app will ask you once more."
+ASK_SIGNED = (
+    "The signed helper is installed. It reads Calendar, Reminders and Contacts, and its permission covers every AI app and lasts through updates.\n"
+    "Changes still use the built-in helpers, which need their own permission. Turn the signed helper on?"
+)
+SIGNED_NOT_INSTALLED = "The signed helper is not installed here. Run: uvx --with apple-mcp-helper apple-tools-mcp setup --signed-helper"
+SIGNED_PERMISSIONS = "Signed helper. macOS will ask for 'Apple MCP Helper', one app at a time."
 HISTORY = (
     "Message history needs Full Disk Access. macOS never asks for it, so you have to turn it on.\n"
     "It lets {host} and everything run from it read all your files, so skip it if you don't need message history.\n"
@@ -193,6 +199,12 @@ HELPERS_MISSING = ("Helpers not built yet: {apps}. They build on first use.", "R
 ACCESS = "{app}: {state}."
 ACCESS_BY_HOST = "{app}: allowed through {host}."
 ACCESS_BY_HELPER = "{app}: allowed for its helper, which works in every AI app."
+SIGNED_ON = "{client}: reads go through the signed helper."
+SIGNED_ACCESS = "Signed helper, {app}: {state}."
+SIGNED_ASK = "Run: uvx --with apple-mcp-helper apple-tools-mcp setup --signed-helper"
+SIGNED_TURN_ON = "Open System Settings > Privacy & Security > {pane} and turn on 'Apple MCP Helper'."
+SIGNED_MISSING = ("The signed helper is turned on in this terminal but not installed, so the built-in helpers are used.", SIGNED_ASK)
+SIGNED_BROKEN = ("The signed helper does not start or does not match this version, so the built-in helpers are used.", "Update apple-tools-mcp and apple-mcp-helper.")
 ASK_ON_USE = "Use {app} from your AI app and choose Allow, or run: uvx apple-tools-mcp setup"
 BUILD_FIRST = "Run: uvx apple-tools-mcp setup"
 OPEN_APP = "Open {app}, then run this again."

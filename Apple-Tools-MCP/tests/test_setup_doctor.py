@@ -19,6 +19,7 @@ import pytest
 
 from apple_agent_mcp import clients, doctor, mac_checks, setup
 from apple_agent_mcp import onboarding_text as text
+from apple_mcp_common import signed_helper
 from apple_mcp_common.native import NativeHelperError
 from apple_mcp_common.safety import SAFETY_MODES
 
@@ -58,6 +59,8 @@ class Commands:
         self.failing: tuple[str, ...] = ()
         self.helper_status = "authorized"
         self.held_by_helper = True
+        self.signed_access = dict.fromkeys(mac_checks.STATUS_COMMANDS, "not_asked")
+        self.signed_protocol = signed_helper.PROTOCOL
 
     def __call__(self, command, **options):
         self.ran.append(command)
@@ -68,6 +71,10 @@ class Commands:
             output = "/nonexistent"
         elif ".apple-mcps" in command[0]:
             output = json.dumps({"status": self.helper_status, "helper_is_responsible": self.held_by_helper, "message": SECRET, "count": 3, "items": [SECRET]})
+        elif command[0].endswith("signed"):
+            if command[1] == "--ask":
+                self.signed_access[command[2]] = "allowed"
+            output = json.dumps({"protocol_version": self.signed_protocol, "access": self.signed_access, "version": SECRET})
         code = 1 if command[1:3] == list(self.failing) else 0
         return subprocess.CompletedProcess(command, code, output if options.get("text") else output.encode(), SECRET)
 
@@ -82,6 +89,7 @@ def commands(monkeypatch):
     monkeypatch.setattr(mac_checks, "command_line_tools", lambda: True)
     monkeypatch.setattr(mac_checks, "host_app", lambda: "Terminal")
     monkeypatch.setattr(mac_checks, "automation", lambda _app: "not_running")
+    monkeypatch.setattr(signed_helper, "executable", lambda: None)
     return fake
 
 
@@ -525,3 +533,78 @@ def test_doctor_checks_the_real_package_list() -> None:
 def test_the_printed_command_can_be_pasted() -> None:
     entry = clients.new_entry({"APPLE_X": "a b"})
     assert "APPLE_X=a b" in shlex.split(clients.snippet("codex", entry))
+
+
+# The signed helper
+
+
+@pytest.fixture
+def signed(monkeypatch):
+    monkeypatch.setattr(signed_helper, "executable", lambda: Path("/planted/signed"))
+
+
+def _signed_commands(commands) -> list[list[str]]:
+    return [command[1:] for command in commands.ran if command[0].endswith("signed")]
+
+
+def test_nothing_mentions_the_signed_helper_when_it_is_not_installed(answers, home, capsys) -> None:
+    _build_all_helpers()
+    doctor.main([])
+    answers("2", "2", "n", "y", "n", "n")
+    assert setup.main([]) == 0
+    assert "igned helper" not in capsys.readouterr().out
+
+
+def test_setup_refuses_the_signed_helper_when_it_is_not_installed(home, capsys) -> None:
+    assert setup.main(["--client", "cursor", "--access", "read", "--yes", "--signed-helper"]) == 1
+    assert text.SIGNED_NOT_INSTALLED in capsys.readouterr().out
+    assert not list(home.iterdir())
+
+
+@pytest.mark.parametrize("wanted", [True, False])
+def test_setup_offers_the_signed_helper_when_it_is_installed(answers, signed, home, commands, wanted) -> None:
+    _build_all_helpers()
+    _write("cursor", json.dumps({"mcpServers": {"apple-tools": {"command": "/bin/uvx", "args": ["apple-tools-mcp"], "env": {}}}}))
+    answers(*(["y"] if wanted else [""]), "y", *(["y", "n", "y"] if wanted else []))
+    assert setup.main(["--client", "cursor", "--access", "read"]) == 0
+    entry = json.loads(clients.config_path("cursor").read_text())["mcpServers"]["apple-tools"]
+    assert (entry["env"].get(signed_helper.SWITCH) == "1") == wanted
+    assert entry["args"] == (["--with", "apple-mcp-helper", "apple-tools-mcp"] if wanted else ["apple-tools-mcp"])
+    assert _signed_commands(commands) == ([["--status"], ["--ask", "Calendar"], ["--ask", "Contacts"]] if wanted else [])
+
+
+def test_yes_does_not_turn_the_signed_helper_on_by_itself(answers, signed, commands) -> None:
+    _build_all_helpers()
+    answers()
+    assert setup.main(["--client", "cursor", "--access", "read", "--yes"]) == 0
+    assert signed_helper.SWITCH not in clients.config_path("cursor").read_text()
+    assert not _signed_commands(commands)
+
+
+def test_setup_keeps_a_signed_helper_that_is_already_there(signed) -> None:
+    entry = {"command": "uvx", "args": ["--with", "apple-mcp-helper==1.0.0", "apple-tools-mcp"], "env": {}}
+    assert clients.with_signed_helper(entry)["args"] == entry["args"]
+    assert clients.with_signed_helper({**entry, "command": "/x/bin/apple-tools-mcp", "args": []})["args"] == []
+
+
+@pytest.mark.parametrize(("state", "words"), [
+    ("allowed", "ok       Signed helper, Calendar: allowed."), ("not_asked", text.SIGNED_ASK), ("denied", "turn on 'Apple MCP Helper'"), (SECRET, "not known"),
+])
+def test_doctor_reports_the_signed_helper_without_asking(signed, commands, capsys, state, words) -> None:
+    commands.signed_access = dict.fromkeys(mac_checks.STATUS_COMMANDS, state)
+    doctor.main([])
+    output = capsys.readouterr().out
+    assert words in output and "planted" not in output
+    assert _signed_commands(commands) == [["--status"]]
+
+
+def test_doctor_says_when_the_signed_helper_cannot_be_used(signed, commands, monkeypatch, capsys) -> None:
+    commands.signed_protocol = 99
+    doctor.main([])
+    assert text.SIGNED_BROKEN[0] in capsys.readouterr().out
+    monkeypatch.setattr(signed_helper, "executable", lambda: None)
+    monkeypatch.setenv(signed_helper.SWITCH, "1")
+    _write("cursor", json.dumps({"mcpServers": {"apple-tools": {"command": "uvx", "args": ["apple-tools-mcp"], "env": {signed_helper.SWITCH: "1"}}}}))
+    doctor.main([])
+    output = capsys.readouterr().out
+    assert text.SIGNED_MISSING[0] in output and "Cursor: reads go through the signed helper." in output

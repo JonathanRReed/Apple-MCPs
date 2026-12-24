@@ -15,6 +15,7 @@ from typing import Any, Literal
 from apple_contacts_mcp.config import load_settings
 from apple_contacts_mcp.models import ContactDetail, ContactMethod, ContactSummary, CreateContactResponse, DeleteContactResponse, DuplicateCandidateGroup, DuplicateEvidence, ResolvedRecipientResponse
 from apple_contacts_mcp.phone_matching import MIN_PHONE_DIGITS, is_email, normalize_email, normalize_phone, phone_parts, same_email, same_phone
+from apple_mcp_common import signed_helper
 from apple_mcp_common.apple_events import classify_apple_event_error
 from apple_mcp_common.native import HelperBundle, NativeHelperError, ensure_helper_bundle, helper_bundle_executable
 
@@ -57,6 +58,10 @@ set note of person id (item 1 of argv) to (item 2 of argv)
 save
 end tell
 end run"""
+HELPER_NOT_BUILT = (
+    "HELPER_NOT_BUILT", "The native Contacts helper has not been built yet.",
+    "Run any Contacts tool once; it builds the helper and asks for Contacts access.",
+)
 NOTE_SUGGESTION = "Allow this app to control Contacts in System Settings > Privacy & Security > Automation."
 
 
@@ -513,6 +518,16 @@ class AppleContactsBridge:
 
     def _run_script(self, script_name: str, *args: str, timeout: float | None = None) -> dict[str, Any]:
         timeout = SCRIPT_TIMEOUT_SECONDS if timeout is None else timeout
+        command = script_name.removesuffix(".applescript")
+        if self.helper_source is not None and (answer := signed_helper.read(command, *args, timeout=timeout)) is not None:
+            return answer
+        try:
+            return self._run_built_script(script_name, *args, timeout=timeout)
+        finally:
+            if command in {"create_contact", "update_contact", "delete_contact"}:
+                signed_helper.wrote()
+
+    def _run_built_script(self, script_name: str, *args: str, timeout: float) -> dict[str, Any]:
         if self.helper_source is not None:
             command = [str(self._ensure_native_helper()), script_name.removesuffix(".applescript"), *args]
         else:
@@ -730,7 +745,7 @@ class AppleContactsBridge:
             result.append(contact)
         return result
 
-    def lookup_handles(self, handles: list[str]) -> dict[str, ContactSummary]:
+    def lookup_handles(self, handles: list[str], *, signed_only: bool = False) -> dict[str, ContactSummary]:
         """Contacts that own the given Messages handles (phone numbers or email addresses).
 
         Only exact owners are returned: an email must match ignoring case, a phone
@@ -738,7 +753,8 @@ class AppleContactsBridge:
         country calling code is allowed, a different area code is not, and a short
         code under 7 digits matches digit for digit only). A handle whose owners are
         two different contacts is left out rather than guessed. Handles with no
-        owner are absent from the result.
+        owner are absent from the result. ``signed_only`` fails instead of building
+        the native helper when the signed helper does not answer.
         """
         wanted: list[str] = []
         seen: set[str] = set()
@@ -750,7 +766,12 @@ class AppleContactsBridge:
         if not wanted:
             return {}
         if self.helper_source is not None:
-            payload = self._run_script("lookup_handles.applescript", json.dumps(wanted), timeout=LOOKUP_HANDLES_TIMEOUT_SECONDS)
+            payload = (
+                signed_helper.read("lookup_handles", json.dumps(wanted), timeout=LOOKUP_HANDLES_TIMEOUT_SECONDS) if signed_only
+                else self._run_script("lookup_handles.applescript", json.dumps(wanted), timeout=LOOKUP_HANDLES_TIMEOUT_SECONDS)
+            )
+            if payload is None:
+                raise ContactsBridgeError(*HELPER_NOT_BUILT)
             candidates = [self._normalize_summary(item) for item in payload.get("items", []) if isinstance(item, dict)]
         else:
             candidates = list(self._iter_all_contacts())

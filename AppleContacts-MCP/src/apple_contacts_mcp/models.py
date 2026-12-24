@@ -50,6 +50,8 @@ class HealthResponse(BaseModel):
     permission_suggestion: str | None = None
     # The app macOS checks for Contacts access: the app running this server, or the helper itself.
     permission_client: str | None = None
+    # Only present while APPLE_MCP_SIGNED_HELPER is on.
+    signed_helper: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ContactListResponse(BaseModel):

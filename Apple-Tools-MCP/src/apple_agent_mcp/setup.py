@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shlex
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from typing import Any
 from apple_agent_mcp import clients, mac_checks
 from apple_agent_mcp import onboarding_text as text
 from apple_agent_mcp.doctor import prerequisites, show
+from apple_mcp_common import signed_helper
 from apple_mcp_common.native import NativeHelperError
 
 FULL_DISK_ACCESS_PAGE = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
@@ -53,9 +55,11 @@ def _show_change(client: str, old: dict[str, Any] | None, entry: dict[str, Any])
     for app, variable in clients.MODE_VARIABLES.items():
         if before.get(variable) != entry["env"][variable]:
             print(f"  {variable}: {clients.effective_mode(app, before)} -> {entry['env'][variable]}")
-    for variable in clients.CONFIRM_VARIABLES.values():
+    for variable in (*clients.CONFIRM_VARIABLES.values(), signed_helper.SWITCH):
         if before.get(variable) != entry["env"].get(variable):
             print(f"  {variable}: -> 1")
+    if old.get("args") != entry.get("args"):
+        print(f"  args: -> {shlex.join(entry['args'])}")
     if client == "claude-code":
         print(text.WILL_REPLACE)
 
@@ -67,6 +71,8 @@ def _short(path: Path) -> str:
 def _configure(client: str, level: str, confirm: bool, options: argparse.Namespace) -> dict[str, Any] | None:
     """Show and save the client's settings and return them. None means setup should stop."""
     fresh = clients.new_entry(clients.merged_env(level, confirm, None))
+    if options.signed_helper:
+        fresh = clients.with_signed_helper(fresh)
     if client == "json":
         _show_access(fresh["env"])
         print(f"\n{text.PASTE_THIS}\n{clients.snippet(client, fresh)}")
@@ -91,6 +97,8 @@ def _configure(client: str, level: str, confirm: bool, options: argparse.Namespa
             if looser and not allow:
                 print(text.KEPT_STRICT)
             entry = {**old, "env": clients.merged_env(level, confirm, before, loosen=allow)}
+            if options.signed_helper:
+                entry = clients.with_signed_helper(entry)
         _show_access(entry["env"])
         if old == entry:
             print(f"\n{text.NOTHING_TO_CHANGE.format(client=title)}")
@@ -175,6 +183,15 @@ def _ask_permissions(client: str, env: dict[str, Any], yes: bool) -> None:
             subprocess.run(["/usr/bin/open", FULL_DISK_ACCESS_PAGE], check=False)
 
 
+def _ask_signed_helper(yes: bool) -> None:
+    print(f"\n{text.SIGNED_PERMISSIONS}")
+    for app, state in (mac_checks.signed_helper_access() or {}).items():
+        print(f"\n{text.WHY[app]}")
+        if state == "not_asked" and (yes or _agree(text.ASK_PERMISSION)):
+            state = mac_checks.ask_signed_helper(app)
+        print(f"  {text.STATES.get(state, text.STATES['unknown'])}")
+
+
 def _first_read() -> str | None:
     for app in mac_checks.STATUS_COMMANDS:
         if mac_checks.data_access(app)[0] == "allowed" and (count := mac_checks.read_items(app)) is not None:
@@ -191,12 +208,18 @@ def _run(options: argparse.Namespace, interactive: bool) -> int:
     if any(check.status == "problem" for check in checks) and not options.dry_run:
         print(f"\n{text.FIX_FIRST}")
         return 1
+    installed = signed_helper.executable() is not None
+    if options.signed_helper and not installed:
+        print(f"\n{text.SIGNED_NOT_INSTALLED}")
+        return 1
     client = options.client or _choose(text.ASK_CLIENT, {**clients.CLIENTS, "json": text.CLIENT_JSON})
     level = options.access or _choose(text.ASK_ACCESS, text.LEVELS)
     confirm = options.confirm
     if not confirm and level != "read" and interactive and not options.yes and not options.dry_run:
         print(f"\n{text.CONFIRM_LIMITS}")
         confirm = _agree(text.ASK_CONFIRM, default=False)
+    if installed and interactive and not options.signed_helper and not options.yes and not options.dry_run:
+        options.signed_helper = _agree(f"\n{text.ASK_SIGNED}", default=False)
     env = _configure(client, level, confirm, options)
     if env is None:
         return 1
@@ -209,6 +232,8 @@ def _run(options: argparse.Namespace, interactive: bool) -> int:
     app = None
     if interactive:
         _ask_permissions(client, env, options.yes)
+        if options.signed_helper:
+            _ask_signed_helper(options.yes)
         app = _first_read()
     else:
         print(f"\n{text.NO_TERMINAL_PERMISSIONS}")
@@ -221,6 +246,7 @@ def main(arguments: list[str]) -> int:
     parser.add_argument("--client", choices=[*clients.CLIENTS, "json"], help="the AI app to connect")
     parser.add_argument("--access", choices=list(clients.LEVELS), help="how much the assistant may do")
     parser.add_argument("--confirm", action="store_true", help="ask in the AI app before mail and messages are sent or mail is deleted")
+    parser.add_argument("--signed-helper", action="store_true", help="read through the signed helper, if it is installed")
     parser.add_argument("--yes", action="store_true", help="accept every step, but never loosen stricter settings you already have")
     parser.add_argument("--dry-run", action="store_true", help="show what would change and do nothing")
     options = parser.parse_args(arguments)

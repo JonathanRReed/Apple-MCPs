@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from apple_agent_mcp import onboarding_text as text
+from apple_mcp_common import signed_helper
 from apple_mcp_common.safety import SAFETY_MODES, SAFETY_SETTING_TITLES
 
 SERVER = "apple-tools"
@@ -112,6 +113,14 @@ def find_entry(client: str, content: str | None) -> tuple[str, dict[str, Any] | 
 
 def new_entry(env: dict[str, Any]) -> dict[str, Any]:
     return {"command": shutil.which("uvx") or "uvx", "args": [PACKAGE], "env": env}
+
+
+def with_signed_helper(entry: dict[str, Any]) -> dict[str, Any]:
+    """The entry with the signed helper turned on, and installed next to the server if uvx starts it."""
+    args = entry.get("args", [])
+    if Path(entry["command"]).name == "uvx" and not any(str(part).startswith(signed_helper.PACKAGE) for part in args):
+        args = ["--with", signed_helper.PACKAGE, *args]
+    return {**entry, "args": args, "env": {**entry["env"], signed_helper.SWITCH: "1"}}
 
 
 def _add_command(client: str, name: str, entry: dict[str, Any]) -> list[str]:

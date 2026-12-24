@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 
 from apple_agent_mcp import clients, mac_checks
 from apple_agent_mcp import onboarding_text as text
+from apple_mcp_common import signed_helper
 from apple_mcp_common.runtime import require_loopback_host
 
 OFF_VALUES = {"0", "false", "no", "off"}
@@ -66,6 +67,20 @@ def _data_permission(app: str, host: str) -> Check:
         fix = text.ASK_ON_USE.format(app=app)
     # Denied here means both the host app and the helper are, so no AI app can use it.
     return Check("problem" if state == "denied" else "warning", text.ACCESS.format(app=app, state=text.STATES[state]), fix)
+
+
+def _signed_helper() -> list[Check]:
+    access = mac_checks.signed_helper_access()
+    if access is None:
+        return [_bad("warning", text.SIGNED_MISSING)] if signed_helper.enabled() else []
+    if not access:
+        return [_bad("warning", text.SIGNED_BROKEN)]
+    checks = []
+    for app, state in access.items():
+        line = text.SIGNED_ACCESS.format(app=app, state=text.STATES.get(state, text.STATES["unknown"]))
+        fix = {"allowed": None, "not_asked": text.SIGNED_ASK}.get(state, text.SIGNED_TURN_ON.format(pane="Calendars" if app == "Calendar" else app))
+        checks.append(Check("warning" if fix else "ok", line, fix))
+    return checks
 
 
 def _automation_permission(app: str, host: str) -> Check:
@@ -132,6 +147,8 @@ def _clients() -> list[Check]:
         elif entry is not None:
             env = entry.get("env", {})
             checks += [*_access(name, env), _http(name, env)]
+            if signed_helper.enabled(env):
+                checks.append(Check("ok", text.SIGNED_ON.format(client=name)))
     return checks or [_bad("warning", text.NO_CLIENT)]
 
 
@@ -143,6 +160,7 @@ def report() -> dict[str, Any]:
         _versions(),
         _bad("warning", text.HELPERS_MISSING, apps=", ".join(missing)) if missing else Check("ok", text.HELPERS_OK),
         *(_data_permission(app, host) for app in mac_checks.STATUS_COMMANDS),
+        *_signed_helper(),
         *(_automation_permission(app, host) for app in mac_checks.BUNDLE_IDS),
         _history_permission(host),
         *_clients(),

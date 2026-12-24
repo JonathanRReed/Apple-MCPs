@@ -9,6 +9,7 @@ from mcp.server.mcpserver import Context
 from mcp.types import Annotations, ToolAnnotations
 from pydantic import Field
 
+from apple_mcp_common import signed_helper
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.privacy import helper_permission_guide
 from apple_mcp_common.prompt_tools import install_prompt_tools
@@ -233,6 +234,7 @@ def reminders_health() -> HealthResponse:
         safety_mode_warning=safety_mode_warning(SAFETY_ENV_VAR, settings.safety_mode),
         capabilities=capabilities,
         helper_available=helper_available,
+        signed_helper=signed_helper.health("Reminders"),
         helper_compiled=helper_compiled,
         **access,
     )

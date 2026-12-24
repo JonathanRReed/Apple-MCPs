@@ -22,6 +22,8 @@ class HealthResponse(BaseModel):
     permission_client: str | None = None
     permission_error: str | None = None
     permission_suggestion: str | None = None
+    # Only present while APPLE_MCP_SIGNED_HELPER is on.
+    signed_helper: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ReminderListInfo(BaseModel):

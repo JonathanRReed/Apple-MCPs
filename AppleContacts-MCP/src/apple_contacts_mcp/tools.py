@@ -9,7 +9,7 @@ from mcp.types import Annotations, ToolAnnotations
 from pydantic import Field
 
 from apple_contacts_mcp.config import load_settings
-from apple_contacts_mcp.contacts_bridge import CONTACTS_HELPER_BUNDLE, AppleContactsBridge, ContactsBridgeError, build_bridge
+from apple_contacts_mcp.contacts_bridge import CONTACTS_HELPER_BUNDLE, HELPER_NOT_BUILT, AppleContactsBridge, ContactsBridgeError, build_bridge
 from apple_contacts_mcp.models import (
     ContactListResponse,
     ContactMethod,
@@ -24,6 +24,7 @@ from apple_contacts_mcp.models import (
     ToolError,
 )
 from apple_contacts_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed
+from apple_mcp_common import signed_helper
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.privacy import helper_permission_guide
 from apple_mcp_common.prompt_tools import install_prompt_tools
@@ -146,6 +147,7 @@ def contacts_health() -> HealthResponse:
         permission_error=error.message if error is not None else None,
         permission_suggestion=error.suggestion if error is not None else None,
         permission_client=getattr(bridge, "permission_client", None),
+        signed_helper=signed_helper.health("Contacts") if settings.backend == "native" else None,
     )
 
 
@@ -275,13 +277,11 @@ def contacts_lookup_handles(handles: list[str]) -> HandleLookupResponse | ErrorR
             "AUTHORIZATION_UNKNOWN", "Handle lookups need the native Contacts helper.",
             "Unset APPLE_CONTACTS_MCP_BACKEND=applescript to name Messages handles.",
         )
-    if not bridge.helper_built():
-        return _error_response(
-            "HELPER_NOT_BUILT", "The native Contacts helper has not been built yet.",
-            "Run any Contacts tool once; it builds the helper and asks for Contacts access.",
-        )
+    built = bridge.helper_built()
+    if not built and not signed_helper.enabled():
+        return _error_response(*HELPER_NOT_BUILT)
     try:
-        return HandleLookupResponse(contacts=bridge.lookup_handles(handles))
+        return HandleLookupResponse(contacts=bridge.lookup_handles(handles, signed_only=not built))
     except ContactsBridgeError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
 

@@ -23,6 +23,7 @@ from apple_calendar_mcp.config import load_settings
 from apple_calendar_mcp.models import CalendarInfo, CalendarListResponse, DeleteEventResponse, ErrorResponse, EventListResponse, EventResponse, EventSummary, HealthResponse, ToolError
 from apple_calendar_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed
 from apple_calendar_mcp.utils import parse_iso_datetime
+from apple_mcp_common import signed_helper
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.privacy import helper_permission_guide
 from apple_mcp_common.prompt_tools import install_prompt_tools
@@ -360,6 +361,7 @@ def calendar_health() -> HealthResponse:
         permission_error=permission_error,
         permission_suggestion=permission_suggestion,
         permission_client=str(permission_client) if permission_client else None,
+        signed_helper=signed_helper.health("Calendar"),
     )
 
 

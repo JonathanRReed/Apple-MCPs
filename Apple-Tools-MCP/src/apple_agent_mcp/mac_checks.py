@@ -1,6 +1,6 @@
 """Look at this Mac without opening an app or showing a permission prompt.
 
-Only build_helper, open_with_apple_events and read_items may change that, and only setup calls them.
+Only build_helper, open_with_apple_events, read_items and ask_signed_helper may change that, and only setup calls them.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from apple_calendar_mcp.config import load_settings as calendar_settings
 from apple_contacts_mcp.config import load_settings as contacts_settings
 from apple_contacts_mcp.contacts_bridge import CONTACTS_HELPER_BUNDLE
 from apple_maps_mcp.config import load_settings as maps_settings
+from apple_mcp_common import signed_helper
 from apple_mcp_common.apple_events import _responsible_app_name
 from apple_mcp_common.native import ensure_helper_bundle, ensure_swift_helper, helper_bundle_executable, swift_helper_path
 from apple_messages_mcp.config import load_settings as messages_settings
@@ -112,8 +113,12 @@ def helpers() -> dict[str, tuple[Path, Callable[[], Path]]]:
 
 def _run_helper(app: str, *arguments: str) -> dict[str, Any]:
     """Run a helper that is already built. Any failure is an empty answer."""
+    return _json_output([str(helpers()[app][0]), *arguments], timeout=60)
+
+
+def _json_output(command: list[str], timeout: float) -> dict[str, Any]:
     try:
-        output = subprocess.run([str(helpers()[app][0]), *arguments], capture_output=True, check=False, timeout=60).stdout
+        output = subprocess.run(command, capture_output=True, check=False, timeout=timeout).stdout
         answer = json.loads(output)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return {}
@@ -129,6 +134,22 @@ def data_access(app: str) -> tuple[str, bool]:
         return "not_built", False
     answer = _run_helper(app, STATUS_COMMANDS[app])
     return ACCESS_STATES.get(str(answer.get("status")), "unknown"), answer.get("helper_is_responsible") is True
+
+
+def signed_helper_access(*arguments: str) -> dict[str, str] | None:
+    """The signed helper's access to each app. None means not installed, and empty means it does not work."""
+    path = signed_helper.executable()
+    if path is None:
+        return None
+    answer = _json_output([str(path), *(arguments or ["--status"])], timeout=150)
+    if answer.get("protocol_version") != signed_helper.PROTOCOL:
+        return {}
+    return {app: answer["access"].get(app, "unknown") for app in STATUS_COMMANDS}
+
+
+def ask_signed_helper(app: str) -> str:
+    """Make macOS ask for the signed helper's access, unless it was asked before."""
+    return (signed_helper_access("--ask", app) or {}).get(app, "unknown")
 
 
 def automation(app: str) -> str:

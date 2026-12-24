@@ -176,6 +176,35 @@ jobs:
           fi
           echo "All package test suites passed."
 
+  signed-helper:
+    # Signed ad hoc. The release build is signed by hand with AppleMCPHelper/release.sh, never here.
+    name: Signed helper
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Sync workspace (with dev extras)
+        run: uv sync --all-packages --all-extras
+
+      - name: Build the helper
+        run: bash AppleMCPHelper/build.sh
+
+      - name: Test the helper
+        run: uv run --no-sync python -m pytest AppleMCPHelper/tests -q
+
+      - name: Build the wheel
+        run: uv build --wheel --out-dir "$RUNNER_TEMP/helper" AppleMCPHelper
+
   generated-drift:
     # Fails if a tool changed but scripts/tool_snapshot.json did not.
     # Branch protection requires this job by its display name, so keep the name.

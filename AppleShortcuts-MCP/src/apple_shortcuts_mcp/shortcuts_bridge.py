@@ -235,7 +235,7 @@ class ShortcutsBridge:
             raise ShortcutsBridgeError(
                 "CLI_TIMEOUT",
                 f"Command '{self.shortcuts_command} {' '.join(args)}' timed out.",
-                "Increase the timeout or simplify the shortcut.",
+                "A shortcut may still be running or already have done its work, so check before running it again. APPLE_SHORTCUTS_MCP_COMMAND_TIMEOUT_SECONDS sets the limit.",
             ) from exc
         except OSError as exc:
             raise ShortcutsBridgeError(

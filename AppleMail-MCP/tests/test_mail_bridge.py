@@ -331,7 +331,7 @@ def test_reply_latest_searches_past_the_page_and_candidate_limits(thread_bridge)
     assert result.sent is True
     assert replied_to == ["143"]
     page = mail_get_thread(MESSAGE_ID, limit=1, bridge=bridge, settings=FULL_ACCESS)
-    assert [message.message_id for message in page.messages] == [MESSAGE_ID]
+    assert ([message.message_id for message in page.messages], page.has_more) == ([MESSAGE_ID], True)
 
 
 def test_reply_latest_can_select_the_anchor_when_it_is_absent_from_search(thread_bridge) -> None:

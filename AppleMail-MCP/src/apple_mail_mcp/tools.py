@@ -652,6 +652,7 @@ def mail_get_thread_tool(
         account=anchor.account,
         messages=page,
         count=len(page),
+        has_more=len(matched) > len(page),
     )
 
 
@@ -1267,7 +1268,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
     @mcp.tool(
         name="mail_get_thread",
         title="Get Thread",
-        description="Find related messages in the same mailbox thread by normalized subject, anchored on a message_id.",
+        description="Find messages with the same subject in the same mailbox, oldest first, anchored on a message_id. Replies the user sent are in the Sent mailbox, so they are not here.",
         annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
         structured_output=True,
     )

@@ -9,6 +9,7 @@ from email.utils import getaddresses
 from importlib.resources import as_file, files
 from itertools import repeat, zip_longest
 from math import isfinite
+from mimetypes import guess_type
 from os.path import splitext
 from pathlib import Path
 from re import sub
@@ -318,6 +319,11 @@ def _split_list(raw: str) -> list[str]:
     return [_restore_text(item) for item in raw.split(LIST_SEPARATOR) if item]
 
 
+def _type_from_name(name: str) -> str | None:
+    guessed, compression = guess_type(name)
+    return None if compression else guessed  # for a.tar.gz the guess is only about the tar inside
+
+
 def _attachment_records(names: str, types: str, sizes: str) -> list[AttachmentRecord]:
     """Pair up Mail's three lists. An unnamed attachment is left out, as nothing can refer to it."""
     records = []
@@ -325,7 +331,9 @@ def _attachment_records(names: str, types: str, sizes: str) -> list[AttachmentRe
     for index, (name, mime_type, size) in enumerate(zip_longest(*columns, fillvalue=""), start=1):
         if name:
             size_bytes = _parse_number(size)
-            record = AttachmentRecord(_restore_text(name), _restore_text(mime_type) or None, None if size_bytes is None else int(size_bytes))
+            file_name = _restore_text(name)
+            # Mail on macOS 27 gives no types.
+            record = AttachmentRecord(file_name, _restore_text(mime_type) or _type_from_name(file_name), None if size_bytes is None else int(size_bytes))
             record.index = index
             records.append(record)
     return records

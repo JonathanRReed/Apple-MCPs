@@ -2034,3 +2034,14 @@ def test_send_communication_rejects_control_characters_in_target(monkeypatch, st
     assert result.ok is False
     assert result.error.error_code == "INVALID_INPUT"
     assert sends == []
+
+
+def test_a_limit_on_duplicate_contacts_says_what_it_left_out(monkeypatch, tmp_path) -> None:
+    pairs = [("Ann Smith", "+15555550100"), ("Ann Smith", "+15555550100"), ("Bo Lee", "+15555550101"), ("Bo Lee", "+15555550102")]
+    _stub_address_book(monkeypatch, tmp_path, *pairs)
+
+    everything = tools.apple_find_duplicate_contacts()
+    first = tools.apple_find_duplicate_contacts(limit=1)
+
+    assert (everything.count, everything.has_more) == (2, False)
+    assert (first.count, first.has_more, first.groups) == (1, True, everything.groups[:1])

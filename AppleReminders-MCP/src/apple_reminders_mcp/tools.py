@@ -40,6 +40,7 @@ SERVER_INSTRUCTIONS = (
 )
 
 _LIST_ID_DESCRIPTION = "Reminder list ID returned by reminders_list_lists; pass it unchanged."
+_LIST_DESCRIPTION = "Reminder list, by name or by list_id from reminders_list_lists."
 _REMINDER_ID_DESCRIPTION = "Reminder ID returned by reminders_list_reminders or reminders_get_reminder; pass it unchanged."
 _DATE_FORMAT = "ISO 8601 datetime such as 2026-10-22T09:00:00-05:00, or a date YYYY-MM-DD; without an offset the Mac's local time zone is used."
 _DUE_DATE_DESCRIPTION = f"When the reminder is due. {_DATE_FORMAT}"
@@ -118,16 +119,28 @@ def _reminder_owner_list(reminder_id: str) -> str | None:
     return detail.list_name
 
 
-def _list_title(list_id: str) -> str:
-    for item in _bridge().list_lists():
-        if item.list_id == list_id:
-            return item.title
-    raise RemindersBridgeError("LIST_NOT_FOUND", f"No reminder list matched '{list_id}'.", "List reminder lists first to discover valid ids.")
-
-
 def _list_visible(title: str) -> bool:
     allowed = load_settings().allowed_lists
     return not allowed or title in allowed
+
+
+def _find_list(requested: str) -> ReminderListInfo:
+    """The list with this ID, or else the only list with this name."""
+    lists = _bridge().list_lists()
+    for item in lists:
+        if item.list_id == requested:
+            return item
+    visible = [item for item in lists if _list_visible(item.title)]
+    name = requested.strip()
+    matches = [item for item in visible if item.title == name] or [item for item in visible if item.title.casefold() == name.casefold()]
+    if not matches:
+        raise RemindersBridgeError("LIST_NOT_FOUND", f"No reminder list matched '{requested}'.", "Call reminders_list_lists to see the lists.")
+    if len(matches) > 1:
+        choices = "; ".join(f"'{item.title}' in {item.source_title or 'an unknown account'} (list_id: {item.list_id})" for item in matches)
+        raise RemindersBridgeError(
+            "AMBIGUOUS_LIST", f"{len(matches)} lists are named '{name}': {choices}.", "Pass the list_id of the right one. If it is not clear, ask the user.",
+        )
+    return matches[0]
 
 
 def _reminder_due_sort_key(item):
@@ -148,7 +161,9 @@ def _authorized_lists() -> list[ReminderListInfo]:
 
 def _scoped_reminders(*, list_id: str | None = None, limit: int = 100, **filters):
     if list_id is not None:
-        ensure_action_allowed("reminders_list_reminders", _list_title(list_id))
+        found = _find_list(list_id)
+        ensure_action_allowed("reminders_list_reminders", found.title)
+        list_id = found.list_id
     else:
         ensure_action_allowed("reminders_list_reminders", filter_lists=True)
     if list_id is None and load_settings().allowed_lists:
@@ -306,12 +321,9 @@ def reminders_create_list(title: Annotated[str, Field(description="Name of the n
 def reminders_delete_list(list_id: Annotated[str, Field(description=f"{_LIST_ID_DESCRIPTION} Deletes the list and all its reminders.")]) -> DeleteReminderListResponse | ErrorResponse:
     try:
         ensure_mode_allowed("reminders_delete_list")
-        try:
-            title = _list_title(list_id)
-        except RemindersBridgeError as exc:
-            if exc.error_code == "LIST_NOT_FOUND":
-                return DeleteReminderListResponse(list_id=list_id, deleted=False)
-            raise
+        title = next((item.title for item in _bridge().list_lists() if item.list_id == list_id), None)
+        if title is None:
+            return DeleteReminderListResponse(list_id=list_id, deleted=False)
         ensure_action_allowed("reminders_delete_list", title)
         return _bridge().delete_list(list_id=list_id)
     except SafetyError as exc:
@@ -327,7 +339,7 @@ def reminders_delete_list(list_id: Annotated[str, Field(description=f"{_LIST_ID_
     structured_output=True,
 )
 def reminders_list_reminders(
-    list_id: Annotated[str | None, Field(description=f"{_LIST_ID_DESCRIPTION} Omit to search every visible list.")] = None,
+    list_id: Annotated[str | None, Field(description=f"{_LIST_DESCRIPTION} Omit to search every visible list.")] = None,
     include_completed: Annotated[bool, Field(description="Include completed reminders; false returns only open ones.")] = True,
     limit: Annotated[int | str, Field(description="Maximum number of reminders to return (1 or more).")] = 100,
     search: Annotated[str | None, Field(description="Case-insensitive text matched against reminder titles and notes.")] = None,
@@ -382,7 +394,7 @@ def reminders_get_reminder(reminder_id: Annotated[str, Field(description=_REMIND
 )
 def reminders_create_reminder(
     title: Annotated[str, Field(description="Reminder title.")],
-    list_id: Annotated[str, Field(description=_LIST_ID_DESCRIPTION)],
+    list_id: Annotated[str, Field(description=_LIST_DESCRIPTION)],
     notes: Annotated[str | None, Field(description="Plain-text notes.")] = None,
     due_date: Annotated[str | None, Field(description=_DUE_DATE_DESCRIPTION)] = None,
     due_all_day: Annotated[bool, Field(description=_DUE_ALL_DAY_DESCRIPTION)] = False,
@@ -402,11 +414,11 @@ def reminders_create_reminder(
             )
         ensure_mode_allowed("reminders_create_reminder")
         priority_value = _coerce_priority(priority)
-        list_title = _list_title(list_id)
-        ensure_action_allowed("reminders_create_reminder", list_title)
+        target = _find_list(list_id)
+        ensure_action_allowed("reminders_create_reminder", target.title)
         detail = _bridge().create_reminder(
             title=title.strip(),
-            list_id=list_id,
+            list_id=target.list_id,
             notes=notes,
             due_date=due_date,
             due_all_day=due_all_day,
@@ -434,7 +446,7 @@ def reminders_create_reminder(
 def reminders_update_reminder(
     reminder_id: Annotated[str, Field(description=_REMINDER_ID_DESCRIPTION)],
     title: Annotated[str | None, Field(description=f"New title. {_OMIT_UNCHANGED}")] = None,
-    list_id: Annotated[str | None, Field(description=f"Destination list to move the reminder to. {_LIST_ID_DESCRIPTION} {_OMIT_UNCHANGED}")] = None,
+    list_id: Annotated[str | None, Field(description=f"Destination list to move the reminder to. {_LIST_DESCRIPTION} {_OMIT_UNCHANGED}")] = None,
     notes: Annotated[str | None, Field(description=f"Replacement notes; overwrites the existing notes. {_OMIT_UNCHANGED}")] = None,
     due_date: Annotated[str | None, Field(description=f"New due date. {_DATE_FORMAT} {_OMIT_UNCHANGED}")] = None,
     due_all_day: Annotated[bool | None, Field(description=f"{_DUE_ALL_DAY_DESCRIPTION} Use together with due_date.")] = None,
@@ -456,7 +468,9 @@ def reminders_update_reminder(
         ensure_mode_allowed("reminders_update_reminder")
         ensure_action_allowed("reminders_update_reminder", _reminder_owner_list(reminder_id))
         if list_id is not None:
-            ensure_action_allowed("reminders_update_reminder", _list_title(list_id))
+            target = _find_list(list_id)
+            ensure_action_allowed("reminders_update_reminder", target.title)
+            list_id = target.list_id
         priority_value = _coerce_priority(priority) if priority is not None else None
         detail = _bridge().update_reminder(
             reminder_id,

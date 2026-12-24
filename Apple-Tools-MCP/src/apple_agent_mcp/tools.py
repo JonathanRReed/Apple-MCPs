@@ -86,6 +86,7 @@ from apple_calendar_mcp.tools import (
     calendar_create_event,
     calendar_delete_event,
     calendar_events_today_resource,
+    calendar_find_free_time,
     calendar_get_event,
     calendar_health,
     calendar_list_calendars,
@@ -455,7 +456,7 @@ _ARCHIVE_ACCOUNT_DESCRIPTION = "Mail account that holds the archive mailbox. Omi
 _REMINDER_TITLE_DESCRIPTION = "Reminder title."
 _DUE_DATE_DESCRIPTION = "Optional due date as an ISO 8601 date or datetime, for example 2026-04-07 or 2026-04-07T17:00:00-05:00."
 _REMINDER_NOTES_DESCRIPTION = "Optional notes stored on the reminder."
-_REMINDER_LIST_ID_DESCRIPTION = "Reminders list_id from reminders_list_lists. Omit to use the saved default reminder list."
+_REMINDER_LIST_ID_DESCRIPTION = "Reminder list, by name or by list_id from reminders_list_lists. Omit to use the saved default reminder list."
 _PRIORITY_DESCRIPTION = "Apple Reminders priority: 0 none, 1-4 high, 5 medium, 6-9 low."
 _NOTE_TITLE_DESCRIPTION = "Note title. Titles containing 'digest' default to the saved digest folder."
 _NOTE_BODY_TEXT_DESCRIPTION = "Plain-text note body. Ignored when body_html is given."
@@ -2594,13 +2595,15 @@ def apple_maps_get_directions_strict(origin: Annotated[str, Field(description="S
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_find_duplicate_contacts(query: Annotated[str | None, Field(description="Optional name, phone, or email to limit the check to matching contacts. Omit to scan all contacts.")] = None, merge_candidates_only: Annotated[bool, Field(description="Set true to return only groups that look safe to merge.")] = False) -> DuplicateContactListResponse | AppleErrorResponse:
+def apple_find_duplicate_contacts(query: Annotated[str | None, Field(description="Optional name, phone, or email to limit the check to matching contacts. Omit to scan all contacts.")] = None, merge_candidates_only: Annotated[bool, Field(description="Set true to return only groups that look safe to merge.")] = False, limit: Annotated[int | None, Field(description="Maximum number of groups to return, strongest matches first; omit for all.")] = None) -> DuplicateContactListResponse | AppleErrorResponse:
+    limit_value = None if limit is None else _coerce_int_arg("limit", limit, minimum=1)
     response = _matching_duplicate_groups(query or "", None, merge_candidates_only=merge_candidates_only) if query else (
         contacts_suggest_merge_candidates() if merge_candidates_only else contacts_find_duplicates()
     )
     if isinstance(response, ContactsErrorResponse):
         return _apple_error_response(response.error.error_code, response.error.message, response.error.suggestion)
-    return response
+    groups = response.groups[:limit_value]
+    return DuplicateContactListResponse(groups=groups, count=len(groups), has_more=len(response.groups) > len(groups))
 
 
 @mcp.tool(
@@ -3733,6 +3736,7 @@ UNIFIED_TOOL_FUNCTIONS: list[FunctionType] = [
     calendar_health,
     calendar_list_calendars,
     calendar_list_events,
+    calendar_find_free_time,
     calendar_get_event,
     calendar_create_event,
     calendar_update_event,

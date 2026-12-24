@@ -104,6 +104,7 @@ def build(now: datetime) -> dict:
             event("Work", "Budget workshop", 1, "12:30", "14:00"),
             event("Home", "Dentist", 1, "15:00", "16:00", location="Mill Lane Dental"),
             event("Work", "Sprint planning", 1, "16:00", "18:00"),
+            event("Home", "Vet: Pepper", 43, "10:15", "10:45"),
             event("Home", "Yoga class", -12, "18:30", "19:30", repeat={"freq": "weekly", "interval": 1}),
             event("Work", "Standup", -30, "08:45", "09:00", repeat={"freq": "daily", "interval": 1}),
         ],

@@ -144,6 +144,7 @@ def test_every_tool_refuses_an_unknown_argument_in_a_shape_its_schema_allows(mon
     ("read my email", {"mail_search_messages", "mail_get_message"}, 3),
     # Second place is where this ranked before domains came from tool names.
     ("what's on my calendar", {"calendar_list_events"}, 2),
+    ("when am I free this week", {"calendar_find_free_time"}, 1),
 ])
 def test_everyday_requests_find_a_right_tool(query, right_tools, within) -> None:
     result = asyncio.run(unified.mcp.call_tool("search_tools", {"query": query, "limit": within}))

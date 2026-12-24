@@ -24,7 +24,7 @@ class FakeBridge:
             "can_write_events": True,
         }
 
-    def list_events(self, start_iso: str, end_iso: str, calendar_id: str | None = None, limit: int = 100):
+    def list_events(self, start_iso: str, end_iso: str, calendar_id: str | None = None, limit: int = 100, query: str | None = None, any_word: bool = False):
         return []
 
     def get_event(self, event_id: str) -> EventDetail:

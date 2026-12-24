@@ -159,6 +159,21 @@ class ReleaseCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(bump_version.VersionError, "does not match"):
                 check_release.validate_source("v1.2.4", root)
 
+    def test_a_tag_needs_a_dated_changelog_entry_and_a_fresh_lockfile(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            make_repo(root)
+            names = [check_release._project(root / package / "pyproject.toml")[0] for package in bump_version.PACKAGE_DIRS]
+            cases = (("Unreleased", "1.2.3", "CHANGELOG"), ("2026-12-24", "1.2.2", "uv.lock"), ("2026-12-24", "1.2.3", None))
+            for heading, version, problem in cases:
+                (root / "CHANGELOG.md").write_text(f"## [1.2.3] - {heading}\n")
+                (root / "uv.lock").write_text("".join(f'[[package]]\nname = "{name}"\nversion = "{version}"\n' for name in names))
+                if problem is None:
+                    check_release.validate_release_files("1.2.3", root)
+                    continue
+                with self.assertRaisesRegex(bump_version.VersionError, problem):
+                    check_release.validate_release_files("1.2.3", root)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -148,7 +148,7 @@ def maps_search_places(
     structured_output=True,
 )
 def maps_get_directions(
-    origin: Annotated[str, Field(description="Starting place name or address; the first Apple Maps match is used.")],
+    origin: Annotated[str, Field(description="Starting place name or address; the first Apple Maps match is used. Maps does not know where the user is or lives: \"home\" finds a business of that name.")],
     destination: Annotated[str, Field(description="Destination place name or address; the first Apple Maps match is used.")],
     transport: Annotated[str, Field(description=_TRANSPORT_DESCRIPTION)] = "driving",
 ) -> DirectionsResponse | ErrorResponse:

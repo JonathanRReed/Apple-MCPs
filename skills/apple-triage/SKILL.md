@@ -1,6 +1,6 @@
 ---
 name: apple-triage
-description: Use when the user wants a catch-up or review across Apple apps, such as "what needs my attention", "catch me up", "what did I miss", "plan my day", "go through my inbox", "who am I waiting on", or a weekly review. Skip for a single message or single event (use apple-apps).
+description: Use when the user wants a catch-up or review across Apple apps, such as "what needs my attention", "catch me up", "what did I miss", "plan my day", "go through my inbox", "who am I waiting on", or a weekly review. Skip for a single message or single event.
 ---
 
 # Apple Triage

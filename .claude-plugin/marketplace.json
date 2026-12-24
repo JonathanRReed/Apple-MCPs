@@ -8,7 +8,7 @@
     {
       "name": "apple-tools",
       "source": "./",
-      "description": "Run uvx apple-tools-mcp setup to connect the Apple Tools MCP server. Adds agent skills for using Apple apps on macOS, daily and weekly triage, and setup or permission checks."
+      "description": "Run uvx apple-tools-mcp setup to connect the Apple Tools MCP server. Adds two agent skills: catching up across Apple apps on macOS, and setup or permission checks."
     }
   ]
 }

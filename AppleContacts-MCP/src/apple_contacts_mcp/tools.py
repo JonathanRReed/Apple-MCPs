@@ -311,11 +311,16 @@ def contacts_resolve_message_recipient(
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def contacts_find_duplicates() -> DuplicateContactListResponse | ErrorResponse:
+def contacts_find_duplicates(
+    limit: Annotated[int | None, Field(description="Maximum number of groups to return, strongest matches first; omit for all.")] = None,
+) -> DuplicateContactListResponse | ErrorResponse:
+    if limit is not None and limit < 1:
+        return _error_response("INVALID_INPUT", "limit must be greater than zero", "Provide a positive limit, or omit it.")
     try:
         ensure_action_allowed("contacts_find_duplicates")
         groups = _bridge().find_duplicates()
-        return DuplicateContactListResponse(groups=groups, count=len(groups))
+        shown = groups[:limit]
+        return DuplicateContactListResponse(groups=shown, count=len(shown), has_more=len(groups) > len(shown))
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except ContactsBridgeError as exc:

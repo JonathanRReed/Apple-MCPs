@@ -2595,13 +2595,15 @@ def apple_maps_get_directions_strict(origin: Annotated[str, Field(description="S
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_find_duplicate_contacts(query: Annotated[str | None, Field(description="Optional name, phone, or email to limit the check to matching contacts. Omit to scan all contacts.")] = None, merge_candidates_only: Annotated[bool, Field(description="Set true to return only groups that look safe to merge.")] = False) -> DuplicateContactListResponse | AppleErrorResponse:
+def apple_find_duplicate_contacts(query: Annotated[str | None, Field(description="Optional name, phone, or email to limit the check to matching contacts. Omit to scan all contacts.")] = None, merge_candidates_only: Annotated[bool, Field(description="Set true to return only groups that look safe to merge.")] = False, limit: Annotated[int | None, Field(description="Maximum number of groups to return, strongest matches first; omit for all.")] = None) -> DuplicateContactListResponse | AppleErrorResponse:
+    limit_value = None if limit is None else _coerce_int_arg("limit", limit, minimum=1)
     response = _matching_duplicate_groups(query or "", None, merge_candidates_only=merge_candidates_only) if query else (
         contacts_suggest_merge_candidates() if merge_candidates_only else contacts_find_duplicates()
     )
     if isinstance(response, ContactsErrorResponse):
         return _apple_error_response(response.error.error_code, response.error.message, response.error.suggestion)
-    return response
+    groups = response.groups[:limit_value]
+    return DuplicateContactListResponse(groups=groups, count=len(groups), has_more=len(response.groups) > len(groups))
 
 
 @mcp.tool(

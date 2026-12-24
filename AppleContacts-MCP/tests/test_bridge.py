@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from apple_contacts_mcp import contacts_bridge
+from apple_contacts_mcp import contacts_bridge, tools
 from apple_contacts_mcp.contacts_bridge import AppleContactsBridge, ContactsBridgeError
 
 
@@ -426,3 +426,16 @@ def test_sharing_only_a_first_name_is_a_weak_match(monkeypatch, first_name, last
     assert len(groups) == 1
     assert groups[0].confidence < 0.9
     assert bridge.suggest_merge_candidates() == []
+
+
+def test_a_limit_keeps_the_strongest_duplicates_and_says_there_are_more(monkeypatch) -> None:
+    # One match on a full name, and a weaker one on the word Lee.
+    bridge = _bridge_with_people(monkeypatch, ("Ann", "Smith"), ("Ann", "Smith"), ("Bo", "Lee"), ("Cy", "Lee"))
+    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
+
+    everything, first = tools.contacts_find_duplicates(), tools.contacts_find_duplicates(limit=1)
+
+    assert (everything.count, everything.has_more) == (2, False)
+    assert (first.count, first.has_more) == (1, True)
+    assert {contact.name for contact in first.groups[0].contacts} == {"Ann Smith"}
+    assert tools.contacts_find_duplicates(limit=0).error.error_code == "INVALID_INPUT"

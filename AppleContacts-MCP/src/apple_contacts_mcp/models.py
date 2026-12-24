@@ -80,6 +80,7 @@ class DuplicateContactListResponse(BaseModel):
     ok: Literal[True] = True
     groups: list[DuplicateCandidateGroup]
     count: int
+    has_more: bool = Field(default=False, description="True if limit left out weaker matches. Raise limit to see them.")
 
 
 class ResolvedRecipientResponse(BaseModel):

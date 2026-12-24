@@ -3517,7 +3517,10 @@ def _add_unread_calendars(failed_sources: list[FailedSource], names: list[str] |
         })
 
 
-def _summary_with_failures(summary: str, failed_sources: list[FailedSource]) -> str:
+def _briefing_summary(summary: str, failed_sources: list[FailedSource], mail: list[MailHighlight]) -> str:
+    if unread := sum(1 for item in mail if item.get("unread")):
+        # Agents that see only a subject tend to list it and miss what the sender asks.
+        summary += f" Only the subject of each mail was read. Open the unread ones ({unread}) with mail_get_message before saying what they need."
     if not failed_sources:
         return summary
     names = ", ".join(dict.fromkeys(failure["source"] for failure in failed_sources))
@@ -3599,7 +3602,7 @@ def _build_daily_briefing_payload(mail_query: str, mail_limit: int, brief: bool 
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "kind": "daily_briefing",
-        "summary": _summary_with_failures("Daily Apple briefing generated from today, overview, and Mail context.", failed_sources),
+        "summary": _briefing_summary("Daily Apple briefing generated from today, overview, and Mail context.", failed_sources, mail_highlights),
         "failed_sources": failed_sources,
         "today": today,
         "focus": today.get("system_context", {}).get("focus"),
@@ -3637,7 +3640,7 @@ def _build_weekly_briefing_payload(days: int, mail_query: str, mail_limit: int) 
         "generated_at": datetime.now(UTC).isoformat(),
         "kind": "weekly_briefing",
         "days": days,
-        "summary": _summary_with_failures(f"Weekly Apple briefing generated for the next {days} days.", failed_sources),
+        "summary": _briefing_summary(f"Weekly Apple briefing generated for the next {days} days.", failed_sources, mail_highlights),
         "failed_sources": failed_sources,
         "calendar_events": calendar_payload,
         "reminders": reminders_payload,
@@ -3665,7 +3668,7 @@ def _build_triage_payload(mail_query: str, mail_limit: int, conversation_limit: 
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "kind": "communications_triage",
-        "summary": _summary_with_failures("Unread Messages and Mail search results prepared for triage.", failed_sources),
+        "summary": _briefing_summary("Unread Messages and Mail search results prepared for triage.", failed_sources, mail_hits),
         "failed_sources": failed_sources,
         "mail": mail_hits,
         "messages_unread": unread_messages,

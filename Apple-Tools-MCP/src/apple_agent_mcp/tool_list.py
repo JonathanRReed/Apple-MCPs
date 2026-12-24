@@ -23,9 +23,10 @@ logger = logging.getLogger(__name__)
 
 _ALWAYS_LISTED = {"search_tools", "get_tool_info", "apple_health"}
 _RUN_READ, _RUN = "apple_run_read_tool", "apple_run_tool"
+# No example query here: agents copied one word for word and left out the app it did not name.
 _SEARCH_INSTRUCTIONS = (
-    "Most of this server's tools are not listed. Find them with search_tools, which describes the arguments of its first results. One search can name several "
-    f"apps, such as 'calendar events, reminders and unread mail'. Then run read-only tools with {_RUN_READ} and all others with {_RUN}. "
+    "Most of this server's tools are not listed. Find them with search_tools, which describes the arguments of its first results. One search can "
+    f"look for several things, separated by commas. Then run read-only tools with {_RUN_READ} and all others with {_RUN}. "
 )
 
 

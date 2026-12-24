@@ -236,6 +236,28 @@ def test_search_treats_like_metacharacters_literally(tmp_path, query, match, oth
     assert [message.message_id for message in bridge.search_messages(query=query)] == ["subject-match", "text-match"]
 
 
+def test_search_without_a_query_lists_what_one_person_sent(tmp_path) -> None:
+    db_path = tmp_path / "chat.db"
+    _build_fixture(db_path)
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        # A photo without text, and an answer from this Mac, which Messages stores under the recipient's handle.
+        conn.execute("INSERT INTO message VALUES (3, 'their-photo', 1, NULL, NULL, 'iMessage', 3, 0, 1, 1)")
+        conn.execute("INSERT INTO message VALUES (4, 'my-answer', 1, 'hello yourself', NULL, 'iMessage', 4, 1, 1, 0)")
+    bridge = MessagesDBBridge(db_path)
+    person = bridge.get_message("msg-1").sender.address
+    assert person == "+15551234567"
+
+    assert [message.message_id for message in bridge.search_messages(query="", sender=person)] == ["their-photo", "msg-1"]
+    assert [message.message_id for message in bridge.search_messages(query="hello", sender=person)] == ["msg-1"]
+    assert [message.message_id for message in bridge.search_messages(query="hello")] == ["my-answer", "msg-1"]
+    for written in ("+1 555 123 4567", "(555) 123-4567"):
+        assert [message.message_id for message in bridge.search_messages(query="hello", sender=written)] == ["msg-1"]
+    assert bridge.search_messages(query="", sender="+1 555 123 9999") == []
+    with pytest.raises(MessagesDBBridgeError, match="not a phone number") as error:
+        bridge.search_messages(query="", sender="Marcus Bell")
+    assert error.value.error_code == "INVALID_SENDER"
+
+
 def test_decode_attributed_body_strips_attachment_placeholders_and_accepts_str() -> None:
     assert decode_attributed_body(_attributed_body("\ufffc")) is None
     assert decode_attributed_body(_attributed_body("\ufffc\ufffc look at this")) == "look at this"

@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
+from apple_mcp_common.phone_matching import is_email, phone_parts, same_email, same_phone
 from apple_messages_mcp.models import AttachmentRecord, ConversationRecord, ConversationSummary, MessageRecord, ParticipantRecord
 
 APPLE_EPOCH = datetime(2001, 1, 1, tzinfo=UTC)
@@ -203,6 +204,15 @@ class MessagesDBBridge:
                 raise MessagesDBBridgeError("MESSAGE_NOT_FOUND", f"No message matched '{message_id}'.", "Search messages first to discover valid message ids.")
             return self._message_record(row)
 
+    def _handles(self, conn: sqlite3.Connection, address: str) -> list[int]:
+        """The stored handles for one address, however its phone number is written."""
+        found = [row[0] for row in conn.execute("SELECT ROWID, id FROM handle") if row[1] == address or same_phone(row[1], address) or same_email(row[1], address)]
+        if not found and phone_parts(address) is None and not is_email(address):
+            raise MessagesDBBridgeError(
+                "INVALID_SENDER", f"'{address}' is not a phone number or email address.", "Look the person up in Contacts and pass their number or email address."
+            )
+        return found
+
     def search_messages(
         self,
         *,
@@ -225,11 +235,14 @@ class MessagesDBBridge:
             body_clause = f"{_BODY_MATCH_FUNCTION}({body_col}, ?)"
             escaped_query = query.replace("!", "!!").replace("%", "!%").replace("_", "!_")
             pattern = f"%{escaped_query}%"
-            clauses = [
-                "(COALESCE(m.text, '') LIKE ? ESCAPE '!' OR COALESCE(m.subject, '') LIKE ? ESCAPE '!'"
-                f" OR (COALESCE(m.text, '') = '' AND {body_col} IS NOT NULL AND {body_clause}))"
-            ]
-            params: list[object] = [pattern, pattern, query]
+            clauses = ["1"]
+            params: list[object] = []
+            if query.strip():
+                clauses.append(
+                    "(COALESCE(m.text, '') LIKE ? ESCAPE '!' OR COALESCE(m.subject, '') LIKE ? ESCAPE '!'"
+                    f" OR (COALESCE(m.text, '') = '' AND {body_col} IS NOT NULL AND {body_clause}))"
+                )
+                params += [pattern, pattern, query]
             order = "m.date"
             if chat_id is not None:
                 chat_rowid = self._rowid(conn, "chat", chat_id)
@@ -239,8 +252,10 @@ class MessagesDBBridge:
                 params.append(chat_rowid)
                 order = self._chat_message_date(conn, chat_rowid)
             if sender is not None:
-                clauses.append("h.id = ?")
-                params.append(sender)
+                # Messages stores the recipient as the handle of a message sent from this Mac.
+                handles = self._handles(conn, sender)
+                clauses.append(f"m.handle_id IN ({','.join('?' * len(handles))}) AND COALESCE(m.is_from_me, 0) = 0")
+                params += handles
             if start_iso is not None:
                 clauses.append("m.date >= ?")
                 params.append(self._iso_to_messages_date(start_iso))

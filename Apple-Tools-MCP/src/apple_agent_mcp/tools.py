@@ -3394,7 +3394,7 @@ def messages_get_conversation(chat_id: str, limit: int | str = 50, offset: int |
 
 
 def messages_search_messages(
-    query: str,
+    query: str = "",
     chat_id: str | None = None,
     sender: str | None = None,
     start_iso: str | None = None,

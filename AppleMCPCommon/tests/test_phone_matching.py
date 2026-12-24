@@ -1,6 +1,6 @@
 import pytest
 
-from apple_contacts_mcp.phone_matching import same_phone
+from apple_mcp_common.phone_matching import same_phone
 
 
 @pytest.mark.parametrize(

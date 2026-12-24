@@ -13,7 +13,7 @@ Rules:
   passive: it never builds the helper, never requests access and never runs
   the AppleScript backend, so a Messages read never raises a macOS prompt.
 - Matching is exact-owner only (``AppleContactsBridge.lookup_handles`` with
-  ``apple_contacts_mcp.phone_matching``): emails ignore case; a phone matches
+  ``apple_mcp_common.phone_matching``): emails ignore case; a phone matches
   when it is the same number, allowing only a missing country calling code, so
   a different area code never borrows a contact's name; a handle owned by two
   different contacts is never guessed.
@@ -33,7 +33,7 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from apple_contacts_mcp.models import ContactSummary
-from apple_contacts_mcp.phone_matching import has_international_prefix, normalize_email, normalize_phone
+from apple_mcp_common.phone_matching import has_international_prefix, normalize_email, normalize_phone
 from apple_messages_mcp.models import ContactNamesStatus
 
 CACHE_TTL_SECONDS = 300.0

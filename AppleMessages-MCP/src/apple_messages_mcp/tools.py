@@ -312,16 +312,18 @@ def messages_get_conversation(
 
 @mcp.tool(
     title="Search Messages",
-    description="Search Apple Messages text history.",
+    description="Search Apple Messages text history. To see what one person sent, give sender and leave query out: query matches the words in messages, not people.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def messages_search_messages(
-    query: Annotated[str, Field(description="Text to find in message bodies and subjects (case-insensitive substring); must not be empty.")],
+    query: Annotated[
+        str, Field(description="Text to find in message bodies and subjects (case-insensitive substring). Leave out to list every message that fits the other filters.")
+    ] = "",
     chat_id: Annotated[str | None, Field(description="Only search this conversation. " + _CHAT_ID)] = None,
     sender: Annotated[
         str | None,
-        Field(description="Only messages from this sender handle, matched exactly as stored (e.g. +15551234567 or person@example.com)."),
+        Field(description="Only messages this person sent. A phone number, written in any way, or an email address. A name does not work. People may write from more than one address."),
     ] = None,
     start_iso: Annotated[str | None, Field(description="Only messages sent at or after this time. " + _ISO_BOUND)] = None,
     end_iso: Annotated[str | None, Field(description="Only messages sent at or before this time. " + _ISO_BOUND)] = None,
@@ -330,8 +332,8 @@ def messages_search_messages(
 ) -> MessageSearchResponse | ErrorResponse:
     try:
         ensure_action_allowed("messages_search_messages")
-        if not query.strip():
-            raise ValueError("query must not be empty")
+        if not query.strip() and not (chat_id or sender or start_iso or end_iso):
+            raise ValueError("a query or another filter is required")
         limit_value = _coerce_int_arg("limit", limit, minimum=1)
         offset_value = _coerce_int_arg("offset", offset, minimum=0)
         results = _db_bridge().search_messages(
@@ -349,7 +351,7 @@ def messages_search_messages(
     except MessagesDBBridgeError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except ValueError as exc:
-        return _error_response("INVALID_INPUT", str(exc), "Provide a non-empty search query, a positive limit, and a non-negative offset.")
+        return _error_response("INVALID_INPUT", str(exc), "Provide a query, sender, chat_id or time, a positive limit, and a non-negative offset.")
 
 
 @mcp.tool(

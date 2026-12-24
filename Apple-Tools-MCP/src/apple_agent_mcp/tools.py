@@ -272,7 +272,7 @@ from apple_maps_mcp.tools import (
 )
 from apple_maps_mcp.tools import mcp as maps_server
 from apple_mcp_common.confirmation import ConfirmationError
-from apple_mcp_common.discovery import install_search_first_discovery
+from apple_mcp_common.discovery import ToolSearchMetadata, install_search_first_discovery
 from apple_mcp_common.prompt_tools import render_messages
 from apple_mcp_common.runtime import client_answers_forms, mcp_log_level, notify_resource_updated, notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import untrusted_content_note
@@ -4124,6 +4124,11 @@ TOOL_DISCOVERY = install_search_first_discovery(
     server_name="Apple Tools MCP",
     domain="apple",
     list_all_tools=mcp.catalog,
+    # Without these, "unread" finds only the tools that mark things as read.
+    metadata={
+        "mail_search_messages": ToolSearchMetadata(aliases=("unread mail", "unread email"), tags=("unread",)),
+        "messages_list_conversations": ToolSearchMetadata(aliases=("unread messages", "unread texts"), tags=("unread",)),
+    },
 )
 
 

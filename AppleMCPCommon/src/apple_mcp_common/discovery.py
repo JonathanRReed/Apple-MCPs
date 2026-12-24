@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import chain, zip_longest
 from typing import Annotated, Any, Literal, NotRequired, cast
 
 from mcp import types
@@ -251,24 +252,22 @@ class SearchFirstDiscovery:
         domain_tags: Sequence[str] | None,
         mode: str,
     ) -> list[ToolMatch]:
-        normalized_query = query.strip().lower()
-        all_tokens = self._tokenize(normalized_query)
-        query_tokens = [token for token in all_tokens if token not in QUERY_FILLER] or all_tokens
         domain_filters = {item.lower() for item in domain_tags or []}
-        scored: list[tuple[float, dict[str, Any]]] = []
-        for entry in catalog:
-            if entry["name"] in self.discovery_tool_names:
-                continue
-            if domain_filters and not domain_filters.intersection({self.domain, entry["domain"], *entry["tags"]}):
-                continue
-            score = self._score_entry(entry, normalized_query, query_tokens)
-            if normalized_query and score <= 0:
-                continue
-            scored.append((score, entry))
-        scored.sort(key=lambda item: (-item[0], item[1]["name"]))
-        scored = self._best_of_each_app_first(scored, set(query_tokens))
+        candidates = [
+            entry
+            for entry in catalog
+            if entry["name"] not in self.discovery_tool_names
+            and (not domain_filters or domain_filters.intersection({self.domain, entry["domain"], *entry["tags"]}))
+        ]
+        rankings = [self._rank(part, candidates) for part in self._requests(query.strip().lower())]
+        described = max(DESCRIBED_RESULTS, len(rankings))
+        # The best result of each request, then the second of each, and so on.
+        in_turn: dict[str, tuple[float, dict[str, Any]]] = {}
+        for item in chain.from_iterable(zip_longest(*rankings)):
+            if item:
+                in_turn.setdefault(item[1]["name"], item)
         results: list[ToolMatch] = []
-        for position, (score, entry) in enumerate(scored[: max(1, limit)]):
+        for position, (score, entry) in enumerate(list(in_turn.values())[: max(1, limit)]):
             shaped: ToolMatch = {
                 "name": entry["name"],
                 "title": entry["title"],
@@ -276,7 +275,7 @@ class SearchFirstDiscovery:
                 "domain": entry["domain"],
                 "tags": [tag for tag in entry["tags"] if not {f"{tag}s", f"{tag}es"}.intersection(entry["tags"])],
                 "risk_level": entry["risk_level"],
-                "argument_summary": entry["argument_summary"] if position < DESCRIBED_RESULTS else [text.split(" - ")[0] for text in entry["argument_summary"]],
+                "argument_summary": entry["argument_summary"] if position < described else [text.split(" - ")[0] for text in entry["argument_summary"]],
                 "score": round(score, 2),
             }
             if mode in {"detail", "full"}:
@@ -289,15 +288,17 @@ class SearchFirstDiscovery:
             results.append(shaped)
         return results
 
-    def _best_of_each_app_first(self, scored: list[tuple[float, dict[str, Any]]], query_tokens: set[str]) -> list[tuple[float, dict[str, Any]]]:
-        """For a query that names several apps, so that one app does not fill the results. The first result stays first."""
-        named = {app for app, words in DOMAIN_ALIASES.items() if app != self.domain and query_tokens.intersection({app, *words})}
-        if len(named) < 2:
-            return scored
-        best = {id(scored[0][1])} if scored else set()
-        for app in named:
-            best.update(id(entry) for _, entry in [item for item in scored if item[1]["domain"] == app][:1])
-        return sorted(scored, key=lambda item: id(item[1]) not in best)
+    def _requests(self, query: str) -> list[str]:
+        """The parts of a query such as "events today, unread messages", if each names an app and they are not all the same."""
+        parts = [part.strip() for part in re.split(r"[,;]|\band\b|\bor\b", query) if part.strip()]
+        apps = [{app for app, words in DOMAIN_ALIASES.items() if {app, *words}.intersection(self._tokenize(part))} for part in parts]
+        return parts if all(apps) and any(app != apps[0] for app in apps) else [query]
+
+    def _rank(self, query: str, entries: Sequence[dict[str, Any]]) -> list[tuple[float, dict[str, Any]]]:
+        all_tokens = self._tokenize(query)
+        query_tokens = [token for token in all_tokens if token not in QUERY_FILLER] or all_tokens
+        scored = [(self._score_entry(entry, query, query_tokens), entry) for entry in entries]
+        return sorted(((score, entry) for score, entry in scored if score > 0 or not query), key=lambda item: (-item[0], item[1]["name"]))
 
     def _catalog_entry(self, tool: types.Tool, metadata: ToolSearchMetadata) -> dict[str, Any]:
         tags = self._tags_for_tool(tool, metadata)

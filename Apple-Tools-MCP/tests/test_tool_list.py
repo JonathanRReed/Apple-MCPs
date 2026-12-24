@@ -126,6 +126,12 @@ def test_confirmation_still_applies(approve) -> None:
     assert ran == (["a"] if approve else [])
 
 
+@pytest.mark.parametrize(("query", "best"), [("unread mail", "mail_search_messages"), ("unread messages", "messages_list_conversations")])
+def test_unread_finds_the_tool_that_lists_not_the_one_that_marks(query, best) -> None:
+    results = asyncio.run(tools.mcp.call_tool("search_tools", {"query": query})).structured_content["results"]
+    assert results[0]["name"] == best
+
+
 def test_every_tool_belongs_to_an_app_that_can_be_listed() -> None:
     names = {tool.name for tool in tools.mcp._tool_manager.list_tools()} - {"search_tools", "get_tool_info"}
     assert {name.split("_", 1)[0] for name in names} == set(TOOL_LIST_APPS)

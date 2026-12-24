@@ -319,3 +319,13 @@ def test_recorded_schemas_are_listed_without_building_the_tool_but_calls_still_c
     assert isinstance(result, CallToolResult) and result.structured_content == {"value": 8}
     with pytest.raises(ToolError, match="valid integer"):
         asyncio.run(server.call_tool("double", {"value": "four"}))
+
+
+def test_a_tool_option_that_a_later_sdk_adds_reaches_the_built_tool(monkeypatch) -> None:
+    build, received = Tool.from_function, []
+    monkeypatch.setattr(Tool, "from_function", lambda fn, *, later=None, **options: received.append(later) or build(fn, **options))
+    server = AppleMCPServer("Test")
+    server.add_tool(lambda: None, name="new", later="kept")
+
+    assert [tool.name for tool in asyncio.run(server.list_tools())] == ["new"]
+    assert received == ["kept"]

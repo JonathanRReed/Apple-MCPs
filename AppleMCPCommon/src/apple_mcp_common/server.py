@@ -9,7 +9,7 @@ from mcp.server.caching import CacheableMethod, CacheHint
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.tools import Tool
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import CallToolResult, Icon, InputRequiredResult, TextContent, ToolAnnotations
+from mcp.types import CallToolResult, Icon, InputRequiredResult, TextContent
 from pydantic import AliasChoices, ValidationError
 from starlette.applications import Starlette
 
@@ -130,25 +130,12 @@ class AppleMCPServer(MCPServer[Any]):
         app.add_middleware(RequireBearerToken, token=token)
         return app
 
-    def add_tool(
-        self,
-        fn: Any,
-        name: str | None = None,
-        title: str | None = None,
-        description: str | None = None,
-        annotations: ToolAnnotations | None = None,
-        icons: list[Icon] | None = None,
-        meta: dict[str, Any] | None = None,
-        structured_output: bool | None = None,
-    ) -> None:
+    def add_tool(self, fn: Any, name: str | None = None, **options: Any) -> None:  # ty: ignore[incompatible-method-override]
+        # Options pass through by name, so one that a later SDK adds does not stop the server from starting.
         name = name or str(fn.__name__)
         if self._tool_manager.get_tool(name) is not None:
             return super().add_tool(fn, name=name)  # warns, and keeps the first one
-        tool = LazyTool(
-            fn, self._recorded_schemas.get(name), name=name, title=title, description=description,
-            annotations=annotations, icons=icons, meta=meta, structured_output=structured_output,
-        )
-        self._tool_manager._tools[name] = cast(Tool, tool)
+        self._tool_manager._tools[name] = cast(Tool, LazyTool(fn, self._recorded_schemas.get(name), name=name, **options))
 
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None

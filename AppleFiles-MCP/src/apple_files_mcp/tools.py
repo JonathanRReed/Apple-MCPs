@@ -10,10 +10,10 @@ from pydantic import Field
 from apple_files_mcp.config import load_settings
 from apple_files_mcp.files_bridge import FilesBridgeError, build_bridge
 from apple_files_mcp.models import (
+    DirectoryListResponse,
     ErrorResponse,
     FileActionResponse,
     FileEditResponse,
-    FileListResponse,
     FileMutationResponse,
     FileResponse,
     FileTagsResponse,
@@ -217,11 +217,14 @@ def files_list_allowed_roots() -> RootsResponse:
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def files_list_directory(path: Annotated[str, Field(description=_FOLDER_PATH_DESCRIPTION)]) -> FileListResponse | ErrorResponse:
+def files_list_directory(
+    path: Annotated[str, Field(description=_FOLDER_PATH_DESCRIPTION)],
+    limit: Annotated[int | None, Field(description="Maximum number of entries to return, folders first and then by name. Omit to return all; large folders can be very long.")] = None,
+) -> DirectoryListResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_list_directory")
-        entries = _bridge().list_directory(path)
-        return FileListResponse(base_path=path, entries=entries, count=len(entries))
+        entries, total = _bridge().list_directory(path, limit)
+        return DirectoryListResponse(base_path=path, entries=entries, count=len(entries), total=total)
     except (SafetyError, FilesBridgeError) as exc:
         return _error_response(exc.error_code, exc.message, getattr(exc, "suggestion", None))
 
@@ -236,11 +239,11 @@ def files_search_files(
     query: Annotated[str, Field(description="Case-insensitive text to match anywhere in file and folder names (not file contents).")],
     base_path: Annotated[str | None, Field(description="Optional folder inside the allowed roots to search under. Omit to search every allowed root.")] = None,
     limit: Annotated[int, Field(description="Maximum number of matches to return.")] = 25,
-) -> FileListResponse | ErrorResponse:
+) -> RecentFilesResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_search_files")
-        entries = _bridge().search_files(query=query, base_path=base_path, limit=limit)
-        return FileListResponse(base_path=base_path or "allowed-roots", entries=entries, count=len(entries))
+        entries, skipped_roots = _bridge().search_files(query=query, base_path=base_path, limit=limit)
+        return RecentFilesResponse(base_path=base_path or "allowed-roots", entries=entries, count=len(entries), skipped_roots=skipped_roots)
     except (SafetyError, FilesBridgeError) as exc:
         return _error_response(exc.error_code, exc.message, getattr(exc, "suggestion", None))
 

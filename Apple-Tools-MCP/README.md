@@ -32,7 +32,7 @@ To configure an MCP client by hand, include only the `env` settings you want to 
 }
 ```
 
-See [README.md](https://github.com/JonathanRReed/Apple-MCPs/blob/main/README.md) for the optional skills plugin and Claude Desktop bundles, and [SECURITY.md](https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md) for [safety modes](https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md#what-each-mode-allows), [confirmation](https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md#confirm-mail-and-messages-actions), and [allowlists](https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md#what-the-allowlists-limit).
+See [README.md](https://github.com/JonathanRReed/Apple-MCPs/blob/main/README.md) for the optional setup plugin and Claude Desktop bundles, and [SECURITY.md](https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md) for [safety modes](https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md#what-each-mode-allows), [confirmation](https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md#confirm-mail-and-messages-actions), and [allowlists](https://github.com/JonathanRReed/Apple-MCPs/blob/main/SECURITY.md#what-the-allowlists-limit).
 
 ## Shorter tool lists
 

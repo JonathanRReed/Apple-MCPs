@@ -136,6 +136,21 @@ def test_messages_health_surfaces_permission_errors(monkeypatch) -> None:
     assert result.history_access_error == "Full Disk Access is required to read Apple Messages history."
 
 
+def test_search_needs_a_query_or_another_filter(monkeypatch) -> None:
+    searches: list[dict] = []
+
+    class Bridge:
+        def search_messages(self, **filters):
+            searches.append(filters)
+            return []
+
+    monkeypatch.setattr(tools, "_db_bridge", Bridge)
+
+    assert tools.messages_search_messages(sender="+15551234567").ok is True
+    assert tools.messages_search_messages(" ").error.error_code == "INVALID_INPUT"
+    assert [search["sender"] for search in searches] == ["+15551234567"]
+
+
 def test_messages_get_conversation_accepts_string_limit_and_offset(monkeypatch) -> None:
     monkeypatch.setenv("APPLE_MESSAGES_MCP_SAFETY_MODE", "full_access")
     load_settings.cache_clear()

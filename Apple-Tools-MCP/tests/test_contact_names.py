@@ -280,7 +280,7 @@ def test_end_to_end_a_stranger_never_gets_a_saved_contacts_name(monkeypatch) -> 
 
 
 def test_international_and_national_handles_with_same_digits_keep_separate_names() -> None:
-    from apple_contacts_mcp.phone_matching import same_phone
+    from apple_mcp_common.phone_matching import same_phone
 
     alice = _contact("c-alice", "Alice", phones=("020 7946 0958",))
     bob = _contact("c-bob", "Bob", phones=("+49 442079460958",))

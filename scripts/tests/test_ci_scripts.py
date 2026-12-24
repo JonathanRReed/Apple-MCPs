@@ -5,8 +5,13 @@ import contextlib
 import importlib
 import io
 import json
+import os
+import signal
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 import zipfile
@@ -160,6 +165,53 @@ class CiTestPackagesTests(unittest.TestCase):
                 expected_status = "FAIL" if name in ("Pkg2", "Pkg4") else "PASS"
                 self.assertIn(f"{expected_status} {name}", body)
 
+    def test_interrupt_or_sigterm_stops_the_running_suites_and_cleans_up(self) -> None:
+        driver = """
+import functools, pathlib, signal, sys
+signal.signal(signal.SIGINT, signal.default_int_handler)  # ignored when started in the background
+root = pathlib.Path(sys.argv[1])
+sys.path.insert(0, sys.argv[2])
+import ci_test_packages as ci
+suite = "import os, pathlib, sys, time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(20)"
+ci.run_packages = functools.partial(
+    ci.run_packages,
+    root,
+    ("Pkg1", "Pkg2", "Pkg3"),
+    command_builder=lambda package, _cache: [sys.executable, "-c", suite, str(root / f"{package}.pid")],
+)
+raise SystemExit(ci.main(["--jobs", "2"]))
+"""
+        for sent in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signal=sent.name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                for name in ("Pkg1", "Pkg2", "Pkg3"):
+                    _make_fake_package(root, name)
+                temp_dir = root / "tmp"
+                temp_dir.mkdir()
+                # Only the script gets the signal, as when a tool stops it by its process id.
+                runner = subprocess.Popen(
+                    [sys.executable, "-c", driver, str(root), str(SCRIPTS)],
+                    env={**os.environ, "TMPDIR": str(temp_dir)},
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                pid_files = [root / "Pkg1.pid", root / "Pkg2.pid"]
+                try:
+                    deadline = time.monotonic() + 10
+                    while not all(path.exists() and path.read_text() for path in pid_files):
+                        self.assertLess(time.monotonic(), deadline, "the suites never started")
+                        time.sleep(0.02)
+                    runner.send_signal(sent)
+                    self.assertNotEqual(runner.wait(timeout=10), 0)
+                finally:
+                    runner.kill()
+                    runner.wait()
+                for path in pid_files:
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(int(path.read_text()), 0)
+                self.assertFalse((root / "Pkg3.pid").exists(), "a queued suite still started")
+                self.assertEqual(list(temp_dir.iterdir()), [])
+
 
 class BundleSmokeConcurrencyTests(unittest.TestCase):
     def test_runs_up_to_three_bundles_concurrently_and_reports_all_failures(self) -> None:
@@ -225,6 +277,30 @@ class BundleSmokeConcurrencyTests(unittest.TestCase):
             self.assertEqual(len(seen), 22)
             self.assertIn("bundle-01.mcpb", stderr.getvalue())
             self.assertIn("bundle-07.mcpb", stderr.getvalue())
+
+    def test_cancelled_check_waits_for_the_unpacking_thread(self) -> None:
+        bundle_smoke, guard = _import_bundle_smoke()
+        unpacking = threading.Event()
+        finish = threading.Event()
+
+        def slow_prepare(_bundle: Path, _destination: Path) -> None:
+            unpacking.set()
+            finish.wait(timeout=10)
+
+        async def cancel_while_unpacking() -> None:
+            check = asyncio.create_task(
+                bundle_smoke.check_bundle(Path("one.mcpb"), Path("unused"), asyncio.Semaphore(1))
+            )
+            await asyncio.to_thread(unpacking.wait, 10)
+            check.cancel()
+            done, _ = await asyncio.wait([check], timeout=0.2)
+            self.assertFalse(done, "the check ended while its thread was still unpacking")
+            finish.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await check
+
+        with guard, mock.patch.object(bundle_smoke, "_prepare_bundle", slow_prepare):
+            asyncio.run(cancel_while_unpacking())
 
 
 if __name__ == "__main__":

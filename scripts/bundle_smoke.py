@@ -52,7 +52,14 @@ async def check_bundle(bundle: Path, temp_root: Path, semaphore: asyncio.Semapho
     async with semaphore:
         destination = temp_root / bundle.stem
         try:
-            parameters = await asyncio.to_thread(_prepare_bundle, bundle, destination)
+            prepare = asyncio.create_task(asyncio.to_thread(_prepare_bundle, bundle, destination))
+            try:
+                parameters = await asyncio.shield(prepare)
+            except asyncio.CancelledError:
+                # A thread cannot be stopped. Wait for it, so that it does not
+                # unpack into a folder that is being removed.
+                await asyncio.wait([prepare])
+                raise
         except Exception as exc:
             traceback.print_exception(exc, file=sys.stderr)
             detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__

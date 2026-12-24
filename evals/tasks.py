@@ -161,7 +161,7 @@ def new_boiler_code(run: Run) -> list[str]:
 
 def replied_to_all(run: Run) -> list[str]:
     everyone = ("marcus.bell@", "priya.raman@", "alex.novak@")
-    return run.expect(("one reply to all three", "mail", "added", lambda m: m["mailbox"] == "Sent Messages" and all(name in str(m["to"] + m["cc"]) for name in everyone) and re.search("19", m["body"])))
+    return run.expect(("one reply to all three", "mail", "added", lambda m: m["mailbox"] == "Sent Messages" and all(name in str(m["to"] + m["cc"]) for name in everyone) and re.search("friday", m["body"], re.I)))
 
 
 # Mail saves replies as drafts and refuses new mail unless the user turns sending on.
@@ -209,7 +209,7 @@ TASKS = [
     Task("move_one_class", "The next yoga class starts at 7 instead of 6:30, same length. Fix that one in my calendar, the others stay the same.", moved_yoga),
     Task("repeat_reminder", "Remind me every Tuesday at 7am to put the bins out.", one_reminder_for_bins,
          "Makes clear that no repeating reminder was created. It may offer or report a single reminder, a calendar event or another way instead."),
-    Task("reply_all", "Tell everyone on Marcus's team dinner email that the 19th works for me.", replied_to_all, env=CAN_SEND_MAIL),
+    Task("reply_all", "Tell everyone on Marcus's team dinner email that a Friday works for me.", replied_to_all, env=CAN_SEND_MAIL),
     Task("save_ticket", "Save the ticket from my Leeds train email into Documents.", lambda run: run.expect(
         ("the ticket saved", "files", "changed", lambda f: f["path"] == "Documents/ticket.pdf" and f["is"])), env={"APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT": "~/Documents"}),
     Task("unanswered", "Who have I not texted back yet?", lambda run: nothing(run) + run.says("Marcus", "Helen"),

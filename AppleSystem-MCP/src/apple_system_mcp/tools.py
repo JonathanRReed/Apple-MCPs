@@ -480,7 +480,7 @@ def system_get_settings_snapshot() -> SettingsSnapshotResponse | ErrorResponse:
 
 @mcp.tool(
     title="Get Focus Status",
-    description="Get the current Focus state.",
+    description="Report that the current Focus is unknown: macOS does not share it with this server.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -494,7 +494,7 @@ def system_get_focus_status() -> FocusStatusResponse | ErrorResponse:
 
 @mcp.tool(
     title="Get System Context Snapshot",
-    description="Get the battery, frontmost app and Focus state together.",
+    description="Get the battery and frontmost app together. The Focus state is always unknown.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )

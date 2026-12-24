@@ -2,6 +2,7 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 from subprocess import TimeoutExpired
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,7 +16,7 @@ from apple_mail_mcp.mail_bridge import (
     decode_message_id,
     encode_message_id,
 )
-from apple_mail_mcp.models import SafetyProfile
+from apple_mail_mcp.models import MoveRecord, SafetyProfile
 from apple_mail_mcp.tools import (
     mail_compose_draft,
     mail_forward_message,
@@ -794,3 +795,35 @@ def test_mark_message_needs_something_to_change() -> None:
     result = mail_mark_message(MESSAGE_ID, bridge=AppleMailBridge(), settings=SAFE_MANAGE)
 
     assert result.error_code == "INVALID_INPUT" and "is_flagged" in result.suggestion
+
+
+def test_a_thread_archive_that_stops_part_way_says_what_moved(thread_bridge, monkeypatch) -> None:
+    from apple_mail_mcp import tools
+
+    messages = [SimpleNamespace(message_id=name, sender="ann@example.com", to=[], cc=[]) for name in ("one", "two", "three")]
+    monkeypatch.setattr(tools, "_find_thread_messages", lambda *args, **kwargs: (messages[0], "Plans", messages))
+
+    def move(message_id: str, target_mailbox: str, target_account: str | None = None) -> MoveRecord:
+        if message_id == "three":
+            raise MailBridgeError("Mail stopped answering.")
+        return MoveRecord(message_id=message_id, moved=True, target_mailbox=target_mailbox)
+
+    bridge = AppleMailBridge()
+    monkeypatch.setattr(bridge, "move_message", move)
+    result = tools.mail_archive_thread("one", bridge=bridge, settings=FULL_ACCESS)
+
+    assert result.error_code == "THREAD_ARCHIVE_FAILED"
+    assert "Mail stopped answering. Before that, 2 of the 3 messages moved to Archive." in result.message
+
+
+def test_a_new_draft_that_timed_out_may_exist(monkeypatch) -> None:
+    bridge = AppleMailBridge()
+
+    def time_out(script_name: str, args: list[str]) -> str:
+        raise MailScriptTimeoutError("timed out")
+
+    monkeypatch.setattr(bridge, "_run_script", time_out)
+    with pytest.raises(MailScriptTimeoutError) as error:
+        bridge.compose_draft(["ann@example.com"], None, None, "Hi", "Body", None, False)
+
+    assert "check the Drafts mailbox" in error.value.suggestion

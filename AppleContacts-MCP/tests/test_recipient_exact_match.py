@@ -220,3 +220,34 @@ def test_candidates_with_the_same_name_and_organization_show_what_differs(monkey
     assert "(contact_id: two, dana@two.example)" in error.value.message
     assert "(contact_id: three, phone ending 0133)" in error.value.message
     assert "Person four (contact_id: four)" in error.value.message
+
+
+def _named(monkeypatch, name: str, organization: str = "") -> AppleContactsBridge:
+    first, _, last = name.partition(" ")
+    person = contact_item("c1", phone="+1 555 010 0001") | {"name": name, "first_name": first, "last_name": last, "organization": organization}
+    bridge = bridge_with(monkeypatch, [person])
+    monkeypatch.setattr(bridge, "search_contacts", lambda query, limit: [bridge._normalize_summary(person)])
+    return bridge
+
+
+@pytest.mark.parametrize(
+    ("query", "name", "organization"),
+    [("Ann", "Joanna Lee", ""), ("Jon", "Jonathan Reyes", ""), ("Bright", "Dana Moreau", "Brightloom")],
+)
+def test_the_only_partial_match_is_refused_and_named(monkeypatch, query, name, organization) -> None:
+    with pytest.raises(ContactsBridgeError) as error:
+        _named(monkeypatch, name, organization).resolve_message_recipient(query)
+
+    assert error.value.error_code == "AMBIGUOUS_CONTACT"
+    assert f"The closest match is {name} (contact_id: c1)" in error.value.message
+
+
+@pytest.mark.parametrize(
+    ("query", "name", "organization"),
+    [
+        ("joanna", "Joanna Lee", ""), ("Lee, Joanna", "Joanna Lee", ""), ("Zoe", "Zoë Park", ""), ("Jean", "Jean-Luc Picard", ""),
+        ("O'Brien", "Miles O\u2019Brien", ""), ("Mary", "Mary Jane Watson", ""), ("Dana Brightloom", "Dana Moreau", "Brightloom"), ("Brightloom", "Dana Moreau", "Brightloom"),
+    ],
+)
+def test_whole_words_of_a_name_still_find_the_person(monkeypatch, query, name, organization) -> None:
+    assert _named(monkeypatch, name, organization).resolve_message_recipient(query).contact.name == name

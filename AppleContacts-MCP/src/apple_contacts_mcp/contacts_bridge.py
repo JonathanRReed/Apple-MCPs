@@ -89,6 +89,41 @@ def describe_candidates(query: str, contacts: list[ContactSummary]) -> str:
     return f"Multiple contacts matched '{query}': {'; '.join(listed)}{f'; and {extra} more' if extra else ''}."
 
 
+def _name_key(value: str) -> str:
+    # Accents are dropped from Latin letters only; in other scripts marks change the letter.
+    folded = re.sub(r"([a-z])[\u0300-\u036f]+", r"\1", unicodedata.normalize("NFKD", value.casefold()))
+    kept = "".join(
+        char
+        for char in unicodedata.normalize("NFC", folded)
+        if char.isalnum() or char.isspace() or char in "()" or (unicodedata.category(char) in {"Mn", "Mc"} and not "\ufe00" <= char <= "\ufe0f")
+    )
+    return " ".join(kept.split()) if any(char.isalnum() for char in kept) else ""
+
+
+def _name_words(*values: str) -> set[str]:
+    return {word for value in values for word in _name_key(re.sub(r"[,()]", " ", value)).split()}
+
+
+def refuse_partial_name(query: str, contact: ContactSummary) -> None:
+    """Raise unless the query uses whole words of the contact's name, or is its organization.
+
+    Contacts searches match inside words, so "Ann" finds Joanna. With nobody
+    else to choose from, a message meant for Ann would go to Joanna.
+    """
+    names = _name_words(contact.name, contact.first_name, contact.last_name, re.sub(r"[-'’./]", " ", contact.name))
+    words = _name_words(query)
+    organization = _name_words(contact.organization)
+    if (words & names and words <= names | organization) or (words and words == organization):
+        return
+    if query.strip().casefold() == contact.name.strip().casefold():
+        return
+    raise ContactsBridgeError(
+        "AMBIGUOUS_CONTACT",
+        f"No contact is called '{query.strip()}'. The closest match is {contact.name or 'an unnamed contact'} (contact_id: {contact.contact_id}).",
+        "If that is the right person, retry with their full name. If the request does not make that clear, ask the user.",
+    )
+
+
 class AppleContactsBridge:
     def __init__(self, scripts_dir: Path, *, helper_source: Path | None = None, helper_build_dir: Path | None = None, notes_via_contacts_app: bool = False) -> None:
         # Opt-in (APPLE_CONTACTS_MCP_NOTES): notes go through Contacts.app, which needs Automation permission.
@@ -191,10 +226,10 @@ class AppleContactsBridge:
         if "@" not in query_text and not is_phone_query:
             # The name search needs the query as one piece, so "Raman, Priya" and "Zoe" for "Zoë" miss.
             # Reading every contact through AppleScript is too slow for this (issue #32).
-            words = self._name_words(query)
+            words = _name_words(query)
             if not words or self.helper_source is None:
                 return []
-            named = [contact for contact in self._iter_all_contacts() if words <= self._name_words(contact.name, contact.organization)]
+            named = [contact for contact in self._iter_all_contacts() if words <= _name_words(contact.name, contact.organization)]
             return named[:bounded_limit]
         exact_matches: list[ContactSummary] = []
         partial_matches: list[ContactSummary] = []
@@ -211,6 +246,7 @@ class AppleContactsBridge:
         if channel not in {"phone", "email", "any"}:
             raise ContactsBridgeError("INVALID_INPUT", f"Unsupported channel '{channel}'.", "Use 'phone', 'email', or 'any'.")
         matches = self._exact_method_matches(query)
+        by_name = matches is None
         if matches is None:
             matches = self.search_contacts(query, limit=10)
         elif not matches and self._is_short_code(query) and self.search_contacts(query, limit=1):
@@ -231,6 +267,8 @@ class AppleContactsBridge:
             selected = exact_matches[0]
         elif len(matches) == 1:
             selected = matches[0]
+            if by_name:
+                refuse_partial_name(query, selected)
         else:
             raise self._ambiguous_contact(query, matches)
 
@@ -352,9 +390,9 @@ class AppleContactsBridge:
         }
 
         for contact in contacts:
-            full_name = self._normalize_name_key(contact.name) or self._normalize_name_key(f"{contact.first_name} {contact.last_name}")
+            full_name = _name_key(contact.name) or _name_key(f"{contact.first_name} {contact.last_name}")
             # A lone first or last name is not a full-name match; the word index below covers it.
-            one_part_name = bool(contact.first_name) != bool(contact.last_name) and full_name == self._normalize_name_key(contact.first_name or contact.last_name)
+            one_part_name = bool(contact.first_name) != bool(contact.last_name) and full_name == _name_key(contact.first_name or contact.last_name)
             if full_name and not one_part_name:
                 indexes["name"].setdefault(full_name, []).append((contact, DuplicateEvidence(kind="name", value=full_name)))
 
@@ -548,7 +586,16 @@ class AppleContactsBridge:
                 "Restore the AppleScript file and try again.",
             )
 
-        result = self._run_command(command, timeout)
+        try:
+            result = self._run_command(command, timeout)
+        except ContactsBridgeError as exc:
+            if exc.error_code == "HELPER_TIMEOUT" and script_name.startswith(("create_", "update_", "delete_")):
+                raise ContactsBridgeError(
+                    exc.error_code,
+                    f"{exc.message} The write outcome is unknown.",
+                    "If a macOS Contacts permission prompt is open, answer it. Look the contact up before retrying, or it may be saved twice.",
+                ) from exc
+            raise
         if result.returncode:
             raise self._map_script_error(result.stderr.strip() or result.stdout.strip())
 
@@ -853,23 +900,10 @@ class AppleContactsBridge:
             return normalize_email(value)
         return normalize_phone(value) or re.sub(r"\D+", "", value)
 
-    def _normalize_name_key(self, value: str) -> str:
-        # Accents are dropped from Latin letters only; in other scripts marks change the letter.
-        folded = re.sub(r"([a-z])[\u0300-\u036f]+", r"\1", unicodedata.normalize("NFKD", value.casefold()))
-        kept = "".join(
-            char
-            for char in unicodedata.normalize("NFC", folded)
-            if char.isalnum() or char.isspace() or char in "()" or (unicodedata.category(char) in {"Mn", "Mc"} and not "\ufe00" <= char <= "\ufe0f")
-        )
-        return " ".join(kept.split()) if any(char.isalnum() for char in kept) else ""
-
-    def _name_words(self, *values: str) -> set[str]:
-        return {word for value in values for word in self._normalize_name_key(re.sub(r"[,()]", " ", value)).split()}
-
     def _extract_name_tokens(self, contact: ContactSummary) -> set[str]:
         tokens: set[str] = set()
         for value in (contact.name, contact.first_name, contact.last_name):
-            normalized = self._normalize_name_key(value)
+            normalized = _name_key(value)
             if not normalized:
                 continue
             tokens.add(normalized)

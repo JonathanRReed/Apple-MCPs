@@ -19,7 +19,6 @@ from mcp import types
 from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.resolve import Elicit, Resolve
-from mcp.server.mcpserver.tools import Tool
 from mcp.types import Annotations, ToolAnnotations
 from pydantic import BaseModel, Field
 
@@ -273,6 +272,7 @@ from apple_maps_mcp.tools import (
 from apple_maps_mcp.tools import mcp as maps_server
 from apple_mcp_common.confirmation import ConfirmationError
 from apple_mcp_common.discovery import ToolSearchMetadata, install_search_first_discovery
+from apple_mcp_common.lazy_tools import LazyTool
 from apple_mcp_common.prompt_tools import render_messages
 from apple_mcp_common.runtime import client_answers_forms, mcp_log_level, notify_resource_updated, notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import untrusted_content_note
@@ -518,6 +518,7 @@ mcp = AppleToolsServer(
     env_prefix="APPLE_AGENT_MCP",
     instructions=SERVER_INSTRUCTIONS,
     version=load_settings().version,
+    schemas=Path(__file__).with_name("tool_schemas.json"),
 )
 
 
@@ -3822,11 +3823,11 @@ DELEGATED_DESCRIPTION_OVERRIDES = {
 }
 
 
-def standalone_tool(name: str) -> Tool:
+def standalone_tool(name: str) -> LazyTool:
     """Return the standalone server's registration for a delegated tool name."""
     server = STANDALONE_SERVERS[name.split("_", 1)[0]]
     tool = server._tool_manager.get_tool(name)
-    if tool is None:
+    if not isinstance(tool, LazyTool):
         raise LookupError(f"{name} is not registered on its standalone server")
     return tool
 
@@ -3843,12 +3844,8 @@ def _register_delegated_tool(tool_fn: FunctionType) -> None:
         structured_output=True,
     )
     registered = mcp._tool_manager.get_tool(name)
-    assert registered is not None
-    source_properties = source.parameters.get("properties", {})
-    for parameter, schema in registered.parameters.get("properties", {}).items():
-        description = source_properties.get(parameter, {}).get("description")
-        if description:
-            schema["description"] = description
+    assert isinstance(registered, LazyTool)
+    registered.described_by = source
 
 
 for tool_fn in UNIFIED_TOOL_FUNCTIONS:

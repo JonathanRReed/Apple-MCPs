@@ -1,5 +1,7 @@
 """Record every tool's name and a hash of its definition, so no tool changes by accident.
 
+This also writes the schemas that apple-tools-mcp lists, so that it does not build them at every start.
+
 After an intended change, update the snapshot and commit it:
 
     uv run python scripts/tool_snapshot.py
@@ -12,9 +14,11 @@ import hashlib
 import json
 from importlib import import_module
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "scripts" / "tool_snapshot.json"
+SCHEMAS = ROOT / "Apple-Tools-MCP" / "src" / "apple_agent_mcp" / "tool_schemas.json"
 UPDATE_COMMAND = "uv run python scripts/tool_snapshot.py"
 
 
@@ -33,6 +37,18 @@ def current_tools() -> dict[str, dict[str, str]]:
     return servers
 
 
+def current_schemas() -> str:
+    """The text of SCHEMAS, from tools built now: one line for each tool, so branches rarely conflict."""
+    tools: list[Any] = import_module("apple_agent_mcp.tools").mcp._tool_manager.list_tools()
+    lines = []
+    for tool in tools:
+        schemas = [tool.built.parameters, tool.built.output_schema]
+        lines.append(f"{json.dumps(tool.name)}: {json.dumps(schemas, separators=(',', ':'))}")
+    return "{\n" + ",\n".join(lines) + "\n}\n"
+
+
 if __name__ == "__main__":
+    SCHEMAS.write_text("{}\n")  # the server reads this file on import, and an old one could be broken
+    SCHEMAS.write_text(current_schemas())
     SNAPSHOT.write_text(json.dumps(current_tools(), indent=2) + "\n")
-    print(f"Updated {SNAPSHOT.relative_to(ROOT)}")
+    print(f"Updated {SNAPSHOT.relative_to(ROOT)} and {SCHEMAS.relative_to(ROOT)}")

@@ -39,12 +39,11 @@ SERVER_INSTRUCTIONS = (
     + untrusted_content_note("Contact names, notes and other fields")
 )
 
-_CONTACT_ID = "Contact id: the contact_id returned by contacts_search_contacts or contacts_list_contacts."
-_LOOKUP_QUERY = "A name, phone number, or email address to look up."
-_PHONES = "Phone numbers as {label, value} objects, e.g. {\"label\": \"mobile\", \"value\": \"+15551234567\"}."
-_EMAILS = "Email addresses as {label, value} objects, e.g. {\"label\": \"work\", \"value\": \"person@example.com\"}."
-_UNCHANGED = "Empty keeps the current value."
-_REPLACES = "When given, replaces all existing entries; [] removes them all. Omit to keep them."
+_CONTACT_ID = "From contacts_search_contacts."
+_LOOKUP_QUERY = "Name, phone number or email address."
+_PHONES = "Such as label mobile, value +15551234567."
+_EMAILS = "Such as label work, value person@example.com."
+_REPLACES = "Replaces the whole list, so include entries to keep; [] removes all."
 
 mcp = AppleMCPServer(
     "Apple Contacts",
@@ -112,7 +111,7 @@ def contacts_prepare_message_recipient_prompt() -> str:
 
 @mcp.tool(
     title="Contacts Health",
-    description="Report the active Apple Contacts MCP configuration.",
+    description="Report the Contacts server's settings and access.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -191,13 +190,13 @@ async def contacts_recheck_permissions(ctx: Context) -> HealthResponse:
 
 @mcp.tool(
     title="List Contacts",
-    description="List Apple Contacts entries.",
+    description="List contacts.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def contacts_list_contacts(
-    limit: Annotated[int, Field(description="Maximum number of contacts to return, from 1 to 100.")] = 100,
-    offset: Annotated[int, Field(description="Number of contacts to skip, for paging; 0 or more.")] = 0,
+    limit: Annotated[int, Field(description="Up to 100.")] = 100,
+    offset: Annotated[int, Field(description="For paging.")] = 0,
 ) -> ContactListResponse | ErrorResponse:
     try:
         if limit < 1:
@@ -219,13 +218,13 @@ def contacts_list_contacts(
 
 @mcp.tool(
     title="Search Contacts",
-    description="Search Apple Contacts by name, phone number, or email address.",
+    description="Search contacts by name, phone number or email address.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def contacts_search_contacts(
-    query: Annotated[str, Field(description=_LOOKUP_QUERY + " Must not be empty.")],
-    limit: Annotated[int, Field(description="Maximum number of matches to return; 1 or more, capped at 100.")] = 25,
+    query: Annotated[str, Field(description=_LOOKUP_QUERY)],
+    limit: Annotated[int, Field(description="Up to 100.")] = 25,
 ) -> ContactListResponse | ErrorResponse:
     try:
         if limit < 1:
@@ -243,13 +242,13 @@ def contacts_search_contacts(
 
 @mcp.tool(
     title="Get Contact",
-    description="Fetch full details for an Apple Contacts record by contact_id.",
+    description="Get one contact in full.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def contacts_get_contact(
     contact_id: Annotated[str, Field(description=_CONTACT_ID)],
-    include_note: Annotated[bool, Field(description="Read the note through Contacts.app if APPLE_CONTACTS_MCP_NOTES is enabled.")] = True,
+    include_note: Annotated[bool, Field(description="Needs APPLE_CONTACTS_MCP_NOTES.")] = True,
 ) -> ContactResponse | ErrorResponse:
     try:
         ensure_action_allowed("contacts_get_contact")
@@ -288,13 +287,13 @@ def contacts_lookup_handles(handles: list[str]) -> HandleLookupResponse | ErrorR
 
 @mcp.tool(
     title="Resolve Message Recipient",
-    description="Resolve a contact into a message-ready phone number or email address.",
+    description="Find the phone number or email address for messaging a person.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def contacts_resolve_message_recipient(
-    query: Annotated[str, Field(description=_LOOKUP_QUERY + " Several matches return AMBIGUOUS_CONTACT; then pick a contact_id with contacts_search_contacts.")],
-    channel: Annotated[str, Field(description="Which contact method to return: phone, email, or any.")] = "phone",
+    query: Annotated[str, Field(description=_LOOKUP_QUERY + " If several people match, choose one with contacts_search_contacts.")],
+    channel: Annotated[str, Field(description="phone, email or any.")] = "phone",
 ) -> ResolvedRecipientResponse | ErrorResponse:
     try:
         ensure_action_allowed("contacts_resolve_message_recipient")
@@ -307,12 +306,12 @@ def contacts_resolve_message_recipient(
 
 @mcp.tool(
     title="Find Duplicate Contacts",
-    description="Find likely duplicate Apple Contacts records using names, nicknames, phone numbers, and email addresses.",
+    description="Find likely duplicate contacts by name, nickname, phone number and email address.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def contacts_find_duplicates(
-    limit: Annotated[int | None, Field(description="Maximum number of groups to return, strongest matches first; omit for all.")] = None,
+    limit: Annotated[int | None, Field(description="Most groups to return, strongest matches first. Omit for all.")] = None,
 ) -> DuplicateContactListResponse | ErrorResponse:
     if limit is not None and limit < 1:
         return _error_response("INVALID_INPUT", "limit must be greater than zero", "Provide a positive limit, or omit it.")
@@ -329,12 +328,12 @@ def contacts_find_duplicates(
 
 @mcp.tool(
     title="Suggest Merge Candidates",
-    description="Return likely duplicate Apple Contacts groups that are strong candidates for cleanup review.",
+    description="List the likely duplicate contacts most worth merging, for the user to review.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def contacts_suggest_merge_candidates(
-    query: Annotated[str | None, Field(description="Only groups whose names or matching phone/email contain this text; omit for all.")] = None,
+    query: Annotated[str | None, Field(description="Text in a name or in the matching phone number or email address. Omit for all.")] = None,
 ) -> DuplicateContactListResponse | ErrorResponse:
     try:
         ensure_action_allowed("contacts_suggest_merge_candidates")
@@ -348,17 +347,17 @@ def contacts_suggest_merge_candidates(
 
 @mcp.tool(
     title="Create Contact",
-    description="Create a new contact in Apple Contacts with a first name (required) and optional last name, organization, and note.",
+    description="Create a contact.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def contacts_create_contact(
-    first_name: Annotated[str, Field(description="Given name of the new contact.")],
+    first_name: Annotated[str, Field(description="Given name.")],
     last_name: Annotated[str, Field(description="Family name.")] = "",
     organization: Annotated[str, Field(description="Company or organization.")] = "",
     phones: Annotated[list[ContactMethod] | None, Field(description=_PHONES)] = None,
     emails: Annotated[list[ContactMethod] | None, Field(description=_EMAILS)] = None,
-    note: Annotated[str, Field(description="Free-text note stored on the contact.")] = "",
+    note: Annotated[str, Field(description="Free text.")] = "",
 ) -> CreateContactResponse | ErrorResponse:
     try:
         ensure_action_allowed("contacts_create_contact")
@@ -378,18 +377,18 @@ def contacts_create_contact(
 
 @mcp.tool(
     title="Update Contact",
-    description="Update an existing contact's information. Only the fields you provide will be changed.",
+    description="Change a contact's name, phone numbers, email addresses or note. Fields you omit or leave empty stay as they are.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def contacts_update_contact(
     contact_id: Annotated[str, Field(description=_CONTACT_ID)],
-    first_name: Annotated[str, Field(description="New given name. " + _UNCHANGED)] = "",
-    last_name: Annotated[str, Field(description="New family name. " + _UNCHANGED)] = "",
-    organization: Annotated[str, Field(description="New company or organization. " + _UNCHANGED)] = "",
-    phones: Annotated[list[ContactMethod] | None, Field(description=_PHONES + " " + _REPLACES)] = None,
-    emails: Annotated[list[ContactMethod] | None, Field(description=_EMAILS + " " + _REPLACES)] = None,
-    note: Annotated[str, Field(description="New note, replacing the current one. " + _UNCHANGED)] = "",
+    first_name: Annotated[str, Field(description="Given name.")] = "",
+    last_name: Annotated[str, Field(description="Family name.")] = "",
+    organization: Annotated[str, Field(description="Company or organization.")] = "",
+    phones: Annotated[list[ContactMethod] | None, Field(description=_REPLACES)] = None,
+    emails: Annotated[list[ContactMethod] | None, Field(description=_REPLACES)] = None,
+    note: Annotated[str, Field(description="New note, replacing the old one.")] = "",
 ) -> ContactResponse | ErrorResponse:
     try:
         ensure_action_allowed("contacts_update_contact")
@@ -411,11 +410,11 @@ def contacts_update_contact(
 
 @mcp.tool(
     title="Delete Contact",
-    description="Permanently delete a contact by contact_id. Requires full_access safety mode.",
+    description="Permanently delete a contact.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def contacts_delete_contact(contact_id: Annotated[str, Field(description=_CONTACT_ID + " Deletion is permanent.")]) -> DeleteContactResponse | ErrorResponse:
+def contacts_delete_contact(contact_id: Annotated[str, Field(description=_CONTACT_ID)]) -> DeleteContactResponse | ErrorResponse:
     try:
         ensure_action_allowed("contacts_delete_contact")
         return _bridge().delete_contact(contact_id)

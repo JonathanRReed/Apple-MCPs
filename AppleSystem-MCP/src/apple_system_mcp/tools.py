@@ -41,34 +41,10 @@ from apple_system_mcp.models import (
 from apple_system_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed
 from apple_system_mcp.system_bridge import LaunchTarget, SettingMutation, SystemBridge, SystemBridgeError, build_bridge
 
-_GUI_REQUIREMENT = (
-    " Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id "
-    "naming a running app whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS "
-    "(comma-separated bundle ids; off while empty). Actions never target the frontmost app implicitly. "
-    "Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
-)
-_OPEN_REQUIREMENT = (
-    " Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id "
-    "whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS "
-    "(comma-separated bundle ids; off while empty). "
-    "Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
-)
-_GUI_INPUT_APPLICATION_DESCRIPTION = (
-    "Name of a running application to target, for example TextEdit. Provide application or bundle_id; "
-    "the app's bundle id must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
-)
-_GUI_INPUT_BUNDLE_ID_DESCRIPTION = (
-    "Bundle identifier of a running application to target, for example com.apple.TextEdit. Takes precedence over application. "
-    "Provide application or bundle_id; it must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
-)
-_OPEN_APPLICATION_DESCRIPTION = (
-    "Application name to open, for example Safari. Provide application or bundle_id; "
-    "the app's bundle id must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
-)
-_OPEN_BUNDLE_ID_DESCRIPTION = (
-    "Application bundle identifier to open, for example com.apple.Safari. Takes precedence over application. "
-    "Provide application or bundle_id; it must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
-)
+_OPEN_REQUIREMENT = " Works only in apps the user allowed."
+_GUI_REQUIREMENT = " Last resort." + _OPEN_REQUIREMENT
+_APPLICATION_DESCRIPTION = "App name, or pass bundle_id."
+_BUNDLE_ID_DESCRIPTION = "Such as com.apple.TextEdit."
 
 SERVER_INSTRUCTIONS = (
     "Use this server for macOS system context and control. "
@@ -157,12 +133,12 @@ def _setting_mutation_response(section: str, setting: str, payload: SettingMutat
 
 @mcp.tool(
     title="About This Mac and device lookup",
-    description="Read this Mac's model, chip, memory and macOS version. A serial number searches the configured local Apple device inventory and this Mac only. No online lookup.",
+    description="Read this Mac's model, chip, memory and macOS version, or look a serial number up in the user's device list. Not online.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 async def system_get_device_info(
-    serial_number: Annotated[str | None, Field(description="Omit for About This Mac. Supply a serial only for a local device match.")] = None,
+    serial_number: Annotated[str | None, Field(description="Omit for this Mac.")] = None,
 ) -> DeviceInfoResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_get_device_info")
@@ -238,7 +214,7 @@ def system_capture_context_prompt() -> str:
 
 @mcp.tool(
     title="System Health",
-    description="Report the active Apple System MCP configuration.",
+    description="Report the System server's settings.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -333,7 +309,7 @@ def system_permission_guide() -> dict[str, object]:
 
 @mcp.tool(
     title="System Status",
-    description="Return current battery, frontmost app, and running app count.",
+    description="Get the battery, frontmost app and number of running apps.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -355,7 +331,7 @@ def system_status() -> StatusResponse | ErrorResponse:
 
 @mcp.tool(
     title="Get Battery",
-    description="Get the current battery state from macOS.",
+    description="Get the battery level and state.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -369,7 +345,7 @@ def system_get_battery() -> dict[str, object] | ErrorResponse:
 
 @mcp.tool(
     title="Get Frontmost App",
-    description="Get the name of the current frontmost application.",
+    description="Get the frontmost app.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -384,7 +360,7 @@ def system_get_frontmost_app() -> dict[str, object] | ErrorResponse:
 
 @mcp.tool(
     title="List Running Apps",
-    description="List currently running foreground applications.",
+    description="List the running apps.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -399,7 +375,7 @@ def system_list_running_apps() -> RunningAppsResponse | ErrorResponse:
 
 @mcp.tool(
     title="Get Clipboard",
-    description="Read the current text clipboard contents.",
+    description="Read the text on the clipboard.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -413,7 +389,7 @@ def system_get_clipboard() -> ClipboardResponse | ErrorResponse:
 
 @mcp.tool(
     title="List Settings Domains",
-    description="List the common macOS preference domains exposed by Apple System MCP.",
+    description="List common preference domains.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -428,7 +404,7 @@ def system_list_settings_domains() -> SettingsDomainsResponse | ErrorResponse:
 
 @mcp.tool(
     title="Get Appearance Settings",
-    description="Read current macOS appearance settings such as light or dark mode and accent color.",
+    description="Read appearance settings, such as light or dark mode and accent color.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -442,7 +418,7 @@ def system_get_appearance_settings() -> SettingsSectionResponse | ErrorResponse:
 
 @mcp.tool(
     title="Get Accessibility Settings",
-    description="Read common macOS accessibility settings such as reduce motion and increase contrast.",
+    description="Read accessibility settings, such as reduce motion and increase contrast.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -456,7 +432,7 @@ def system_get_accessibility_settings() -> SettingsSectionResponse | ErrorRespon
 
 @mcp.tool(
     title="Get Dock Settings",
-    description="Read common macOS Dock settings such as autohide, magnification, and orientation.",
+    description="Read Dock settings, such as autohide, magnification and orientation.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -470,7 +446,7 @@ def system_get_dock_settings() -> SettingsSectionResponse | ErrorResponse:
 
 @mcp.tool(
     title="Get Finder Settings",
-    description="Read common macOS Finder settings such as path bar, status bar, and preferred view style.",
+    description="Read Finder settings, such as path bar, status bar and view style.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -484,7 +460,7 @@ def system_get_finder_settings() -> SettingsSectionResponse | ErrorResponse:
 
 @mcp.tool(
     title="Get Settings Snapshot",
-    description="Return a combined read-only snapshot of appearance, accessibility, Dock, and Finder settings.",
+    description="Read appearance, accessibility, Dock and Finder settings together.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -504,7 +480,7 @@ def system_get_settings_snapshot() -> SettingsSnapshotResponse | ErrorResponse:
 
 @mcp.tool(
     title="Get Focus Status",
-    description="Return truthful Focus support metadata and the best available current Focus state.",
+    description="Report that the current Focus is unknown: macOS does not share it with this server.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -518,7 +494,7 @@ def system_get_focus_status() -> FocusStatusResponse | ErrorResponse:
 
 @mcp.tool(
     title="Get System Context Snapshot",
-    description="Return a richer macOS context snapshot, including battery, frontmost app, and Focus metadata.",
+    description="Get the battery and frontmost app together. The Focus state is always unknown.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -532,13 +508,13 @@ def system_get_context_snapshot() -> SystemContextResponse | ErrorResponse:
 
 @mcp.tool(
     title="Read Preference Domain",
-    description="Read a macOS preference domain through defaults export. Binary values and values whose key looks like a secret are redacted; redacted_count says how many.",
+    description="Read a macOS preference domain. Binary and secret-looking values are redacted.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def system_read_preference_domain(
-    domain: Annotated[str, Field(description="Preference domain name, for example com.apple.finder or NSGlobalDomain (-g also works). File paths and command options are rejected.")],
-    current_host: Annotated[bool, Field(description="True to read the per-host (defaults -currentHost) variant of the domain.")] = False,
+    domain: Annotated[str, Field(description="Domain name, such as com.apple.finder or NSGlobalDomain. Not a file path.")],
+    current_host: Annotated[bool, Field(description="True for this Mac's own (per-host) values.")] = False,
 ) -> PreferenceDomainResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_read_preference_domain")
@@ -550,11 +526,11 @@ def system_read_preference_domain(
 
 @mcp.tool(
     title="Set Appearance Mode",
-    description="Set macOS appearance mode to light or dark.",
+    description="Switch macOS to light or dark mode.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def system_set_appearance_mode(mode: Annotated[str, Field(description="light or dark (case-insensitive).")]) -> SettingMutationResponse | ErrorResponse:
+def system_set_appearance_mode(mode: Annotated[str, Field(description="light or dark.")]) -> SettingMutationResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_set_appearance_mode")
         return _setting_mutation_response("appearance", "mode", _bridge().set_appearance_mode(mode))
@@ -564,11 +540,11 @@ def system_set_appearance_mode(mode: Annotated[str, Field(description="light or 
 
 @mcp.tool(
     title="Set Show All Extensions",
-    description="Show or hide filename extensions in macOS.",
+    description="Show or hide filename extensions in Finder.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def system_set_show_all_extensions(enabled: Annotated[bool, Field(description="True to show all filename extensions in Finder, false to hide them.")]) -> SettingMutationResponse | ErrorResponse:
+def system_set_show_all_extensions(enabled: Annotated[bool, Field(description="True to show.")]) -> SettingMutationResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_set_show_all_extensions")
         return _setting_mutation_response("appearance", "show_all_extensions", _bridge().set_show_all_extensions(enabled))
@@ -582,7 +558,7 @@ def system_set_show_all_extensions(enabled: Annotated[bool, Field(description="T
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def system_set_show_hidden_files(enabled: Annotated[bool, Field(description="True to show hidden files in Finder, false to hide them.")]) -> SettingMutationResponse | ErrorResponse:
+def system_set_show_hidden_files(enabled: Annotated[bool, Field(description="True to show.")]) -> SettingMutationResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_set_show_hidden_files")
         return _setting_mutation_response("finder", "show_hidden_files", _bridge().set_show_hidden_files(enabled))
@@ -596,7 +572,7 @@ def system_set_show_hidden_files(enabled: Annotated[bool, Field(description="Tru
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def system_set_finder_path_bar(enabled: Annotated[bool, Field(description="True to show the Finder path bar, false to hide it.")]) -> SettingMutationResponse | ErrorResponse:
+def system_set_finder_path_bar(enabled: Annotated[bool, Field(description="True to show.")]) -> SettingMutationResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_set_finder_path_bar")
         return _setting_mutation_response("finder", "show_path_bar", _bridge().set_finder_path_bar(enabled))
@@ -610,7 +586,7 @@ def system_set_finder_path_bar(enabled: Annotated[bool, Field(description="True 
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def system_set_finder_status_bar(enabled: Annotated[bool, Field(description="True to show the Finder status bar, false to hide it.")]) -> SettingMutationResponse | ErrorResponse:
+def system_set_finder_status_bar(enabled: Annotated[bool, Field(description="True to show.")]) -> SettingMutationResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_set_finder_status_bar")
         return _setting_mutation_response("finder", "show_status_bar", _bridge().set_finder_status_bar(enabled))
@@ -620,11 +596,11 @@ def system_set_finder_status_bar(enabled: Annotated[bool, Field(description="Tru
 
 @mcp.tool(
     title="Set Dock Autohide",
-    description="Enable or disable Dock autohide.",
+    description="Turn automatic hiding of the Dock on or off.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def system_set_dock_autohide(enabled: Annotated[bool, Field(description="True to hide the Dock automatically, false to keep it visible.")]) -> SettingMutationResponse | ErrorResponse:
+def system_set_dock_autohide(enabled: Annotated[bool, Field(description="True to hide the Dock automatically.")]) -> SettingMutationResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_set_dock_autohide")
         return _setting_mutation_response("dock", "autohide", _bridge().set_dock_autohide(enabled))
@@ -634,11 +610,11 @@ def system_set_dock_autohide(enabled: Annotated[bool, Field(description="True to
 
 @mcp.tool(
     title="Set Dock Show Recents",
-    description="Enable or disable recent applications in the Dock.",
+    description="Show or hide recent apps in the Dock.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def system_set_dock_show_recents(enabled: Annotated[bool, Field(description="True to show recent apps in the Dock, false to hide them.")]) -> SettingMutationResponse | ErrorResponse:
+def system_set_dock_show_recents(enabled: Annotated[bool, Field(description="True to show.")]) -> SettingMutationResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_set_dock_show_recents")
         return _setting_mutation_response("dock", "show_recents", _bridge().set_dock_show_recents(enabled))
@@ -648,11 +624,11 @@ def system_set_dock_show_recents(enabled: Annotated[bool, Field(description="Tru
 
 @mcp.tool(
     title="Set Reduce Motion",
-    description="Enable or disable macOS reduce motion accessibility mode.",
+    description="Turn Reduce Motion on or off.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def system_set_reduce_motion(enabled: Annotated[bool, Field(description="True to turn on Reduce Motion, false to turn it off.")]) -> SettingMutationResponse | ErrorResponse:
+def system_set_reduce_motion(enabled: Annotated[bool, Field(description="True for on.")]) -> SettingMutationResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_set_reduce_motion")
         return _setting_mutation_response("accessibility", "reduce_motion", _bridge().set_reduce_motion(enabled))
@@ -662,11 +638,11 @@ def system_set_reduce_motion(enabled: Annotated[bool, Field(description="True to
 
 @mcp.tool(
     title="Set Increase Contrast",
-    description="Enable or disable macOS increase contrast accessibility mode.",
+    description="Turn Increase Contrast on or off.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def system_set_increase_contrast(enabled: Annotated[bool, Field(description="True to turn on Increase Contrast, false to turn it off.")]) -> SettingMutationResponse | ErrorResponse:
+def system_set_increase_contrast(enabled: Annotated[bool, Field(description="True for on.")]) -> SettingMutationResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_set_increase_contrast")
         return _setting_mutation_response("accessibility", "increase_contrast", _bridge().set_increase_contrast(enabled))
@@ -676,11 +652,11 @@ def system_set_increase_contrast(enabled: Annotated[bool, Field(description="Tru
 
 @mcp.tool(
     title="Set Reduce Transparency",
-    description="Enable or disable macOS reduce transparency accessibility mode.",
+    description="Turn Reduce Transparency on or off.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def system_set_reduce_transparency(enabled: Annotated[bool, Field(description="True to turn on Reduce Transparency, false to turn it off.")]) -> SettingMutationResponse | ErrorResponse:
+def system_set_reduce_transparency(enabled: Annotated[bool, Field(description="True for on.")]) -> SettingMutationResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_set_reduce_transparency")
         return _setting_mutation_response("accessibility", "reduce_transparency", _bridge().set_reduce_transparency(enabled))
@@ -690,13 +666,13 @@ def system_set_reduce_transparency(enabled: Annotated[bool, Field(description="T
 
 @mcp.tool(
     title="List Menu Bar Items",
-    description="List the top-level menu bar items for a named allow-listed application. This is a GUI fallback tool." + _GUI_REQUIREMENT,
+    description="List an app's menu bar items." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True, open_world_hint=True),
     structured_output=True,
 )
 def system_gui_list_menu_bar_items(
-    application: Annotated[str | None, Field(description=_GUI_INPUT_APPLICATION_DESCRIPTION)] = None,
-    bundle_id: Annotated[str | None, Field(description=_GUI_INPUT_BUNDLE_ID_DESCRIPTION)] = None,
+    application: Annotated[str | None, Field(description=_APPLICATION_DESCRIPTION)] = None,
+    bundle_id: Annotated[str | None, Field(description=_BUNDLE_ID_DESCRIPTION)] = None,
 ) -> GuiMenuItemsResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_list_menu_bar_items")
@@ -728,14 +704,14 @@ def system_gui_list_menu_bar_items(
 
 @mcp.tool(
     title="Click Menu Path",
-    description="Click a menu path in a named application, for example ['File', 'New Window']. This is a GUI fallback tool." + _GUI_REQUIREMENT,
+    description="Click a menu item in an app." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def system_gui_click_menu_path(
-    menu_path: Annotated[list[str], Field(description="Menu titles from the menu bar item down to the item to click, at least two entries, for example [\"File\", \"New Window\"]. Titles must match exactly.")],
-    application: Annotated[str | None, Field(description=_GUI_INPUT_APPLICATION_DESCRIPTION)] = None,
-    bundle_id: Annotated[str | None, Field(description=_GUI_INPUT_BUNDLE_ID_DESCRIPTION)] = None,
+    menu_path: Annotated[list[str], Field(description='Exact menu titles from the menu bar down, such as ["File", "New Window"].')],
+    application: Annotated[str | None, Field(description=_APPLICATION_DESCRIPTION)] = None,
+    bundle_id: Annotated[str | None, Field(description=_BUNDLE_ID_DESCRIPTION)] = None,
 ) -> GuiActionResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_click_menu_path")
@@ -772,15 +748,15 @@ def system_gui_click_menu_path(
 
 @mcp.tool(
     title="Press Keys",
-    description="Press a key or key chord in a named application. This is a GUI fallback tool." + _GUI_REQUIREMENT,
+    description="Press a key or key combination in an app." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def system_gui_press_keys(
-    key: Annotated[str, Field(description="A printable character such as n, or a special key: return, enter, tab, space, escape, delete, forward_delete, left, right, up, down.")],
-    modifiers: Annotated[list[str] | None, Field(description="Modifier keys held during the press: command, control, option, shift. Omit for none.")] = None,
-    application: Annotated[str | None, Field(description=_GUI_INPUT_APPLICATION_DESCRIPTION)] = None,
-    bundle_id: Annotated[str | None, Field(description=_GUI_INPUT_BUNDLE_ID_DESCRIPTION)] = None,
+    key: Annotated[str, Field(description="A character such as n, or return, enter, tab, space, escape, delete, forward_delete, left, right, up or down.")],
+    modifiers: Annotated[list[str] | None, Field(description="Any of command, control, option and shift.")] = None,
+    application: Annotated[str | None, Field(description=_APPLICATION_DESCRIPTION)] = None,
+    bundle_id: Annotated[str | None, Field(description=_BUNDLE_ID_DESCRIPTION)] = None,
 ) -> GuiActionResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_press_keys")
@@ -824,14 +800,14 @@ def system_gui_press_keys(
 
 @mcp.tool(
     title="Type Text",
-    description="Type text into the focused control of a named application. This is a GUI fallback tool." + _GUI_REQUIREMENT,
+    description="Type text where the cursor is in an app." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def system_gui_type_text(
-    text: Annotated[str, Field(description="Text typed as keystrokes into the focused control of the target application.")],
-    application: Annotated[str | None, Field(description=_GUI_INPUT_APPLICATION_DESCRIPTION)] = None,
-    bundle_id: Annotated[str | None, Field(description=_GUI_INPUT_BUNDLE_ID_DESCRIPTION)] = None,
+    text: Annotated[str, Field(description="Text to type.")],
+    application: Annotated[str | None, Field(description=_APPLICATION_DESCRIPTION)] = None,
+    bundle_id: Annotated[str | None, Field(description=_BUNDLE_ID_DESCRIPTION)] = None,
 ) -> GuiActionResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_type_text")
@@ -866,16 +842,16 @@ def system_gui_type_text(
 
 @mcp.tool(
     title="Click Button",
-    description="Click a named button in the front window of a named application. This is a GUI fallback tool." + _GUI_REQUIREMENT,
+    description="Click a button in an app's front window." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def system_gui_click_button(
-    label: Annotated[str | None, Field(description="Exact button name in the front window. Provide label or description.")] = None,
-    description: Annotated[str | None, Field(description="Accessibility description of the button, used when label is omitted.")] = None,
-    index: Annotated[int, Field(description="Which matching button to click when several match, starting at 1.")] = 1,
-    application: Annotated[str | None, Field(description=_GUI_INPUT_APPLICATION_DESCRIPTION)] = None,
-    bundle_id: Annotated[str | None, Field(description=_GUI_INPUT_BUNDLE_ID_DESCRIPTION)] = None,
+    label: Annotated[str | None, Field(description="Exact button name. Pass this or description.")] = None,
+    description: Annotated[str | None, Field(description="Accessibility description, used when label is omitted.")] = None,
+    index: Annotated[int, Field(description="Which one to click when several match, from 1.")] = 1,
+    application: Annotated[str | None, Field(description=_APPLICATION_DESCRIPTION)] = None,
+    bundle_id: Annotated[str | None, Field(description=_BUNDLE_ID_DESCRIPTION)] = None,
 ) -> GuiActionResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_click_button")
@@ -922,16 +898,16 @@ def system_gui_click_button(
 
 @mcp.tool(
     title="Choose Pop-Up Value",
-    description="Choose a value from a named pop-up button in the front window of a named application. This is a GUI fallback tool." + _GUI_REQUIREMENT,
+    description="Choose a value in a pop-up menu in an app's front window." + _GUI_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def system_gui_choose_popup_value(
-    label: Annotated[str | None, Field(description="Exact name of the pop-up button in the front window, or null to match by description.")],
-    value: Annotated[str, Field(description="Exact title of the menu item to choose from the pop-up.")],
-    description: Annotated[str | None, Field(description="Accessibility description of the pop-up button, used when label is null.")] = None,
-    application: Annotated[str | None, Field(description=_GUI_INPUT_APPLICATION_DESCRIPTION)] = None,
-    bundle_id: Annotated[str | None, Field(description=_GUI_INPUT_BUNDLE_ID_DESCRIPTION)] = None,
+    label: Annotated[str | None, Field(description="Exact pop-up name, or null to use description.")],
+    value: Annotated[str, Field(description="Exact title of the item to choose.")],
+    description: Annotated[str | None, Field(description="Accessibility description, used when label is null.")] = None,
+    application: Annotated[str | None, Field(description=_APPLICATION_DESCRIPTION)] = None,
+    bundle_id: Annotated[str | None, Field(description=_BUNDLE_ID_DESCRIPTION)] = None,
 ) -> GuiActionResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_gui_choose_popup_value")
@@ -977,11 +953,11 @@ def system_gui_choose_popup_value(
 
 @mcp.tool(
     title="Set Clipboard",
-    description="Write text into the macOS clipboard.",
+    description="Put text on the clipboard, replacing what is there.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def system_set_clipboard(text: Annotated[str, Field(description="Text to place on the clipboard; replaces the current clipboard contents.")]) -> ClipboardResponse | ErrorResponse:
+def system_set_clipboard(text: Annotated[str, Field(description="Text.")]) -> ClipboardResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_set_clipboard")
         _bridge().set_clipboard(text)
@@ -992,14 +968,14 @@ def system_set_clipboard(text: Annotated[str, Field(description="Text to place o
 
 @mcp.tool(
     title="Show Notification",
-    description="Display a local macOS notification.",
+    description="Show a notification on this Mac.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def system_show_notification(
-    title: Annotated[str, Field(description="Notification title.")],
-    body: Annotated[str, Field(description="Main notification text.")],
-    subtitle: Annotated[str | None, Field(description="Optional line shown under the title.")] = None,
+    title: Annotated[str, Field(description="Title.")],
+    body: Annotated[str, Field(description="Main text.")],
+    subtitle: Annotated[str | None, Field(description="Line under the title.")] = None,
 ) -> NotificationResponse | ErrorResponse:
     try:
         ensure_action_allowed("system_show_notification")
@@ -1028,13 +1004,13 @@ def _open_application_sync(application: str | None = None, bundle_id: str | None
 
 @mcp.tool(
     title="Open Application",
-    description="Open an allow-listed application by name or bundle identifier on macOS." + _OPEN_REQUIREMENT,
+    description="Open an app." + _OPEN_REQUIREMENT,
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 async def system_open_application(
-    application: Annotated[str | None, Field(description=_OPEN_APPLICATION_DESCRIPTION)] = None,
-    bundle_id: Annotated[str | None, Field(description=_OPEN_BUNDLE_ID_DESCRIPTION)] = None,
+    application: Annotated[str | None, Field(description=_APPLICATION_DESCRIPTION)] = None,
+    bundle_id: Annotated[str | None, Field(description=_BUNDLE_ID_DESCRIPTION)] = None,
     ctx: Context | None = None,
 ) -> OpenAppResponse | ErrorResponse:
     try:

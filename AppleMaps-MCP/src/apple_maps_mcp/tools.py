@@ -20,9 +20,9 @@ SERVER_INSTRUCTIONS = (
     "Search here when the user wants to find a place, estimate travel time, build an Apple Maps link, or open directions in Apple Maps."
 )
 
-_TRANSPORT_DESCRIPTION = "Travel mode: driving, walking or transit. Any other value is treated as driving."
-_PLACE_DESCRIPTION = "Place name, address or point of interest, as you would type it into Apple Maps."
-_LINK_ORIGIN_DESCRIPTION = "Optional starting place name or address. Omit to start from the user's current location in Maps."
+_TRANSPORT_DESCRIPTION = "driving, walking or transit."
+_PLACE_DESCRIPTION = "Place name or address."
+_LINK_ORIGIN_DESCRIPTION = "Omit for the user's current location."
 # `open` hands the URL to Maps and returns at once; this only bounds a stalled launch.
 _OPEN_TIMEOUT_SECONDS = 15
 
@@ -78,7 +78,7 @@ def maps_plan_route_prompt() -> str:
 
 @mcp.tool(
     title="Maps Health",
-    description="Report the active Apple Maps MCP configuration.",
+    description="Report the Maps server's settings.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -125,13 +125,13 @@ def maps_permission_guide() -> dict[str, object]:
 
 @mcp.tool(
     title="Search Places",
-    description="Search Apple Maps for matching places.",
+    description="Search Apple Maps for places.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True),
     structured_output=True,
 )
 def maps_search_places(
-    query: Annotated[str, Field(description="What to search for, such as a business name, category (\"coffee near Union Square\") or address.")],
-    limit: Annotated[int, Field(description="Maximum number of places to return.")] = 5,
+    query: Annotated[str, Field(description="Business name, category such as coffee near Union Square, or address.")],
+    limit: Annotated[int, Field(description="Maximum.")] = 5,
 ) -> PlaceSearchResponse | ErrorResponse:
     try:
         payload = _bridge().search_places(query=query, limit=limit)
@@ -143,13 +143,13 @@ def maps_search_places(
 
 @mcp.tool(
     title="Get Directions",
-    description="Get the distance and travel time between two places in Apple Maps. For transit it cannot give the lines or stops: open maps_url for those.",
+    description="Get the distance and travel time between two places. For transit lines and stops, open maps_url.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True),
     structured_output=True,
 )
 def maps_get_directions(
-    origin: Annotated[str, Field(description="Starting place name or address; the first Apple Maps match is used. Maps does not know where the user is or lives: \"home\" finds a business of that name.")],
-    destination: Annotated[str, Field(description="Destination place name or address; the first Apple Maps match is used.")],
+    origin: Annotated[str, Field(description='Place name or address. Maps does not know where the user is or lives: "home" finds a business of that name.')],
+    destination: Annotated[str, Field(description="Place name or address.")],
     transport: Annotated[str, Field(description=_TRANSPORT_DESCRIPTION)] = "driving",
 ) -> DirectionsResponse | ErrorResponse:
     try:
@@ -169,7 +169,7 @@ def maps_get_directions(
 
 @mcp.tool(
     title="Build Maps Link",
-    description="Build an Apple Maps URL for a destination or route.",
+    description="Build an Apple Maps link to a place or route.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -183,7 +183,7 @@ def maps_build_maps_link(
 
 @mcp.tool(
     title="Open Directions In Maps",
-    description="Open directions in the Apple Maps app.",
+    description="Open directions in the Maps app.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )

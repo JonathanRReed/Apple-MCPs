@@ -39,17 +39,16 @@ SERVER_INSTRUCTIONS = (
     + untrusted_content_note("Reminder titles and notes")
 )
 
-_LIST_ID_DESCRIPTION = "Reminder list ID returned by reminders_list_lists; pass it unchanged."
-_LIST_DESCRIPTION = "Reminder list, by name or by list_id from reminders_list_lists."
-_REMINDER_ID_DESCRIPTION = "Reminder ID returned by reminders_list_reminders or reminders_get_reminder; pass it unchanged."
-_DATE_FORMAT = "ISO 8601 datetime such as 2026-10-22T09:00:00-05:00, or a date YYYY-MM-DD; without an offset the Mac's local time zone is used."
-_DUE_DATE_DESCRIPTION = f"When the reminder is due. {_DATE_FORMAT}"
-_DUE_ALL_DAY_DESCRIPTION = "True to keep only the date of due_date (no due time)."
-_REMIND_AT_DESCRIPTION = f"When to show a notification; sets the reminder's single alert. {_DATE_FORMAT}"
-_PRIORITY_DESCRIPTION = "Apple Reminders priority: 0 none, 1 high, 5 medium, 9 low."
-_TAGS_DESCRIPTION = "Tags appended to the notes as #hashtags (leading # optional)."
-_PARENT_DESCRIPTION = "Not supported: subtasks are unavailable through public APIs, so any value returns SUBTASKS_UNSUPPORTED. Omit it."
-_OMIT_UNCHANGED = "Omit to leave unchanged."
+_LIST_ID_DESCRIPTION = "From reminders_list_lists."
+_LIST_DESCRIPTION = "List name, or list_id from reminders_list_lists."
+_REMINDER_ID_DESCRIPTION = "From reminders_list_reminders."
+_DATE_FORMAT = "ISO 8601, such as 2026-10-22T09:00:00-05:00, or a date alone. No offset means the Mac's time zone."
+_DUE_DATE_DESCRIPTION = f"When it is due. {_DATE_FORMAT}"
+_DUE_ALL_DAY_DESCRIPTION = "True to drop the time from due_date."
+_REMIND_AT_DESCRIPTION = "When to notify the user, in the same format."
+_PRIORITY_DESCRIPTION = "0 none, 1 high, 5 medium, 9 low."
+_TAGS_DESCRIPTION = "Added to the notes as #hashtags."
+_PARENT_DESCRIPTION = "Not supported."
 
 mcp = AppleMCPServer(
     "Apple Reminders MCP",
@@ -221,7 +220,7 @@ def reminders_inbox_triage_prompt() -> str:
 
 @mcp.tool(
     title="Reminders Health",
-    description="Report the active Apple Reminders MCP server configuration.",
+    description="Report the Reminders server's settings and access.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -279,7 +278,7 @@ async def reminders_recheck_permissions(ctx: Context) -> HealthResponse:
 
 @mcp.tool(
     title="List Reminder Lists",
-    description="List available Apple Reminders lists.",
+    description="List reminder lists.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -293,11 +292,11 @@ def reminders_list_lists() -> ReminderListResponse | ErrorResponse:
 
 @mcp.tool(
     title="Create Reminder List",
-    description="Create a new Apple Reminders list.",
+    description="Create a reminder list.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def reminders_create_list(title: Annotated[str, Field(description="Name of the new reminder list.")]) -> ReminderListMutationResponse | ErrorResponse:
+def reminders_create_list(title: Annotated[str, Field(description="List name.")]) -> ReminderListMutationResponse | ErrorResponse:
     if not title.strip():
         return _error_response("INVALID_INPUT", "title must not be empty", "Provide a non-empty title.")
     try:
@@ -314,11 +313,11 @@ def reminders_create_list(title: Annotated[str, Field(description="Name of the n
 
 @mcp.tool(
     title="Delete Reminder List",
-    description="Delete a reminder list entirely. Requires full_access safety mode.",
+    description="Delete a reminder list and all its reminders.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def reminders_delete_list(list_id: Annotated[str, Field(description=f"{_LIST_ID_DESCRIPTION} Deletes the list and all its reminders.")]) -> DeleteReminderListResponse | ErrorResponse:
+def reminders_delete_list(list_id: Annotated[str, Field(description=_LIST_ID_DESCRIPTION)]) -> DeleteReminderListResponse | ErrorResponse:
     try:
         ensure_mode_allowed("reminders_delete_list")
         title = next((item.title for item in _bridge().list_lists() if item.list_id == list_id), None)
@@ -334,20 +333,20 @@ def reminders_delete_list(list_id: Annotated[str, Field(description=f"{_LIST_ID_
 
 @mcp.tool(
     title="List Reminders",
-    description="List reminders with optional list and due-date filters.",
+    description="List reminders, by list, text or due date.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def reminders_list_reminders(
-    list_id: Annotated[str | None, Field(description=f"{_LIST_DESCRIPTION} Omit to search every visible list.")] = None,
-    include_completed: Annotated[bool, Field(description="Include completed reminders; false returns only open ones.")] = True,
-    limit: Annotated[int | str, Field(description="Maximum number of reminders to return (1 or more).")] = 100,
-    search: Annotated[str | None, Field(description="Case-insensitive text matched against reminder titles and notes.")] = None,
+    list_id: Annotated[str | None, Field(description=f"{_LIST_DESCRIPTION} Omit for all.")] = None,
+    include_completed: Annotated[bool, Field(description="False for open reminders only.")] = True,
+    limit: Annotated[int | str, Field(description="Maximum.")] = 100,
+    search: Annotated[str | None, Field(description="Text in the title or notes.")] = None,
     due_after: Annotated[
-        str | None, Field(description=f"Only reminders due at or after this time; undated reminders are excluded. {_DATE_FORMAT}")
+        str | None, Field(description=f"Due at or after this time; leaves out undated reminders. {_DATE_FORMAT}")
     ] = None,
     due_before: Annotated[
-        str | None, Field(description=f"Only reminders due at or before this time; undated reminders are excluded. {_DATE_FORMAT}")
+        str | None, Field(description="Due at or before this time, in the same format; leaves out undated reminders.")
     ] = None,
 ) -> ReminderListItemsResponse | ErrorResponse:
     try:
@@ -375,7 +374,7 @@ def reminders_list_reminders(
 
 @mcp.tool(
     title="Get Reminder",
-    description="Fetch full details for a reminder by reminder_id.",
+    description="Get one reminder.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -392,14 +391,14 @@ def reminders_get_reminder(reminder_id: Annotated[str, Field(description=_REMIND
 
 @mcp.tool(
     title="Create Reminder",
-    description="Create a new reminder in a specific Apple Reminders list.",
+    description="Create a reminder.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def reminders_create_reminder(
     title: Annotated[str, Field(description="Reminder title.")],
     list_id: Annotated[str, Field(description=_LIST_DESCRIPTION)],
-    notes: Annotated[str | None, Field(description="Plain-text notes.")] = None,
+    notes: Annotated[str | None, Field(description="Plain text.")] = None,
     due_date: Annotated[str | None, Field(description=_DUE_DATE_DESCRIPTION)] = None,
     due_all_day: Annotated[bool, Field(description=_DUE_ALL_DAY_DESCRIPTION)] = False,
     remind_at: Annotated[str | None, Field(description=_REMIND_AT_DESCRIPTION)] = None,
@@ -443,23 +442,23 @@ def reminders_create_reminder(
 
 @mcp.tool(
     title="Update Reminder",
-    description="Update one or more fields on an existing reminder.",
+    description="Change a reminder. Fields you omit stay as they are.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def reminders_update_reminder(
     reminder_id: Annotated[str, Field(description=_REMINDER_ID_DESCRIPTION)],
-    title: Annotated[str | None, Field(description=f"New title. {_OMIT_UNCHANGED}")] = None,
-    list_id: Annotated[str | None, Field(description=f"Destination list to move the reminder to. {_LIST_DESCRIPTION} {_OMIT_UNCHANGED}")] = None,
-    notes: Annotated[str | None, Field(description=f"Replacement notes; overwrites the existing notes. {_OMIT_UNCHANGED}")] = None,
-    due_date: Annotated[str | None, Field(description=f"New due date. {_DATE_FORMAT} {_OMIT_UNCHANGED}")] = None,
-    due_all_day: Annotated[bool | None, Field(description=f"{_DUE_ALL_DAY_DESCRIPTION} Use together with due_date.")] = None,
-    remind_at: Annotated[str | None, Field(description=f"New alert time; replaces the reminder's alerts. {_DATE_FORMAT} {_OMIT_UNCHANGED}")] = None,
-    priority: Annotated[int | str | None, Field(description=f"{_PRIORITY_DESCRIPTION} {_OMIT_UNCHANGED}")] = None,
+    title: Annotated[str | None, Field(description="New title.")] = None,
+    list_id: Annotated[str | None, Field(description="Name or list_id of the list to move it to.")] = None,
+    notes: Annotated[str | None, Field(description="New notes, replacing the old ones.")] = None,
+    due_date: Annotated[str | None, Field(description=f"New due date. {_DATE_FORMAT}")] = None,
+    due_all_day: Annotated[bool | None, Field(description=f"{_DUE_ALL_DAY_DESCRIPTION} Pass due_date too.")] = None,
+    remind_at: Annotated[str | None, Field(description="New alert time, in the same format, replacing the old alerts.")] = None,
+    priority: Annotated[int | str | None, Field(description=_PRIORITY_DESCRIPTION)] = None,
     parent_reminder_id: Annotated[str | None, Field(description=_PARENT_DESCRIPTION)] = None,
     tags: Annotated[
         list[str] | None,
-        Field(description=f"{_TAGS_DESCRIPTION} Added to the existing notes (or to notes, if given); existing tags are not removed."),
+        Field(description=f"{_TAGS_DESCRIPTION} Old tags stay."),
     ] = None,
 ) -> ReminderResponse | ErrorResponse:
     try:
@@ -498,7 +497,7 @@ def reminders_update_reminder(
 
 @mcp.tool(
     title="Complete Reminder",
-    description="Mark a reminder as completed.",
+    description="Mark a reminder completed.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
@@ -517,7 +516,7 @@ def reminders_complete_reminder(reminder_id: Annotated[str, Field(description=_R
 
 @mcp.tool(
     title="Uncomplete Reminder",
-    description="Mark a reminder as not completed.",
+    description="Mark a reminder not completed.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -536,7 +535,7 @@ def reminders_uncomplete_reminder(reminder_id: Annotated[str, Field(description=
 
 @mcp.tool(
     title="Delete Reminder",
-    description="Delete a reminder by reminder_id.",
+    description="Delete a reminder.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )

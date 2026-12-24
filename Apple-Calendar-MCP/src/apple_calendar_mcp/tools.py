@@ -45,40 +45,18 @@ from apple_mcp_common.runtime import client_answers_forms, notify_resources_chan
 from apple_mcp_common.safety import safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
 
-_CALENDAR_ID_DESCRIPTION = (
-    "Select the calendar by name and source in calendar_list_calendars, then pass its calendar_id unchanged. "
-    "Re-list after Calendar access changes to obtain native IDs when EventKit is available."
-)
-_ISO_DATETIME = "ISO 8601 datetime such as 2026-10-22T09:00:00-05:00; without an offset the Mac's local time zone is used. For a time somewhere else, do not convert it: pass it as said, with that place's offset."
-_EVENT_ID_DESCRIPTION = "Event ID returned by calendar_list_events or calendar_get_event; pass it unchanged."
-_LIMIT_DESCRIPTION = "Maximum number of events to return (1 or more)."
-_TITLE_DESCRIPTION = "Event title shown in Calendar."
-_NOTES_DESCRIPTION = "Plain-text event notes."
-_LOCATION_DESCRIPTION = "Free-text event location."
-_RECURRENCE_DESCRIPTION = (
-    "Repeat rule object: {frequency: daily|weekly|monthly|yearly, interval: N (default 1), "
-    "end_date: optional last day as yyyy-MM-dd, which includes occurrences on that day, or an ISO 8601 timestamp}. "
-    "Requires native EventKit access."
-)
-_ALARMS_DESCRIPTION = (
-    "List of alarms, each exactly one of {minutes_before: whole minutes 0-525600} or "
-    "{absolute_iso: ISO 8601 datetime with Z or an offset}; at most 100."
-)
-_OMIT_UNCHANGED = "Omit to leave unchanged."
-_SCOPE_DESCRIPTION = (
-    "Required when the event repeats (recurring: true): 'occurrence' for one occurrence, 'following' for that "
-    "occurrence and every later one, or 'series' for every occurrence. Use 'series' only when the user asked for "
-    "all of them; when unsure, ask the user. Ignored for events that do not repeat."
-)
-_OCCURRENCE_START_DESCRIPTION = (
-    "With a legacy series ID and scope 'occurrence' or 'following', use the start from calendar_list_events. "
-    "Omit this for a native occurrence ID. If supplied, the start must match the named occurrence."
-)
-_RECURRING_SCOPE_NOTE = (
-    "For a repeating event, pass scope. A native occurrence ID already selects the date. "
-    "With an older series ID, also pass occurrence_start_iso for one occurrence or those following it. "
-    "Without scope, the server asks the user when possible or returns RECURRING_EVENT_SCOPE_REQUIRED."
-)
+_CALENDAR_ID_DESCRIPTION = "From calendar_list_calendars."
+_ISO_DATETIME = "ISO 8601, such as 2026-10-22T09:00:00-05:00. No offset means the Mac's time zone. Do not convert a time in another place: pass it as said, with that place's offset."
+_EVENT_ID_DESCRIPTION = "From calendar_list_events."
+_LIMIT_DESCRIPTION = "Most events to return."
+_TITLE_DESCRIPTION = "Event title."
+_NOTES_DESCRIPTION = "Plain text."
+_LOCATION_DESCRIPTION = "Free text."
+_RECURRENCE_DESCRIPTION = "{frequency: daily|weekly|monthly|yearly, interval: N, end_date: last day, included, as yyyy-MM-dd or ISO 8601}. Only frequency is required."
+_ALARMS_DESCRIPTION = "Each {minutes_before: 0-525600} or {absolute_iso: datetime with Z or an offset}."
+_SCOPE_DESCRIPTION = "For a repeating event (recurring: true): occurrence for this one only, following for this and later ones, series for all. Use series only when the user asked for all; when unsure, ask."
+_OCCURRENCE_START_DESCRIPTION = "Only with an older series ID: the start of the occurrence."
+_RECURRING_SCOPE_NOTE = "A repeating event needs scope, or RECURRING_EVENT_SCOPE_REQUIRED is returned."
 
 RecurringScope = Literal["occurrence", "following", "series"]
 
@@ -341,7 +319,7 @@ def calendar_prepare_agenda_prompt() -> str:
 
 @mcp.tool(
     title="Calendar Health",
-    description="Report the active Apple Calendar server configuration.",
+    description="Report the Calendar server's settings and access.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -417,7 +395,7 @@ async def calendar_recheck_permissions(ctx: Context) -> HealthResponse:
 
 @mcp.tool(
     title="List Calendars",
-    description="List available Apple Calendar calendars. Select by name and source, then pass the returned calendar_id unchanged. Re-list after Calendar access changes to refresh identifiers.",
+    description="List calendars. IDs can change when Calendar access changes.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -432,16 +410,16 @@ def calendar_list_calendars() -> CalendarListResponse | ErrorResponse:
 
 @mcp.tool(
     title="List Events",
-    description="List calendar events in a time window, optionally filtered to one calendar or by text. To find when something is, such as a dentist appointment, pass query with a window of up to 366 days. Use calendar_id from calendar_list_calendars. Listing through native EventKit returns native event IDs for full alarm edits.",
+    description="List calendar events in a time window. To find when something is, such as a dentist appointment, pass query and a window of up to a year.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def calendar_list_events(
-    start_iso: Annotated[str, Field(description=f"Start of the time window. {_ISO_DATETIME}")],
-    end_iso: Annotated[str, Field(description=f"End of the time window; must be later than start_iso. {_ISO_DATETIME}")],
-    calendar_id: Annotated[str | None, Field(description=_CALENDAR_ID_DESCRIPTION)] = None,
+    start_iso: Annotated[str, Field(description=f"Window start. {_ISO_DATETIME}")],
+    end_iso: Annotated[str, Field(description=f"Window end, in the same format, at most {MAX_LIST_WINDOW_DAYS} days later.")],
+    calendar_id: Annotated[str | None, Field(description=f"Only this calendar. {_CALENDAR_ID_DESCRIPTION}")] = None,
     limit: Annotated[int | str, Field(description=_LIMIT_DESCRIPTION)] = 100,
-    query: Annotated[str | None, Field(description="Only return events with these words in the title, location or notes, such as dentist.")] = None,
+    query: Annotated[str | None, Field(description="Words to find in the title, location or notes.")] = None,
 ) -> EventListResponse | ErrorResponse:
     try:
         limit_value = _coerce_int_arg("limit", limit, minimum=1, maximum=MAX_LIST_EVENTS_LIMIT)
@@ -467,21 +445,17 @@ def calendar_list_events(
 
 @mcp.tool(
     title="Find Free Time",
-    description=(
-        "Find when the user is free or available: the gaps between calendar events that are long enough for a meeting. "
-        "Every event with a time counts as busy, even one marked free, cancelled or declined, because the server cannot tell those apart. "
-        "All-day events do not count as busy and are listed in all_day_events."
-    ),
+    description="Find when the user is free or available: gaps between events long enough for a meeting. Every timed event counts as busy, even one marked free, cancelled or declined. All-day events do not; see all_day_events.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def calendar_find_free_time(
-    start_iso: Annotated[str, Field(description=f"Start of the time window. {_ISO_DATETIME}")],
-    end_iso: Annotated[str, Field(description=f"End of the time window, at most {MAX_LIST_WINDOW_DAYS} days later. {_ISO_DATETIME}")],
-    duration_minutes: Annotated[int | str, Field(description="Shortest free period to return, in minutes.")],
-    daily_hours: Annotated[str | None, Field(description="Only look between these times each day, in the Mac's time zone, such as 09:00-17:00.")] = None,
-    calendar_ids: Annotated[list[str] | None, Field(description="Only count events in these calendars, by calendar_id from calendar_list_calendars. Omit to count every calendar.")] = None,
-    limit: Annotated[int | str, Field(description="Maximum number of free periods to return (1 or more).")] = 20,
+    start_iso: Annotated[str, Field(description=f"Window start. {_ISO_DATETIME}")],
+    end_iso: Annotated[str, Field(description=f"Window end, in the same format, at most {MAX_LIST_WINDOW_DAYS} days later.")],
+    duration_minutes: Annotated[int | str, Field(description="Shortest gap to return.")],
+    daily_hours: Annotated[str | None, Field(description="Only these hours of each day, in the Mac's time zone, such as 09:00-17:00.")] = None,
+    calendar_ids: Annotated[list[str] | None, Field(description="Only count these calendars. Omit for all.")] = None,
+    limit: Annotated[int | str, Field(description="Most gaps to return.")] = 20,
 ) -> FreeTimeResponse | ErrorResponse:
     try:
         ensure_action_allowed("calendar_find_free_time")
@@ -535,7 +509,7 @@ def calendar_find_free_time(
 
 @mcp.tool(
     title="Get Event",
-    description="Fetch full details for a calendar event by event_id.",
+    description="Get one calendar event in full.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -553,22 +527,22 @@ def calendar_get_event(event_id: Annotated[str, Field(description=_EVENT_ID_DESC
 
 @mcp.tool(
     title="Create Event",
-    description="Create a new event in a specific Apple Calendar calendar. Use the exact calendar_id returned by calendar_list_calendars. With native access, a unique calendar name resolves to its native calendar; duplicate names return AMBIGUOUS_CALENDAR. Optional alarms: list of {minutes_before: N} or {absolute_iso: ISO datetime}. Automation can add initial display alerts only when no inherited alerts need removal; full alarm editing requires native EventKit access.",
+    description="Create a calendar event.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def calendar_create_event(
     title: Annotated[str, Field(description=_TITLE_DESCRIPTION)],
-    start_iso: Annotated[str, Field(description=f"Event start. {_ISO_DATETIME}")],
-    end_iso: Annotated[str, Field(description=f"Event end; must be later than start_iso. {_ISO_DATETIME}")],
-    calendar_id: Annotated[str, Field(description=_CALENDAR_ID_DESCRIPTION)],
+    start_iso: Annotated[str, Field(description=f"Start. {_ISO_DATETIME}")],
+    end_iso: Annotated[str, Field(description="End, in the same format.")],
+    calendar_id: Annotated[str, Field(description="From calendar_list_calendars, or a calendar name only one calendar has.")],
     notes: Annotated[str | None, Field(description=_NOTES_DESCRIPTION)] = None,
     location: Annotated[str | None, Field(description=_LOCATION_DESCRIPTION)] = None,
-    all_day: Annotated[bool, Field(description="True for an all-day event spanning the start and end dates.")] = False,
-    recurrence: Annotated[dict[str, object] | None, Field(description=f"{_RECURRENCE_DESCRIPTION} Omit for a single event.")] = None,
+    all_day: Annotated[bool, Field(description="True for an all-day event.")] = False,
+    recurrence: Annotated[dict[str, object] | None, Field(description=_RECURRENCE_DESCRIPTION)] = None,
     alarms: Annotated[
         list[dict[str, object]] | None,
-        Field(description=f"{_ALARMS_DESCRIPTION} Omit to set no explicit alarms."),
+        Field(description=_ALARMS_DESCRIPTION),
     ] = None,
 ) -> EventResponse | ErrorResponse:
     try:
@@ -599,29 +573,26 @@ def calendar_create_event(
 
 @mcp.tool(
     title="Update Event",
-    description="Update one or more fields on an existing calendar event. For full alarm edits, list events using a native calendar_id and pass the returned native event_id. Existing applescript:: IDs continue to use automation after access changes. Optional alarms: list of {minutes_before: N} or {absolute_iso: ISO datetime}; pass [] to clear alarms, omit to leave unchanged. Replacing or clearing existing alarms, or combining explicit alarms with other field edits, requires native EventKit access. Automation rejects combined requests before any mutation, including [] or unchanged field values. Omit alarms for ordinary field edits; alarm-only initial alerts or [] no-ops require all alert collections verified empty. " + _RECURRING_SCOPE_NOTE,
+    description="Change a calendar event. Fields you omit stay as they are. " + _RECURRING_SCOPE_NOTE,
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def calendar_update_event(
-    event_id: Annotated[str, Field(description=(
-        "Event ID returned by calendar_list_events. For full alarm edits, list with a native calendar_id "
-        "and use the returned native event_id; existing applescript:: IDs use automation."
-    ))],
-    title: Annotated[str | None, Field(description=f"New title. {_OMIT_UNCHANGED}")] = None,
-    start_iso: Annotated[str | None, Field(description=f"New start. {_ISO_DATETIME} {_OMIT_UNCHANGED}")] = None,
-    end_iso: Annotated[str | None, Field(description=f"New end. {_ISO_DATETIME} {_OMIT_UNCHANGED}")] = None,
+    event_id: Annotated[str, Field(description=_EVENT_ID_DESCRIPTION)],
+    title: Annotated[str | None, Field(description="New title.")] = None,
+    start_iso: Annotated[str | None, Field(description=f"New start. {_ISO_DATETIME}")] = None,
+    end_iso: Annotated[str | None, Field(description="New end, in the same format.")] = None,
     calendar_id: Annotated[
         str | None,
-        Field(description=f"Destination calendar to move the event to. {_CALENDAR_ID_DESCRIPTION} {_OMIT_UNCHANGED}"),
+        Field(description=f"Calendar to move it to. {_CALENDAR_ID_DESCRIPTION}"),
     ] = None,
-    notes: Annotated[str | None, Field(description=f"Replacement notes. {_OMIT_UNCHANGED}")] = None,
-    location: Annotated[str | None, Field(description=f"Replacement location. {_OMIT_UNCHANGED}")] = None,
-    all_day: Annotated[bool | None, Field(description=f"True for all-day, false for timed. {_OMIT_UNCHANGED}")] = None,
-    recurrence: Annotated[dict[str, object] | None, Field(description=f"{_RECURRENCE_DESCRIPTION} Replaces the existing rule. {_OMIT_UNCHANGED}")] = None,
+    notes: Annotated[str | None, Field(description="New notes, replacing the old ones.")] = None,
+    location: Annotated[str | None, Field(description="New location.")] = None,
+    all_day: Annotated[bool | None, Field(description="True for all-day, false for timed.")] = None,
+    recurrence: Annotated[dict[str, object] | None, Field(description=f"{_RECURRENCE_DESCRIPTION} Replaces the old rule.")] = None,
     alarms: Annotated[
         list[dict[str, object]] | None,
-        Field(description=f"{_ALARMS_DESCRIPTION} Replaces existing alarms; pass [] to clear them, or omit to leave them unchanged."),
+        Field(description=f"{_ALARMS_DESCRIPTION} Replaces the old alarms; [] clears them."),
     ] = None,
     scope: Annotated[RecurringScope | None, Field(description=_SCOPE_DESCRIPTION)] = None,
     occurrence_start_iso: Annotated[str | None, Field(description=_OCCURRENCE_START_DESCRIPTION)] = None,
@@ -659,7 +630,7 @@ def calendar_update_event(
 
 @mcp.tool(
     title="Delete Event",
-    description=f"Delete a calendar event by event_id. {_RECURRING_SCOPE_NOTE}",
+    description=f"Delete a calendar event. {_RECURRING_SCOPE_NOTE}",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )

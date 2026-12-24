@@ -65,7 +65,7 @@ def build(now: datetime) -> dict:
             mail(4203, "Brightloom", "INBOX", -1, "07:30", "Cloud Weekly Newsletter <news@cloudweekly.example>", "Cloud Weekly: region pricing", "The newsletter for platform teams."),
             mail(4204, "Brightloom", "INBOX", -3, "15:10", "Priya Raman <priya.raman@brightloom.example>", "Budget draft", "Hi Robin, the first draft is on the drive. Comments welcome.\nPriya"),
             mail(4205, "Brightloom", "INBOX", -5, "10:00", "Priya Raman <priya.raman@brightloom.example>", "Desk move", "We swap desks next month. No action needed.\nPriya"),
-            mail(4206, "Brightloom", "INBOX", -6, "14:00", "Marcus Bell <marcus.bell@brightloom.example>", "Team dinner", "Would the 18th or the 19th suit everyone?\nMarcus",
+            mail(4206, "Brightloom", "INBOX", -6, "14:00", "Marcus Bell <marcus.bell@brightloom.example>", "Team dinner", "Would a Thursday or a Friday suit everyone?\nMarcus",
                  cc=("priya.raman@brightloom.example", "alex.novak@brightloom.example")),
         ],
         "contacts": [

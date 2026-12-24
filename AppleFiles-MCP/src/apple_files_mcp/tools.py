@@ -41,11 +41,7 @@ SERVER_INSTRUCTIONS = (
     + untrusted_content_note("File names and file contents")
 )
 
-_PATH_DESCRIPTION = (
-    "Absolute path (~ is expanded) to an existing file or folder inside the allowed roots; "
-    "call files_list_allowed_roots to see them."
-)
-_FOLDER_PATH_DESCRIPTION = "Absolute path (~ is expanded) to an existing folder inside the allowed roots."
+_PATH_DESCRIPTION = "Absolute or ~ path."
 
 
 mcp = AppleMCPServer(
@@ -150,7 +146,7 @@ def files_organize_workspace_prompt() -> str:
 
 @mcp.tool(
     title="Files Health",
-    description="Report the active Apple Files MCP configuration.",
+    description="Report the Files server's settings.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -213,7 +209,7 @@ def files_permission_guide() -> dict[str, object]:
 
 @mcp.tool(
     title="List Allowed Roots",
-    description="List the file system roots the server may access.",
+    description="List the folders this server may use. All paths must be inside them.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -224,13 +220,13 @@ def files_list_allowed_roots() -> RootsResponse:
 
 @mcp.tool(
     title="List Directory",
-    description="List files and folders inside an allowed directory path.",
+    description="List a folder, folders first, then by name.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def files_list_directory(
-    path: Annotated[str, Field(description=_FOLDER_PATH_DESCRIPTION)],
-    limit: Annotated[int | None, Field(description="Maximum number of entries to return, folders first and then by name. Omit to return all; large folders can be very long.")] = None,
+    path: Annotated[str, Field(description=_PATH_DESCRIPTION)],
+    limit: Annotated[int | None, Field(description="Omit for all, which can be very long.")] = None,
 ) -> DirectoryListResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_list_directory")
@@ -242,14 +238,14 @@ def files_list_directory(
 
 @mcp.tool(
     title="Search Files",
-    description="Search file and folder names inside the allowed roots.",
+    description="Search file and folder names, not contents. Use it to find a path you do not know.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def files_search_files(
-    query: Annotated[str, Field(description="Case-insensitive text to match anywhere in file and folder names (not file contents).")],
-    base_path: Annotated[str | None, Field(description="Optional folder inside the allowed roots to search under. Omit to search every allowed root.")] = None,
-    limit: Annotated[int, Field(description="Maximum number of matches to return.")] = 25,
+    query: Annotated[str, Field(description="Text anywhere in the name, in any case.")],
+    base_path: Annotated[str | None, Field(description="Folder to search. Omit for all allowed folders.")] = None,
+    limit: Annotated[int, Field(description="Maximum.")] = 25,
 ) -> RecentFilesResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_search_files")
@@ -261,7 +257,7 @@ def files_search_files(
 
 @mcp.tool(
     title="Get File Info",
-    description="Get metadata for a file or folder inside the allowed roots.",
+    description="Get a file or folder's size, dates and other metadata.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -275,13 +271,13 @@ def files_get_file_info(path: Annotated[str, Field(description=_PATH_DESCRIPTION
 
 @mcp.tool(
     title="Read Text File",
-    description="Read a UTF-8 text file inside the allowed roots.",
+    description="Read a text file.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def files_read_text_file(
     path: Annotated[str, Field(description=_PATH_DESCRIPTION)],
-    max_bytes: Annotated[int, Field(description="Maximum bytes to read, 1 to 10485760. Longer files are cut off and returned with truncated=true.")] = 100_000,
+    max_bytes: Annotated[int, Field(description="Up to 10485760. A longer file is cut off, with truncated=true.")] = 100_000,
 ) -> FileTextResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_read_text_file")
@@ -293,11 +289,11 @@ def files_read_text_file(
 
 @mcp.tool(
     title="Recent Files",
-    description="List recently modified files inside the allowed roots.",
+    description="List recently modified files, newest first.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def files_recent_files(limit: Annotated[int, Field(description="Maximum number of recently modified files to return, newest first.")] = 25) -> RecentFilesResponse | ErrorResponse:
+def files_recent_files(limit: Annotated[int, Field(description="Maximum.")] = 25) -> RecentFilesResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_recent_files")
         entries, skipped_roots = _bridge().recent_files(limit=limit)
@@ -308,7 +304,7 @@ def files_recent_files(limit: Annotated[int, Field(description="Maximum number o
 
 @mcp.tool(
     title="Open Path",
-    description="Open a file or folder in the default app. Requires safe_manage or full_access. Opening launchable files requires full_access.",
+    description="Open a file or folder in its default app. Scripts and apps need full_access, because opening them runs them.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -324,7 +320,7 @@ def files_open_path(path: Annotated[str, Field(description=_PATH_DESCRIPTION)]) 
 
 @mcp.tool(
     title="Reveal In Finder",
-    description="Reveal a file or folder in Finder. Requires safe_manage or full_access safety mode.",
+    description="Reveal a file or folder in Finder.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -340,7 +336,7 @@ def files_reveal_in_finder(path: Annotated[str, Field(description=_PATH_DESCRIPT
 
 @mcp.tool(
     title="Get Tags",
-    description="Read Finder tags for a file or folder inside the allowed roots.",
+    description="Read the Finder tags of a file or folder.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -355,13 +351,13 @@ def files_get_tags(path: Annotated[str, Field(description=_PATH_DESCRIPTION)]) -
 
 @mcp.tool(
     title="Set Tags",
-    description="Replace Finder tags for a file or folder. Requires safe_manage or full_access safety mode.",
+    description="Replace all Finder tags of a file or folder.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def files_set_tags(
     path: Annotated[str, Field(description=_PATH_DESCRIPTION)],
-    tags: Annotated[list[str], Field(description="The complete new set of Finder tag names. Replaces all existing tags; pass [] to clear them.")],
+    tags: Annotated[list[str], Field(description="All the new tags; [] clears them.")],
 ) -> FileTagsResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_set_tags")
@@ -373,13 +369,13 @@ def files_set_tags(
 
 @mcp.tool(
     title="Add Tags",
-    description="Add Finder tags to a file or folder. Requires safe_manage or full_access safety mode.",
+    description="Add Finder tags to a file or folder. Existing tags stay.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def files_add_tags(
     path: Annotated[str, Field(description=_PATH_DESCRIPTION)],
-    tags: Annotated[list[str], Field(description="Finder tag names to add. Existing tags are kept.")],
+    tags: Annotated[list[str], Field(description="Tags to add.")],
 ) -> FileTagsResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_add_tags")
@@ -391,13 +387,13 @@ def files_add_tags(
 
 @mcp.tool(
     title="Remove Tags",
-    description="Remove Finder tags from a file or folder. Requires safe_manage or full_access safety mode.",
+    description="Remove Finder tags from a file or folder. Other tags stay.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def files_remove_tags(
     path: Annotated[str, Field(description=_PATH_DESCRIPTION)],
-    tags: Annotated[list[str], Field(description="Finder tag names to remove. Other tags are kept.")],
+    tags: Annotated[list[str], Field(description="Tags to remove.")],
 ) -> FileTagsResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_remove_tags")
@@ -409,11 +405,11 @@ def files_remove_tags(
 
 @mcp.tool(
     title="List Recent Locations",
-    description="List recently active parent folders across the allowed roots, including iCloud-aware metadata.",
+    description="List folders whose files changed recently.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def files_list_recent_locations(limit: Annotated[int, Field(description="Maximum number of recently active folders to return.")] = 15) -> RecentLocationsResponse | ErrorResponse:
+def files_list_recent_locations(limit: Annotated[int, Field(description="Maximum.")] = 15) -> RecentLocationsResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_list_recent_locations")
         entries = _bridge().list_recent_locations(limit=limit)
@@ -424,7 +420,7 @@ def files_list_recent_locations(limit: Annotated[int, Field(description="Maximum
 
 @mcp.tool(
     title="Get iCloud Status",
-    description="Report whether local iCloud Drive is available and whether it is part of the current allowed roots.",
+    description="Report whether iCloud Drive is on this Mac and inside the allowed folders.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -438,12 +434,12 @@ def files_get_icloud_status() -> ICloudStatusResponse | ErrorResponse:
 
 @mcp.tool(
     title="Create Folder",
-    description="Create a folder inside the allowed roots.",
+    description="Create a folder, with any missing parent folders.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 async def files_create_folder(
-    path: Annotated[str, Field(description="Absolute path (~ is expanded) of the folder to create inside the allowed roots. Missing parent folders are created; an existing folder is left as is.")],
+    path: Annotated[str, Field(description=_PATH_DESCRIPTION)],
     ctx: Context,
 ) -> FileMutationResponse | ErrorResponse:
     try:
@@ -457,19 +453,16 @@ async def files_create_folder(
 
 @mcp.tool(
     title="Replace Text In File",
-    description=(
-        "Replace exact text in a UTF-8 file under an allowed root. Requires full_access. "
-        "The file must be at most 10 MiB before and after editing. Use a unique match or set replace_all."
-    ),
+    description="Replace exact text in a UTF-8 text file. old_text must occur once, unless replace_all is true.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 async def files_replace_text(
-    path: Annotated[str, Field(description="Absolute path (~ is expanded) of the existing UTF-8 text file to edit, inside the allowed roots.")],
+    path: Annotated[str, Field(description=_PATH_DESCRIPTION)],
     old_text: Annotated[str, Field(description="Exact text to replace.")],
     new_text: Annotated[str, Field(description="Replacement text.")],
     ctx: Context,
-    replace_all: Annotated[bool, Field(description="Replace all non-overlapping matches.")] = False,
+    replace_all: Annotated[bool, Field(description="Replace every match.")] = False,
 ) -> FileEditResponse | ErrorResponse:
     try:
         ensure_action_allowed("files_replace_text")
@@ -484,13 +477,13 @@ async def files_replace_text(
 
 @mcp.tool(
     title="Move Path",
-    description="Move or rename a file or folder inside the allowed roots.",
+    description="Move or rename a file or folder. Never overwrites anything.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 async def files_move_path(
-    source: Annotated[str, Field(description="Absolute path (~ is expanded) of the existing file or folder to move, inside the allowed roots.")],
-    destination: Annotated[str, Field(description="Full new path, including the file or folder name, inside the allowed roots. Its parent folder must exist and the path must not exist yet; nothing is overwritten.")],
+    source: Annotated[str, Field(description=_PATH_DESCRIPTION)],
+    destination: Annotated[str, Field(description="Full new path, with the file or folder name. Its parent folder must exist.")],
     ctx: Context,
 ) -> FileMutationResponse | ErrorResponse:
     try:
@@ -504,12 +497,12 @@ async def files_move_path(
 
 @mcp.tool(
     title="Delete Path",
-    description="Delete a file or empty folder inside the allowed roots. Requires full_access safety mode.",
+    description="Permanently delete a file or empty folder. It does not go to the Trash.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 async def files_delete_path(
-    path: Annotated[str, Field(description="Absolute path (~ is expanded) of the file or empty folder to delete inside the allowed roots. Deletion is permanent; it does not go to the Trash.")],
+    path: Annotated[str, Field(description=_PATH_DESCRIPTION)],
     ctx: Context,
 ) -> FileMutationResponse | ErrorResponse:
     try:

@@ -445,52 +445,37 @@ from apple_system_mcp.tools import (
     system_permission_guide as standalone_system_permission_guide,
 )
 
-_RECIPIENT_DESCRIPTION = "Who to contact: a contact name (resolved through Contacts and checked for duplicates), a phone number, or an email address."
-_PREFERRED_CHANNEL_DESCRIPTION = "Optional channel override: messages, mail, or auto. Omit to use the contact's saved routing, then the assistant default."
-_COMMUNICATION_TEXT_DESCRIPTION = "Message text, or the email body when the communication routes through Mail."
-_SUBJECT_DESCRIPTION = "Email subject; used only when the communication routes through Mail."
-_ATTACHMENTS_DESCRIPTION = "Absolute local file paths to attach. Messages accepts one regular file per send from APPLE_MESSAGES_MCP_ALLOWED_ROOTS and disables attachments when unset; Mail accepts several from APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT."
-_FROM_ACCOUNT_DESCRIPTION = "Mail account to send from when routed through Mail. Omit to use the saved default Mail account. To write from the account this person already mails, use the account on their messages in mail_search_messages."
-_MAIL_MESSAGE_ID_DESCRIPTION = "Mail message_id returned by mail_search_messages, mail_get_message, or mail_get_thread."
-_ARCHIVE_MAILBOX_DESCRIPTION = "Mailbox to archive into. Omit to use the saved default archive mailbox, or the archive mailbox of the message's own account when no default is saved."
-_ARCHIVE_ACCOUNT_DESCRIPTION = "Mail account that holds the archive mailbox. Omit to use the saved default archive account, or the message's own account when no default is saved."
+_RECIPIENT_DESCRIPTION = "Contact name, phone number or email address."
+_PREFERRED_CHANNEL_DESCRIPTION = "messages, mail or auto. Omit for the saved choice."
+_COMMUNICATION_TEXT_DESCRIPTION = "Message text, or email body."
+_SUBJECT_DESCRIPTION = "Email subject."
+_ATTACHMENTS_DESCRIPTION = "Absolute paths, inside the allowed folders. Only one for Messages."
+_FROM_ACCOUNT_DESCRIPTION = "Omit for the saved default. mail_search_messages shows the account this person already mails."
+_MAIL_MESSAGE_ID_DESCRIPTION = "From mail_search_messages."
+_ARCHIVE_MAILBOX_DESCRIPTION = "Omit for the saved or the account's own archive."
+_ARCHIVE_ACCOUNT_DESCRIPTION = "Omit for the saved or the email's own account."
 _REMINDER_TITLE_DESCRIPTION = "Reminder title."
-_DUE_DATE_DESCRIPTION = "Optional due date as an ISO 8601 date or datetime, for example 2026-04-07 or 2026-04-07T17:00:00-05:00."
-_REMINDER_NOTES_DESCRIPTION = "Optional notes stored on the reminder."
-_REMINDER_LIST_ID_DESCRIPTION = "Reminder list, by name or by list_id from reminders_list_lists. Omit to use the saved default reminder list."
-_PRIORITY_DESCRIPTION = "Apple Reminders priority: 0 none, 1-4 high, 5 medium, 6-9 low."
-_NOTE_TITLE_DESCRIPTION = "Note title. Titles containing 'digest' default to the saved digest folder."
-_NOTE_BODY_TEXT_DESCRIPTION = "Plain-text note body. Ignored when body_html is given."
-_NOTE_BODY_HTML_DESCRIPTION = "HTML note body. Takes precedence over body_text."
-_NOTES_FOLDER_ID_DESCRIPTION = "Notes folder_id from notes_list_folders. Omit to use the saved default notes folder."
-_NOTE_TAGS_DESCRIPTION = "Optional tags to add to the note, without the leading #."
-_FOLLOW_UP_DUE_DATE_DESCRIPTION = "Optional reminder due date as an ISO 8601 date or datetime."
-_FOLLOW_UP_REMINDER_TITLE_DESCRIPTION = "Reminder title. Defaults to 'Follow up: <subject or sender>'."
-_FOLLOW_UP_NOTE_TITLE_DESCRIPTION = "Note title. Defaults to 'Mail: <subject or sender>'."
-_CREATE_REMINDER_DESCRIPTION = "Create a follow-up reminder in the default reminder list."
-_CREATE_NOTE_DESCRIPTION = "Create an archival note with the email content in the default notes folder."
-_SUGGEST_QUERY_DESCRIPTION = "Optional text to filter suggestions by. Omit to list the first available values."
-_SUGGEST_LIMIT_DESCRIPTION = "Maximum number of suggestions to return (1 or more)."
-_APPLICATION_DESCRIPTION = (
-    "Application name as shown in Finder, for example Safari. Provide application or bundle_id; "
-    "the app's bundle id must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
-)
-_BUNDLE_ID_DESCRIPTION = (
-    "Application bundle identifier, for example com.apple.Safari. Takes the place of application. "
-    "Provide application or bundle_id; it must be listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
-)
-_GUI_APPLICATION_DESCRIPTION = (
-    "Running application to target by name, for example TextEdit. Every action requires application or bundle_id, "
-    "APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action confirmation, and the app's bundle id in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
-)
-_GUI_BUNDLE_ID_DESCRIPTION = (
-    "Running application to target by bundle identifier, for example com.apple.TextEdit. Takes precedence over application. "
-    "Every action requires application or bundle_id, APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action confirmation, and listing in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS."
-)
-_FILE_PATH_DESCRIPTION = "Absolute path, or a path starting with ~, inside the Apple Files allowed roots (see files_list_allowed_roots)."
-_PREFERENCE_VALUE_DESCRIPTION = "Omit to keep the current value."
-_MAIL_QUERY_DESCRIPTION = "Apple Mail search text for the highlights section; '*' matches recent messages."
-_MAIL_LIMIT_DESCRIPTION = "Maximum number of Mail highlights to include (1 or more). Unread mail comes first, from every account that has any."
+_DUE_DATE_DESCRIPTION = "ISO 8601, such as 2026-04-07 or 2026-04-07T17:00:00-05:00. No offset means the Mac's time zone."
+_REMINDER_NOTES_DESCRIPTION = "Plain text."
+_REMINDER_LIST_ID_DESCRIPTION = "List name, or list_id from reminders_list_lists. Omit for the saved default."
+_PRIORITY_DESCRIPTION = "0 none, 1-4 high, 5 medium, 6-9 low."
+_NOTE_TITLE_DESCRIPTION = "Title. With 'digest' in it, the default folder is the digest folder."
+_NOTE_BODY_TEXT_DESCRIPTION = "Plain text, or pass body_html."
+_NOTE_BODY_HTML_DESCRIPTION = "Body as HTML."
+_NOTES_FOLDER_ID_DESCRIPTION = "From notes_list_folders. Omit for the saved default."
+_NOTE_TAGS_DESCRIPTION = "Tags to add, without the #."
+_FOLLOW_UP_DUE_DATE_DESCRIPTION = "ISO 8601 date or time the reminder is due."
+_FOLLOW_UP_REMINDER_TITLE_DESCRIPTION = "Defaults to 'Follow up: <subject or sender>'."
+_FOLLOW_UP_NOTE_TITLE_DESCRIPTION = "Defaults to 'Mail: <subject or sender>'."
+_CREATE_REMINDER_DESCRIPTION = "Create the reminder."
+_CREATE_NOTE_DESCRIPTION = "Create the note."
+_SUGGEST_QUERY_DESCRIPTION = "Text to match."
+_SUGGEST_LIMIT_DESCRIPTION = "Maximum."
+_APPLICATION_DESCRIPTION = "App name, or pass bundle_id."
+_BUNDLE_ID_DESCRIPTION = "Such as com.apple.Safari."
+_FILE_PATH_DESCRIPTION = "Absolute or ~ path."
+_MAIL_QUERY_DESCRIPTION = "Text in the subject or sender; '*' matches all."
+_MAIL_LIMIT_DESCRIPTION = "Most emails, at least 1. Unread first."
 
 SERVER_INSTRUCTIONS = (
     "Use this server for Apple apps. "
@@ -1512,7 +1497,7 @@ def contacts_delete_contact(contact_id: str) -> DeleteContactResponse | Contacts
 
 def notes_append_to_note(
     note_id: str,
-    body: Annotated[str, Field(description="Plain text to append to the end of the note.")],
+    body: Annotated[str, Field(description="Plain text.")],
 ) -> NotesNoteResponse | NotesErrorResponse:
     return _notes_append_to_note(note_id, body_text=body)
 
@@ -1549,11 +1534,11 @@ def apple_get_preferences() -> PreferencesResponse | AppleErrorResponse:
 
 @mcp.tool(
     title="Apple Detect Defaults",
-    description="Read saved defaults without probing apps. Set probe_apps=true to discover and persist missing Mail, Calendar, Reminders, and Notes targets; this may open apps and request macOS permissions.",
+    description="Read the saved defaults. probe_apps=true also finds and saves missing ones, which may open apps and make macOS ask for permission.",
     annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def apple_detect_defaults(probe_apps: Annotated[bool, Field(description="Set true to probe Mail, Calendar, Reminders, and Notes for missing defaults and save what is found; this may open apps and trigger macOS permission prompts. False only reads saved defaults.")] = False) -> PreferencesDetectResponse | AppleErrorResponse:
+def apple_detect_defaults(probe_apps: Annotated[bool, Field(description="True to look in the apps for missing defaults.")] = False) -> PreferencesDetectResponse | AppleErrorResponse:
     try:
         if not probe_apps:
             return PreferencesDetectResponse(preferences=_get_preferences(), detected=[], count=0)
@@ -1566,26 +1551,26 @@ def apple_detect_defaults(probe_apps: Annotated[bool, Field(description="Set tru
 
 @mcp.tool(
     title="Apple Update Preferences",
-    description="Persist assistant defaults such as default lists, folders, calendars, archive mailboxes, and preferred communication routing.",
+    description="Save the defaults that apple_ tools use. Fields you omit stay as they are.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def apple_update_preferences(
-    default_mail_account: Annotated[str | None, Field(description="Default Mail account name used to send and search. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_archive_mailbox: Annotated[str | None, Field(description="Default mailbox that apple_archive_message moves messages into. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_archive_account: Annotated[str | None, Field(description="Mail account that holds default_archive_mailbox. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_calendar_id: Annotated[str | None, Field(description="Default calendar_id from calendar_list_calendars. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_calendar_name: Annotated[str | None, Field(description="Display name of the default calendar. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_reminder_list_id: Annotated[str | None, Field(description="Default list_id from reminders_list_lists. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_reminder_list_name: Annotated[str | None, Field(description="Display name of the default reminder list. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_notes_folder_id: Annotated[str | None, Field(description="Default folder_id from notes_list_folders. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_notes_folder_name: Annotated[str | None, Field(description="Display name of the default notes folder. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_notes_account_name: Annotated[str | None, Field(description="Notes account that holds the default notes folder, for example iCloud. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_digest_folder_id: Annotated[str | None, Field(description="Notes folder_id used for daily and weekly digests. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_digest_folder_name: Annotated[str | None, Field(description="Display name of the digest folder. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    default_digest_account_name: Annotated[str | None, Field(description="Notes account that holds the digest folder. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    preferred_communication_channel: Annotated[str | None, Field(description="Default channel for apple_send_communication: auto, messages, or mail. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    preferred_message_channel: Annotated[str | None, Field(description="Preferred Messages address type: auto, phone, or email. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
+    default_mail_account: Annotated[str | None, Field(description="Mail account to send from and search.")] = None,
+    default_archive_mailbox: Annotated[str | None, Field(description="Mailbox for apple_archive_message.")] = None,
+    default_archive_account: Annotated[str | None, Field(description="Account of default_archive_mailbox.")] = None,
+    default_calendar_id: Annotated[str | None, Field(description="From calendar_list_calendars.")] = None,
+    default_calendar_name: Annotated[str | None, Field(description="Its name.")] = None,
+    default_reminder_list_id: Annotated[str | None, Field(description="From reminders_list_lists.")] = None,
+    default_reminder_list_name: Annotated[str | None, Field(description="Its name.")] = None,
+    default_notes_folder_id: Annotated[str | None, Field(description="From notes_list_folders.")] = None,
+    default_notes_folder_name: Annotated[str | None, Field(description="Its name.")] = None,
+    default_notes_account_name: Annotated[str | None, Field(description="Its Notes account.")] = None,
+    default_digest_folder_id: Annotated[str | None, Field(description="Folder for digests, from notes_list_folders.")] = None,
+    default_digest_folder_name: Annotated[str | None, Field(description="Its name.")] = None,
+    default_digest_account_name: Annotated[str | None, Field(description="Its Notes account.")] = None,
+    preferred_communication_channel: Annotated[str | None, Field(description="auto, messages or mail, for apple_send_communication.")] = None,
+    preferred_message_channel: Annotated[str | None, Field(description="Address to message: auto, phone or email.")] = None,
 ) -> PreferencesResponse | AppleErrorResponse:
     try:
         current = _get_preferences()
@@ -1621,7 +1606,7 @@ def apple_update_preferences(
 
 @mcp.tool(
     title="Apple Detect Digest Folder",
-    description="Detect the preferred Notes folder for daily and weekly digests, and persist it if found.",
+    description="Find the Notes folder for digests, and save it as the default.",
     annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
@@ -1659,11 +1644,11 @@ def apple_detect_digest_folder() -> DigestFolderResponse | AppleErrorResponse:
 
 @mcp.tool(
     title="Apple Set Digest Folder",
-    description="Persist the dedicated Notes folder that Apple-Tools should use for daily and weekly digests.",
+    description="Save which Notes folder holds digests.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def apple_set_digest_folder(folder_id: Annotated[str, Field(description="Notes folder_id from notes_list_folders to use for digests.")], folder_name: Annotated[str | None, Field(description="Display name of the folder. Defaults to folder_id in the response.")] = None, account_name: Annotated[str | None, Field(description="Notes account that holds the folder, for example iCloud.")] = None) -> DigestFolderResponse | AppleErrorResponse:
+def apple_set_digest_folder(folder_id: Annotated[str, Field(description="From notes_list_folders.")], folder_name: Annotated[str | None, Field(description="Its name.")] = None, account_name: Annotated[str | None, Field(description="Its Notes account.")] = None) -> DigestFolderResponse | AppleErrorResponse:
     try:
         current = _get_preferences()
         stored = _save_preferences(
@@ -1690,11 +1675,11 @@ def apple_set_digest_folder(folder_id: Annotated[str, Field(description="Notes f
 
 @mcp.tool(
     title="Apple Ensure Digest Folder",
-    description="Ensure a dedicated Notes folder exists for daily and weekly digests, creating it when necessary and persisting the preference.",
+    description="Find or create the Notes folder for digests, and save it as the default.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def apple_ensure_digest_folder(folder_name: Annotated[str, Field(description="Name of the digest folder to find or create.")] = "Digests", account_name: Annotated[str | None, Field(description="Notes account to create the folder in. Omit to use the existing digest folder's account or the default notes account.")] = None) -> DigestFolderResponse | AppleErrorResponse:
+def apple_ensure_digest_folder(folder_name: Annotated[str, Field(description="Folder name.")] = "Digests", account_name: Annotated[str | None, Field(description="Omit for the current digest folder's or the default one.")] = None) -> DigestFolderResponse | AppleErrorResponse:
     try:
         current = _get_preferences()
         # Look for the requested name first, so calling this again with a custom
@@ -1768,17 +1753,17 @@ def apple_ensure_digest_folder(folder_name: Annotated[str, Field(description="Na
 
 @mcp.tool(
     title="Apple Update Contact Preferences",
-    description="Persist preferred communication routing for a specific contact so Apple-Tools can choose the right channel and target for that person.",
+    description="Save how to reach one contact. Fields you omit stay as they are.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def apple_update_contact_preferences(
-    contact_id: Annotated[str, Field(description="Contacts contact_id from contacts_search_contacts or contacts_get_contact.")],
-    preferred_communication_channel: Annotated[str | None, Field(description="Channel to use for this person: auto, messages, or mail. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    preferred_message_channel: Annotated[str | None, Field(description="Messages address type for this person: auto, phone, or email. " + _PREFERENCE_VALUE_DESCRIPTION)] = None,
-    preferred_mail_address: Annotated[str | None, Field(description="Email address to use for this person. Pass an empty string to clear it.")] = None,
-    preferred_message_target: Annotated[str | None, Field(description="Phone number or email address to message for this person. Pass an empty string to clear it.")] = None,
-    clear_existing: Annotated[bool, Field(description="Set true to discard this contact's saved routing before applying the new values.")] = False,
+    contact_id: Annotated[str, Field(description="From contacts_search_contacts.")],
+    preferred_communication_channel: Annotated[str | None, Field(description="auto, messages or mail.")] = None,
+    preferred_message_channel: Annotated[str | None, Field(description="Address to message: auto, phone or email.")] = None,
+    preferred_mail_address: Annotated[str | None, Field(description="Empty clears it.")] = None,
+    preferred_message_target: Annotated[str | None, Field(description="Phone number or email address. Empty clears it.")] = None,
+    clear_existing: Annotated[bool, Field(description="True to forget what was saved for this contact first.")] = False,
 ) -> PreferencesResponse | AppleErrorResponse:
     try:
         current = _get_preferences()
@@ -1905,7 +1890,7 @@ def _communication_plan_for(
 
 @mcp.tool(
     title="Apple Prepare Communication",
-    description="Resolve a recipient through Contacts, evaluate available channels, and return the recommended mail or messages target before sending.",
+    description="Recommend whether to message or email a person in Contacts, and at which address.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -1921,7 +1906,7 @@ def apple_prepare_communication(
 
 @mcp.tool(
     title="Apple Preview Communication",
-    description="Preview how Apple-Tools will route a communication before sending it through Messages or Mail.",
+    description="Preview apple_send_communication without sending.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -1973,7 +1958,7 @@ def apple_preview_communication(
 
 @mcp.tool(
     title="Apple Preview Archive Message",
-    description="Preview how Apple-Tools will archive a Mail message before moving it.",
+    description="Preview apple_archive_message without moving the email.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -2005,7 +1990,7 @@ def apple_preview_archive_message(
 
 @mcp.tool(
     title="Apple Preview Create Reminder With Defaults",
-    description="Preview how Apple-Tools will create a reminder with the configured default reminder list.",
+    description="Preview apple_create_reminder_with_defaults.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -2046,7 +2031,7 @@ def apple_preview_create_reminder_with_defaults(
 
 @mcp.tool(
     title="Apple Preview Create Note With Defaults",
-    description="Preview how Apple-Tools will create a note with the configured default notes folder.",
+    description="Preview apple_create_note_with_defaults.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -2089,7 +2074,7 @@ def apple_preview_create_note_with_defaults(
 
 @mcp.tool(
     title="Apple Preview Follow-Up From Mail",
-    description="Preview how Apple-Tools will turn an email into a reminder and note before creating either item.",
+    description="Preview apple_capture_follow_up_from_mail.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -2149,7 +2134,7 @@ def apple_preview_follow_up_from_mail(
 
 @mcp.tool(
     title="Apple Send Communication",
-    description="Send a communication through Messages or Mail using Contacts resolution and assistant defaults.",
+    description="Send a text message or email to a person, through the channel saved for them.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -2236,7 +2221,7 @@ def apple_send_communication(
 
 @mcp.tool(
     title="Apple Archive Message",
-    description="Move a message to the preferred archive mailbox, or auto-detect an archive mailbox if no preference exists yet.",
+    description="Archive an email: move it to the default archive mailbox, or one found in its account.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -2269,11 +2254,11 @@ def apple_archive_message(
 
 @mcp.tool(
     title="Apple List Recent Actions",
-    description="List recent assistant actions recorded by Apple-Tools for audit and undo workflows.",
+    description="List recent actions of apple_ tools, newest first, to check or undo them.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_list_recent_actions(limit: Annotated[int | str, Field(description="Maximum number of recent actions to return, newest first (1 or more).")] = 10) -> ActionHistoryResponse | AppleErrorResponse:
+def apple_list_recent_actions(limit: Annotated[int | str, Field(description="Maximum.")] = 10) -> ActionHistoryResponse | AppleErrorResponse:
     try:
         bounded_limit = _coerce_int_arg("limit", limit, minimum=1)
         actions = [
@@ -2316,11 +2301,11 @@ def _changed_since_created(action: AssistantActionRecord) -> AppleErrorResponse 
 
 @mcp.tool(
     title="Apple Undo Action",
-    description="Undo a recent Apple-Tools action when the underlying standalone MCPs support a reliable reversal.",
+    description="Undo a recent action of an apple_ tool.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def apple_undo_action(action_id: Annotated[str, Field(description="action_id from apple_list_recent_actions. Only actions with undo_status available can be undone.")]) -> ActionUndoResponse | AppleErrorResponse:
+def apple_undo_action(action_id: Annotated[str, Field(description="action_id from apple_list_recent_actions, with undo_status available.")]) -> ActionUndoResponse | AppleErrorResponse:
     try:
         actions = _get_action_history()
         action = next((item for item in actions if item.action_id == action_id), None)
@@ -2394,7 +2379,7 @@ def apple_undo_action(action_id: Annotated[str, Field(description="action_id fro
 
 @mcp.tool(
     title="Apple Create Reminder With Defaults",
-    description="Create a reminder using the configured default reminder list when list_id is omitted.",
+    description="Create a reminder, in the saved default list unless list_id is given.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
@@ -2439,7 +2424,7 @@ def apple_create_reminder_with_defaults(
 
 @mcp.tool(
     title="Apple Create Note With Defaults",
-    description="Create a note using the configured default notes folder when folder_id is omitted.",
+    description="Create a note, in the saved default folder unless folder_id is given.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
@@ -2488,7 +2473,7 @@ def apple_create_note_with_defaults(
 
 @mcp.tool(
     title="Apple Capture Follow-Up From Mail",
-    description="Turn an email into a reminder and an archival note using assistant defaults for the destination list and notes folder.",
+    description="Create a reminder and a note from an email, in the default list and folder.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
@@ -2562,11 +2547,11 @@ def apple_capture_follow_up_from_mail(
 
 @mcp.tool(
     title="Apple Event Collaboration Summary",
-    description="Summarize attendee state for a shared calendar event so agents can verify collaboration and participation.",
+    description="List who is invited to a calendar event and whether they accepted.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_event_collaboration_summary(event_id: Annotated[str, Field(description="Calendar event_id from calendar_list_events or calendar_get_event.")]) -> EventCollaborationResponse | AppleErrorResponse:
+def apple_event_collaboration_summary(event_id: Annotated[str, Field(description="From calendar_list_events.")]) -> EventCollaborationResponse | AppleErrorResponse:
     event = calendar_get_event(event_id)
     if isinstance(event, CalendarErrorResponse):
         return _apple_error_response(event.error.error_code, event.error.message, event.error.suggestion)
@@ -2590,11 +2575,11 @@ def apple_event_collaboration_summary(event_id: Annotated[str, Field(description
 
 @mcp.tool(
     title="Apple Maps Search Places Strict",
-    description="Search places through the native Apple Maps MCP and fail closed if the Maps helper is unavailable.",
+    description="Search Apple Maps for places. Same as maps_search_places.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True),
     structured_output=True,
 )
-def apple_maps_search_places_strict(query: Annotated[str, Field(description="Place name, address, or category to search for, for example coffee near Union Square.")], limit: Annotated[int, Field(description="Maximum number of places to return (1 or more).")] = 5) -> PlaceSearchResponse | AppleErrorResponse:
+def apple_maps_search_places_strict(query: Annotated[str, Field(description="Place name, address or category, such as coffee near Union Square.")], limit: Annotated[int, Field(description="Maximum.")] = 5) -> PlaceSearchResponse | AppleErrorResponse:
     error = _maps_unavailable_error()
     if error is not None:
         return error
@@ -2606,11 +2591,11 @@ def apple_maps_search_places_strict(query: Annotated[str, Field(description="Pla
 
 @mcp.tool(
     title="Apple Maps Get Directions Strict",
-    description="Get directions through the native Apple Maps MCP and fail closed if the Maps helper is unavailable.",
+    description="Get the distance and travel time between two places. Same as maps_get_directions.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True),
     structured_output=True,
 )
-def apple_maps_get_directions_strict(origin: Annotated[str, Field(description="Starting place name or address.")], destination: Annotated[str, Field(description="Destination place name or address.")], transport: Annotated[str, Field(description="Travel mode: driving, walking, or transit.")] = "driving") -> DirectionsResponse | AppleErrorResponse:
+def apple_maps_get_directions_strict(origin: Annotated[str, Field(description="Place name or address.")], destination: Annotated[str, Field(description="Place name or address.")], transport: Annotated[str, Field(description="driving, walking or transit.")] = "driving") -> DirectionsResponse | AppleErrorResponse:
     error = _maps_unavailable_error()
     if error is not None:
         return error
@@ -2622,11 +2607,11 @@ def apple_maps_get_directions_strict(origin: Annotated[str, Field(description="S
 
 @mcp.tool(
     title="Apple Find Duplicate Contacts",
-    description="Find likely duplicate contacts through Apple Contacts so assistants can disambiguate people before acting.",
+    description="Find likely duplicate contacts.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_find_duplicate_contacts(query: Annotated[str | None, Field(description="Optional name, phone, or email to limit the check to matching contacts. Omit to scan all contacts.")] = None, merge_candidates_only: Annotated[bool, Field(description="Set true to return only groups that look safe to merge.")] = False, limit: Annotated[int | None, Field(description="Maximum number of groups to return, strongest matches first; omit for all.")] = None) -> DuplicateContactListResponse | AppleErrorResponse:
+def apple_find_duplicate_contacts(query: Annotated[str | None, Field(description="Name, phone number or email address to check. Omit for all contacts.")] = None, merge_candidates_only: Annotated[bool, Field(description="True for only those that look safe to merge.")] = False, limit: Annotated[int | None, Field(description="Most groups to return, strongest matches first. Omit for all.")] = None) -> DuplicateContactListResponse | AppleErrorResponse:
     limit_value = None if limit is None else _coerce_int_arg("limit", limit, minimum=1)
     response = _matching_duplicate_groups(query or "", None, merge_candidates_only=merge_candidates_only) if query else (
         contacts_suggest_merge_candidates() if merge_candidates_only else contacts_find_duplicates()
@@ -2639,11 +2624,11 @@ def apple_find_duplicate_contacts(query: Annotated[str | None, Field(description
 
 @mcp.tool(
     title="Apple Prepare Unique Contact",
-    description="Resolve a contact for a person-targeted workflow, but stop and return duplicate groups if likely duplicate records need cleanup first.",
+    description="Find exactly one contact, or return the duplicates to clean up first.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_prepare_unique_contact(query: Annotated[str, Field(description="Contact name, phone number, or email address to resolve to exactly one contact.")]) -> ContactResponse | DuplicateContactListResponse | AppleErrorResponse:
+def apple_prepare_unique_contact(query: Annotated[str, Field(description="Name, phone number or email address.")]) -> ContactResponse | DuplicateContactListResponse | AppleErrorResponse:
     search_result = contacts_search_contacts(query=query, limit=10)
     if isinstance(search_result, ContactsErrorResponse):
         return _apple_error_response(search_result.error.error_code, search_result.error.message, search_result.error.suggestion)
@@ -2662,11 +2647,11 @@ def apple_prepare_unique_contact(query: Annotated[str, Field(description="Contac
 
 @mcp.tool(
     title="Apple List Shortcuts For Capability",
-    description="List likely shortcuts for a requested capability so Apple-Tools can use Shortcuts as an intentional bridge when native coverage is missing. Compares names only: if the list is empty, read every name with shortcuts_list_shortcuts.",
+    description="Find the user's shortcuts by what they may do. Compares names only: if none fit, read all names with shortcuts_list_shortcuts.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_list_shortcuts_for_capability(query: Annotated[str, Field(description="Capability or shortcut name to match, for example resize image.")], limit: Annotated[int | str, Field(description="Maximum number of shortcut names to return (1 or more).")] = 10) -> SuggestionListResponse | AppleErrorResponse:
+def apple_list_shortcuts_for_capability(query: Annotated[str, Field(description="What it should do, such as resize image.")], limit: Annotated[int | str, Field(description="Maximum.")] = 10) -> SuggestionListResponse | AppleErrorResponse:
     normalized_limit = _coerce_int_arg("limit", limit, minimum=1)
     shortcuts = shortcuts_list_shortcuts()
     if isinstance(shortcuts, ShortcutsErrorResponse):
@@ -2681,16 +2666,16 @@ def apple_list_shortcuts_for_capability(query: Annotated[str, Field(description=
 
 @mcp.tool(
     title="Apple Route Or Run Shortcut",
-    description="Use Apple Shortcuts as the explicit bridge when native Apple MCP coverage is insufficient or when the user names a shortcut directly.",
+    description="Run one of the user's shortcuts, when they name it or no other tool here can do the task.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def apple_route_or_run_shortcut(
-    request: Annotated[str, Field(description="What the user wants done. Used to pick a single matching shortcut when shortcut_name_or_identifier is omitted.")],
-    shortcut_name_or_identifier: Annotated[str | None, Field(description="Exact shortcut name or identifier to run. Omit to route from request; ambiguous requests fail without running anything.")] = None,
-    input_text: Annotated[str | None, Field(description="Optional text passed to the shortcut as input.")] = None,
-    input_paths: Annotated[list[str] | None, Field(description="Optional absolute file paths passed to the shortcut as input. Each must be inside the allowed folders.")] = None,
-    dry_run: Annotated[bool, Field(description="Set true to report which shortcut would run without running it.")] = False,
+    request: Annotated[str, Field(description="What the user wants done.")],
+    shortcut_name_or_identifier: Annotated[str | None, Field(description="Omit to choose by request; if several fit, nothing runs.")] = None,
+    input_text: Annotated[str | None, Field(description="Text input.")] = None,
+    input_paths: Annotated[list[str] | None, Field(description="Absolute paths, inside the allowed folders.")] = None,
+    dry_run: Annotated[bool, Field(description="True to report which shortcut would run, without running it.")] = False,
 ) -> ShortcutRouteResponse | AppleErrorResponse:
     shortcut_response = shortcuts_list_shortcuts()
     if isinstance(shortcut_response, ShortcutsErrorResponse):
@@ -2748,12 +2733,7 @@ def apple_route_or_run_shortcut(
 
 @mcp.tool(
     title="Apple Open Application",
-    description=(
-        "Open an allow-listed application through the unified Apple control plane using its name or bundle identifier. "
-        "Requires APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and a target listed in "
-        "APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS. Terminals, script editors, automation apps, launchers, password managers, "
-        "and authorization dialogs are always refused, even if allow-listed."
-    ),
+    description="Open an app the user allowed.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -2770,7 +2750,7 @@ async def apple_open_application(
 
 @mcp.tool(
     title="Apple Get Focus Status",
-    description="Return truthful Focus support metadata through the unified Apple control plane.",
+    description="Report that the current Focus is unknown: macOS does not share it with this server.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -2783,7 +2763,7 @@ def apple_get_focus_status() -> FocusStatusResponse | AppleErrorResponse:
 
 @mcp.tool(
     title="Apple Get System Context",
-    description="Return a richer Apple system context snapshot, including Focus, frontmost app, and battery state.",
+    description="Get the frontmost app and battery together. The Focus state is always unknown.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -2796,7 +2776,7 @@ def apple_get_system_context() -> SystemContextResponse | AppleErrorResponse:
 
 @mcp.tool(
     title="Apple Open File Path",
-    description="Open a file or folder through Apple Files and return iCloud-aware path metadata.",
+    description="Open a file or folder in its default app.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -2809,7 +2789,7 @@ def apple_open_file_path(path: Annotated[str, Field(description=_FILE_PATH_DESCR
 
 @mcp.tool(
     title="Apple Reveal In Finder",
-    description="Reveal a file or folder in Finder through Apple Files.",
+    description="Reveal a file or folder in Finder.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -2822,11 +2802,11 @@ def apple_reveal_in_finder(path: Annotated[str, Field(description=_FILE_PATH_DES
 
 @mcp.tool(
     title="Apple Tag File",
-    description="Read, replace, add, or remove Finder tags on a file or folder through Apple Files.",
+    description="Read or change the Finder tags of a file or folder.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def apple_tag_file(path: Annotated[str, Field(description=_FILE_PATH_DESCRIPTION)], action: Annotated[str, Field(description="get reads tags; set replaces all tags; add adds tags; remove removes the listed tags.")] = "get", tags: Annotated[list[str] | None, Field(description="Finder tag names. Required for set, add, and remove.")] = None) -> FileTagsResponse | AppleErrorResponse:
+def apple_tag_file(path: Annotated[str, Field(description=_FILE_PATH_DESCRIPTION)], action: Annotated[str, Field(description="get, set (replaces all tags), add or remove.")] = "get", tags: Annotated[list[str] | None, Field(description="Tags. Required except for get.")] = None) -> FileTagsResponse | AppleErrorResponse:
     normalized = action.strip().lower()
     if normalized == "get":
         result = files_get_tags(path)
@@ -2848,14 +2828,14 @@ def apple_tag_file(path: Annotated[str, Field(description=_FILE_PATH_DESCRIPTION
 
 @mcp.tool(
     title="Apple Update System Setting",
-    description="Apply an assistant-relevant macOS setting through the unified Apple control plane.",
+    description="Change a macOS setting.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def apple_update_system_setting(
-    setting: Annotated[str, Field(description="One of appearance_mode, show_all_extensions, show_hidden_files, finder_path_bar, finder_status_bar, dock_autohide, dock_show_recents, reduce_motion, increase_contrast, reduce_transparency.")],
-    enabled: Annotated[bool | None, Field(description="New on/off value. Required for every setting except appearance_mode.")] = None,
-    mode: Annotated[str | None, Field(description="light or dark. Required for appearance_mode.")] = None,
+    setting: Annotated[str, Field(description="appearance_mode, show_all_extensions, show_hidden_files, finder_path_bar, finder_status_bar, dock_autohide, dock_show_recents, reduce_motion, increase_contrast or reduce_transparency.")],
+    enabled: Annotated[bool | None, Field(description="Required for every setting except appearance_mode.")] = None,
+    mode: Annotated[str | None, Field(description="light or dark, for appearance_mode.")] = None,
 ) -> SettingMutationResponse | AppleErrorResponse:
     normalized = setting.strip().lower()
     bool_dispatch = {
@@ -2890,29 +2870,22 @@ def apple_update_system_setting(
 
 @mcp.tool(
     title="Apple Control Frontmost App",
-    description=(
-        "Use the unified Apple control plane for bounded GUI fallback actions when a native app-domain tool cannot complete the task. "
-        "Every action (list_menu_bar_items, click_menu_path, press_keys, type_text, click_button, choose_popup_value) requires "
-        "APPLE_SYSTEM_MCP_SAFETY_MODE=full_access, per-action user confirmation, and application or bundle_id naming a running app "
-        "whose bundle id is listed in APPLE_SYSTEM_MCP_GUI_ALLOWED_APPS (comma-separated bundle ids; off while empty), and that app "
-        "must come to the front before any action runs. "
-        "Terminals, script editors, automation apps, launchers, password managers, and authorization dialogs are always refused, even if allow-listed."
-    ),
+    description="Last resort: control an app through its menus, keys and buttons. Works only in apps the user allowed.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def apple_control_frontmost_app(
-    action: Annotated[str, Field(description="One of list_menu_bar_items, click_menu_path, press_keys, type_text, click_button, choose_popup_value.")],
-    application: Annotated[str | None, Field(description=_GUI_APPLICATION_DESCRIPTION)] = None,
-    bundle_id: Annotated[str | None, Field(description=_GUI_BUNDLE_ID_DESCRIPTION)] = None,
-    menu_path: Annotated[list[str] | None, Field(description="Menu titles from the menu bar down, for example [\"File\", \"New Window\"]. Required for click_menu_path.")] = None,
-    key: Annotated[str | None, Field(description="Printable key or special key name to press. Required for press_keys.")] = None,
-    modifiers: Annotated[list[str] | None, Field(description="Modifier keys held during press_keys: command, control, option, shift.")] = None,
-    text: Annotated[str | None, Field(description="Text to type. Required for type_text.")] = None,
-    label: Annotated[str | None, Field(description="Visible label of the button or pop-up. click_button needs label or description.")] = None,
-    description: Annotated[str | None, Field(description="Accessibility description of the button or pop-up, used when it has no visible label.")] = None,
-    index: Annotated[int, Field(description="Which match to use when several buttons share the label, starting at 1.")] = 1,
-    value: Annotated[str | None, Field(description="Pop-up menu value to select. Required for choose_popup_value.")] = None,
+    action: Annotated[str, Field(description="list_menu_bar_items, click_menu_path, press_keys, type_text, click_button or choose_popup_value.")],
+    application: Annotated[str | None, Field(description=_APPLICATION_DESCRIPTION)] = None,
+    bundle_id: Annotated[str | None, Field(description=_BUNDLE_ID_DESCRIPTION)] = None,
+    menu_path: Annotated[list[str] | None, Field(description='For click_menu_path: menu titles from the menu bar down, such as ["File", "New Window"].')] = None,
+    key: Annotated[str | None, Field(description="For press_keys: a character or key name, such as return.")] = None,
+    modifiers: Annotated[list[str] | None, Field(description="For press_keys: any of command, control, option and shift.")] = None,
+    text: Annotated[str | None, Field(description="For type_text.")] = None,
+    label: Annotated[str | None, Field(description="Label of the button or pop-up. click_button needs this or description.")] = None,
+    description: Annotated[str | None, Field(description="Accessibility description, when there is no label.")] = None,
+    index: Annotated[int, Field(description="Which one to click when several match, from 1.")] = 1,
+    value: Annotated[str | None, Field(description="For choose_popup_value: the item to choose.")] = None,
 ) -> GuiMenuItemsResponse | GuiActionResponse | AppleErrorResponse:
     normalized = action.strip().lower()
     if normalized == "list_menu_bar_items":
@@ -3041,7 +3014,7 @@ def apple_suggest_running_apps(query: Annotated[str | None, Field(description=_S
     return SuggestionListResponse(domain="system", suggestions=suggestions, count=len(suggestions))
 
 
-def apple_suggest_places(query: Annotated[str | None, Field(description="Place text to search Apple Maps for. Without a query no suggestions are returned.")] = None, limit: Annotated[int | str, Field(description=_SUGGEST_LIMIT_DESCRIPTION)] = 10) -> SuggestionListResponse:
+def apple_suggest_places(query: Annotated[str | None, Field(description="Place to search for. Without it, nothing is returned.")] = None, limit: Annotated[int | str, Field(description=_SUGGEST_LIMIT_DESCRIPTION)] = 10) -> SuggestionListResponse:
     normalized_limit = _coerce_int_arg("limit", limit, minimum=1)
     if not query:
         return SuggestionListResponse(domain="maps", suggestions=[], count=0)
@@ -3067,7 +3040,7 @@ for _name, _fn in (
 ):
     mcp.tool(
         title=_name,
-        description=f"{_name} using the current Apple data surfaces. This is a completion fallback for clients without MCP completion support.",
+        description=f"Completion fallback for {_name.removeprefix('Apple Suggest ').lower()}.",
         # Place suggestions query the Apple Maps service; the rest read local data.
         annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=_fn is apple_suggest_places),
         structured_output=True,
@@ -3076,17 +3049,17 @@ for _name, _fn in (
 
 @mcp.tool(
     title="Apple Permission Guide",
-    description="Explain how to grant the Apple permissions needed by a given Apple domain on macOS.",
+    description="Explain how to give this server macOS permission for an app.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_permission_guide(domain: Annotated[str, Field(description="Domain to explain: calendar, reminders, messages, contacts, mail, notes, shortcuts, files, system, maps, or all.")] = "all") -> PermissionGuideResponse:
+def apple_permission_guide(domain: Annotated[str, Field(description="calendar, reminders, messages, contacts, mail, notes, shortcuts, files, system, maps or all.")] = "all") -> PermissionGuideResponse:
     return _permission_guide(domain)
 
 
 @mcp.tool(
     title="Apple Recheck Permissions",
-    description="Recheck Apple domain health after the user changes macOS permissions, and notify the client that Apple resources changed.",
+    description="Check access again after the user changes macOS permissions.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
@@ -3128,13 +3101,13 @@ def _ask_event_input(
 
 @mcp.tool(
     title="Apple Send Message Interactive",
-    description="Send an Apple Messages message, asking for missing recipient or text when needed.",
+    description="Send a text message. Asks the user for a missing recipient or text.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 async def apple_send_message_interactive(
-    recipient: Annotated[str | None, Field(description="Contact name, phone number, or email address. If missing, clients that support elicitation are asked for it.")] = None,
-    text: Annotated[str | None, Field(description="Message text. If missing, clients that support elicitation are asked for it.")] = None,
+    recipient: Annotated[str | None, Field(description="Contact name, phone number or email address.")] = None,
+    text: Annotated[str | None, Field(description="Message text.")] = None,
     ctx: Context | None = None,
     result: Annotated[ElicitationResult[MessageInputRequest], Resolve(_ask_message_input)] = _NOT_ASKED,
 ) -> SendResponse | MessagesErrorResponse:
@@ -3173,18 +3146,18 @@ async def apple_send_message_interactive(
 
 @mcp.tool(
     title="Apple Create Event Interactive",
-    description="Create a Calendar event, asking for missing event details when needed.",
+    description="Create a calendar event. Asks the user for missing details.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 async def apple_create_event_interactive(
-    title: Annotated[str | None, Field(description="Event title. If missing, clients that support elicitation are asked for it.")] = None,
-    start_iso: Annotated[str | None, Field(description="Event start as an ISO 8601 datetime with timezone, for example 2026-04-07T15:00:00-05:00.")] = None,
-    end_iso: Annotated[str | None, Field(description="Event end as an ISO 8601 datetime with timezone; must be after start_iso.")] = None,
-    calendar_id: Annotated[str | None, Field(description="calendar_id from calendar_list_calendars. Omit to use the saved default calendar.")] = None,
-    notes: Annotated[str | None, Field(description="Optional event notes.")] = None,
-    location: Annotated[str | None, Field(description="Optional event location.")] = None,
-    all_day: Annotated[bool, Field(description="Set true for an all-day event.")] = False,
+    title: Annotated[str | None, Field(description="Event title.")] = None,
+    start_iso: Annotated[str | None, Field(description="Start: ISO 8601 with an offset, such as 2026-04-07T15:00:00-05:00.")] = None,
+    end_iso: Annotated[str | None, Field(description="End, in the same format.")] = None,
+    calendar_id: Annotated[str | None, Field(description="From calendar_list_calendars. Omit for the saved default.")] = None,
+    notes: Annotated[str | None, Field(description="Plain text.")] = None,
+    location: Annotated[str | None, Field(description="Free text.")] = None,
+    all_day: Annotated[bool, Field(description="True for an all-day event.")] = False,
     ctx: Context | None = None,
     target_calendar_id: Annotated[str | None, Resolve(_event_calendar_id)] = None,
     result: Annotated[ElicitationResult[EventInputRequest], Resolve(_ask_event_input)] = _NOT_ASKED,
@@ -3357,76 +3330,76 @@ def apple_route_request_prompt() -> str:
 
 @mcp.tool(
     title="Apple Home snapshot",
-    description="Read HomeKit rooms, accessories, light and sensor readings or scene names from a saved snapshot. Report captured_at. Data can be stale. No device control.",
+    description="Read HomeKit rooms, accessories with their light and sensor readings, or scenes from a saved snapshot. Report captured_at, as it can be old. No device control.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 async def apple_get_home(
-    section: Annotated[Section, Field(description="Choose rooms, accessories or scenes.")] = "rooms",
-    limit: Annotated[int, Field(ge=1, le=100, description="Maximum number of results.")] = 25,
-    room: Annotated[str | None, Field(min_length=1, max_length=256, description="Exact room name for accessories only, case insensitive.")] = None,
+    section: Annotated[Section, Field(description="What to read.")] = "rooms",
+    limit: Annotated[int, Field(ge=1, le=100, description="Maximum.")] = 25,
+    room: Annotated[str | None, Field(min_length=1, max_length=256, description="Exact room name, for accessories only.")] = None,
 ) -> dict[str, Any] | AppleErrorResponse:
     return await run_sync(read_home, section, limit, room)
 
 
 @mcp.tool(
     title="Apple Photos",
-    description="Search Photos by text or date, list albums, or read album metadata. No image data or GPS. Requires APPLE_PHOTOS_ENABLED=1. May launch Photos.",
+    description="Search Photos by text or date, or list albums or one album. No images or places. Needs APPLE_PHOTOS_ENABLED=1. May open Photos.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True),
     structured_output=True,
 )
 async def apple_search_photos(
-    action: Annotated[Literal["albums", "album", "search"], Field(description="List albums, browse one album, or search Photos.")] = "albums",
-    limit: Annotated[int, Field(ge=1, le=50, description="Maximum number of results.")] = 10,
-    query: Annotated[str, Field(max_length=256, description="Search text or the exact album ID for album. Omit for albums.")] = "",
+    action: Annotated[Literal["albums", "album", "search"], Field(description="album lists one album.")] = "albums",
+    limit: Annotated[int, Field(ge=1, le=50, description="Maximum.")] = 10,
+    query: Annotated[str, Field(max_length=256, description="Search text, or the exact album ID for album.")] = "",
 ) -> dict[str, Any] | AppleErrorResponse:
     return await run_sync(media_request, "Photos", action, query, limit)
 
 
 @mcp.tool(
     title="Apple Music library",
-    description="Read now playing, search library tracks, list playlists or browse one playlist. Requires APPLE_MUSIC_MODE=read or playback. May launch Music.",
+    description="Read what is playing, search the Music library, or list playlists or one playlist. Needs APPLE_MUSIC_MODE=read or playback. May open Music.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True),
     structured_output=True,
 )
 async def apple_get_music(
-    action: Annotated[Literal["status", "playlists", "playlist", "search"], Field(description="Choose player status, playlists, one playlist or library search.")] = "status",
-    limit: Annotated[int, Field(ge=1, le=50, description="Maximum number of results.")] = 10,
-    query: Annotated[str, Field(max_length=256, description="Search text or the numeric playlist ID as a string. Omit for status or playlists.")] = "",
+    action: Annotated[Literal["status", "playlists", "playlist", "search"], Field(description="status is what is playing now; playlist lists one playlist.")] = "status",
+    limit: Annotated[int, Field(ge=1, le=50, description="Maximum.")] = 10,
+    query: Annotated[str, Field(max_length=256, description="Search text, or the playlist ID for playlist.")] = "",
 ) -> dict[str, Any] | AppleErrorResponse:
     return await run_sync(media_request, "Music", action, query, limit)
 
 
 @mcp.tool(
     title="Apple Music playback",
-    description="Control the current Music queue. Requires APPLE_MUSIC_MODE=playback. May launch Music and start audio.",
+    description="Play, pause or skip in Music. Needs APPLE_MUSIC_MODE=playback. May open Music and start sound.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 async def apple_control_music(
-    action: Annotated[Literal["pause", "play", "next", "previous"], Field(description="Pause, resume, skip or go back one track.")],
+    action: Annotated[Literal["pause", "play", "next", "previous"], Field(description="play resumes; next and previous skip one track.")],
 ) -> dict[str, Any] | AppleErrorResponse:
     return await run_sync(media_request, "Music", action)
 
 
 @mcp.tool(
     title="Apple Health and Fitness export",
-    description="Read Apple Watch workouts, Activity rings, steps, heart rate, sleep, distance, or active energy from an opt-in iPhone Health export. Newest first. Samples can overlap across devices. No live sync.",
+    description="Read workouts, Activity rings, steps, heart rate, sleep, distance or active energy from the user's iPhone Health export. Not live; samples of several devices can overlap.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 async def apple_get_health_data(
-    metric: Annotated[Metric, Field(description="One category of exported Health or Fitness data.")],
-    limit: Annotated[int, Field(ge=1, le=100, description="Maximum number of results, newest first.")] = 10,
-    start_date: Annotated[date | None, Field(description="First local start date in the export, inclusive (YYYY-MM-DD).")] = None,
-    end_date: Annotated[date | None, Field(description="Last local start date in the export, inclusive (YYYY-MM-DD).")] = None,
+    metric: Annotated[Metric, Field(description="What to read.")],
+    limit: Annotated[int, Field(ge=1, le=100, description="Maximum.")] = 10,
+    start_date: Annotated[date | None, Field(description="First day, included (YYYY-MM-DD).")] = None,
+    end_date: Annotated[date | None, Field(description="Last day, included (YYYY-MM-DD).")] = None,
 ) -> dict[str, Any] | AppleErrorResponse:
     return await run_sync(read_export, metric, limit, start_date, end_date)
 
 
 @mcp.tool(
     title="Apple server diagnostics",
-    description="Report server status and permissions across Apple MCP domains.",
+    description="Report whether each Apple app works here, with permissions and settings.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -3444,7 +3417,7 @@ def apple_health() -> AppleHealthResponse:
 
 @mcp.tool(
     title="Apple Overview",
-    description="Return domain health and saved preferences; defer permission-sensitive data reads and Shortcuts library enumeration.",
+    description="Get each Apple app's status and the saved defaults, without reading app data.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -3732,11 +3705,11 @@ def _build_triage_payload(mail_query: str, mail_limit: int, conversation_limit: 
 @mcp.tool(
     name="apple_generate_daily_briefing",
     title="Apple Generate Daily Briefing",
-    description="Generate a daily Apple briefing from today's context, domain health, and Mail highlights. Highlights hold subjects only: open unread mail with mail_get_message before saying what needs attention.",
+    description="Get today's events, reminders, messages, notes and mail. Mail shows subjects only: open unread mail with mail_get_message before saying what needs attention.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_generate_daily_briefing(mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 5, brief: Annotated[bool, Field(description="Set true for a short answer: up to 10 rows each of today's events, reminders, unread conversations and recent notes, without files, settings or health checks. Each count is still the full count.")] = False) -> DailyBriefing:
+def apple_generate_daily_briefing(mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 5, brief: Annotated[bool, Field(description="True for a short answer: up to 10 each of today's events, reminders, unread conversations and recent notes, without files, settings or health checks. Counts stay complete.")] = False) -> DailyBriefing:
     limit = _coerce_int_arg("mail_limit", mail_limit, minimum=1)
     return _build_daily_briefing_payload(str(mail_query or "*"), limit, brief)
 
@@ -3744,11 +3717,11 @@ def apple_generate_daily_briefing(mail_query: Annotated[str, Field(description=_
 @mcp.tool(
     name="apple_generate_weekly_briefing",
     title="Apple Generate Weekly Briefing",
-    description="Generate a weekly Apple briefing from upcoming events, reminders, and Mail highlights.",
+    description="Get a weekly summary of coming events and reminders, and recent mail.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_generate_weekly_briefing(days: Annotated[int, Field(description="Number of days ahead to cover, starting now (1 or more).")] = 7, mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 5) -> WeeklyBriefing:
+def apple_generate_weekly_briefing(days: Annotated[int, Field(description="Days ahead, from now.")] = 7, mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 5) -> WeeklyBriefing:
     days_value = _coerce_int_arg("days", days, minimum=1)
     limit = _coerce_int_arg("mail_limit", mail_limit, minimum=1)
     return _build_weekly_briefing_payload(days_value, str(mail_query or "*"), limit)
@@ -3757,11 +3730,11 @@ def apple_generate_weekly_briefing(days: Annotated[int, Field(description="Numbe
 @mcp.tool(
     name="apple_triage_communications_task",
     title="Apple Triage Communications Task",
-    description="Generate a cross-app communications triage summary from unread Messages and Mail search results.",
+    description="Summarize unread messages and recent mail.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-def apple_triage_communications_task(mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 10, conversation_limit: Annotated[int, Field(description="Maximum number of recent Messages conversations to include (1 or more).")] = 10) -> CommunicationsTriage:
+def apple_triage_communications_task(mail_query: Annotated[str, Field(description=_MAIL_QUERY_DESCRIPTION)] = "*", mail_limit: Annotated[int, Field(description=_MAIL_LIMIT_DESCRIPTION)] = 10, conversation_limit: Annotated[int, Field(description="Most conversations, at least 1.")] = 10) -> CommunicationsTriage:
     limit = _coerce_int_arg("mail_limit", mail_limit, minimum=1)
     conversations = _coerce_int_arg("conversation_limit", conversation_limit, minimum=1)
     return _build_triage_payload(str(mail_query or "*"), limit, conversations)
@@ -3915,7 +3888,7 @@ STANDALONE_SERVERS: dict[str, AppleMCPServer] = {
 }
 
 DELEGATED_DESCRIPTION_OVERRIDES = {
-    "notes_append_to_note": "Append plain text to an existing note without replacing its current content. Pass the text as body.",
+    "notes_append_to_note": "Append plain text to the end of a note, keeping its content.",
 }
 
 
@@ -4161,7 +4134,7 @@ mcp.prompt(name="contacts_prepare_message_recipient", title="Prepare Message Rec
 
 @mcp.tool(
     title="Apple List Prompts",
-    description="Fallback prompt discovery tool for clients that only support tools.",
+    description="List this server's prompts, for tool-only clients.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -4184,11 +4157,11 @@ async def apple_list_prompts() -> ApplePromptList:
 
 @mcp.tool(
     title="Apple Get Prompt",
-    description="Fallback prompt rendering tool for clients that only support tools.",
+    description="Get one of this server's prompts, for tool-only clients.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
-async def apple_get_prompt(name: Annotated[str, Field(description="Prompt name from apple_list_prompts.")], arguments_json: Annotated[str | None, Field(description="Optional prompt arguments as a JSON object string, for example {\"topic\": \"launch\"}.")] = None) -> ApplePrompt | AppleErrorResponse:
+async def apple_get_prompt(name: Annotated[str, Field(description="Name from apple_list_prompts.")], arguments_json: Annotated[str | None, Field(description='Arguments as JSON text, such as {"topic": "launch"}.')] = None) -> ApplePrompt | AppleErrorResponse:
     try:
         arguments = json.loads(arguments_json) if arguments_json else None
     except json.JSONDecodeError as exc:

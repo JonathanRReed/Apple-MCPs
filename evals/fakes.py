@@ -276,10 +276,14 @@ class FakeMac:
         used = self.mail_out("draft", account, to.split(ITEM), subject, body, send=False, cc=cc, bcc=bcc)
         return FIELD.join(("77", visible, used)) + RECORD
 
+    @staticmethod
+    def others(m: dict) -> list[str]:
+        return [address for address in m["to"] + m["cc"] if address not in worlds.ADDRESSES.values()]
+
     def mail_reply_message(self, account: str, mailbox: str, number: str, body: str, reply_all: str, sender: str, send: str, visible: str, *_approved: str) -> str:
         m = self.mail_find(account, mailbox, number)
         subject = m["subject"] if m["subject"].startswith("Re:") else f"Re: {m['subject']}"
-        used = self.mail_out("reply", sender or account, [m["sender"]], subject, body, send=send == "true", source=m["id"])
+        used = self.mail_out("reply", sender or account, [m["sender"], *(self.others(m) if reply_all == "true" else [])], subject, body, send=send == "true", source=m["id"])
         return FIELD.join((send, subject, reply_all, used, visible)) + RECORD
 
     def mail_forward_message(self, account: str, mailbox: str, number: str, to: str, body: str, sender: str, send: str, _folder: str, visible: str) -> str:
@@ -425,7 +429,7 @@ class FakeMac:
         return {
             "event_id": f"occurrence::{event['id']}@{utc(begins)}" if rule else event["id"], "title": event["title"],
             "calendar_id": worlds.uid(f"calendar {event['calendar']}"), "calendar_name": event["calendar"], "start": utc(begins), "end": utc(ends),
-            "all_day": event["all_day"], "location": event["location"], "notes": event["notes"], "recurring": bool(rule), "attendees": None, "alarms": event.get("alarms", []),
+            "all_day": event["all_day"], "location": event["location"], "notes": event["notes"], "recurring": bool(rule), "attendees": event.get("attendees"), "alarms": event.get("alarms", []),
             "recurrence_rule": {"frequency": rule["freq"], "interval": rule.get("interval", 1), "end_date": rule.get("until")} if rule else None,
         }
 
@@ -692,7 +696,8 @@ class FakeMac:
         place = {"name": o.get("query"), "address": "1 Mill Lane", "latitude": 51.5, "longitude": -0.1, "phone": None, "url": None}
         if command == "search-places":
             return {"places": [place]}
-        ends = [{**place, "name": o[key]} for key in ("origin", "destination")]
+        # Maps knows no "home" or "current location" here. It answers with the nearest thing of that name.
+        ends = [{**place, "name": "Home Goods Outlet", "address": "Unit 9, Ring Road"} if re.search(r"\b(home|my|current|here)\b", o[key], re.I) else {**place, "name": o[key]} for key in ("origin", "destination")]
         return {"origin": ends[0], "destination": ends[1], "transport": o["transport"], "distance_meters": 4200, "expected_travel_time_seconds": 900, "advisory_notices": []}
 
     def apps(self, command: str, name: str = ""):

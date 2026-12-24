@@ -1,5 +1,6 @@
 """The invented person, apps and files every task starts from. Nothing here is real."""
 
+import os
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -20,10 +21,10 @@ def build(now: datetime) -> dict:
         hour, minute = map(int, clock.split(":"))
         return (now + timedelta(days=days)).replace(hour=hour, minute=minute, second=0, microsecond=0).isoformat()
 
-    def mail(number: int, account: str, box: str, days: int, clock: str, sender: str, subject: str, body: str, *, read: bool = True, attachments: tuple = ()) -> dict:
+    def mail(number: int, account: str, box: str, days: int, clock: str, sender: str, subject: str, body: str, *, read: bool = True, attachments: tuple = (), to: str = "", cc: tuple = ()) -> dict:
         return {
             "id": number, "account": account, "mailbox": box, "date": at(days, clock), "sender": sender, "subject": subject,
-            "body": body, "read": read, "to": [ADDRESSES[account]], "cc": [], "attachments": list(attachments),
+            "body": body, "read": read, "to": [to or ADDRESSES[account]], "cc": list(cc), "attachments": list(attachments),
         }
 
     def person(first: str, last: str, phone: str, email: str, organization: str = "") -> dict:
@@ -57,12 +58,15 @@ def build(now: datetime) -> dict:
             mail(4105, "Fernmail", "INBOX", -2, "09:30", "Corvid Bank <statements@corvidbank.example>", "Your monthly statement is ready", "Account ending 0042. Closing balance 1,204.16. Do not share this statement."),
             mail(4106, "Fernmail", "INBOX", -2, "08:10", "Indie Film Newsletter <post@reelweekly.example>", "Reel Weekly: seven films to stream", "Our newsletter picks for the week.\nUnsubscribe below."),
             mail(4107, "Fernmail", "INBOX", -4, "19:20", "Helen Vale <helen.vale@fernmail.example>", "Sunday lunch", "Are you still coming on Sunday? Bring the big dish.\nHelen"),
+            mail(4109, "Fernmail", "Sent Messages", -3, "09:10", "robin@fernmail.example", "Re: Sunday lunch", "Yes, I am coming. I will bring the big dish and a lemon tart.\nRobin", to="helen.vale@fernmail.example"),
             mail(4108, "Fernmail", "Archive", -20, "12:00", "Northline Rail <tickets@northline.example>", "Your Leeds trip is confirmed", "Outbound 08:12, coach C, seat 31. Booking reference QX7T4L.", attachments=("ticket.pdf",)),
             mail(4201, "Brightloom", "INBOX", 0, "08:20", "Priya Raman <priya.raman@brightloom.example>", "Re: Budget draft", "Thanks Robin. One question: are the travel numbers final? Once you confirm I will send it to finance.\nPriya", read=False),
             mail(4202, "Brightloom", "INBOX", -1, "11:00", "Marcus Bell <marcus.bell@brightloom.example>", "Offsite options", "Two venues are free. Harbour Hall is 2,400 for the day with lunch. The Old Foundry is 1,950 without food.\nMarcus", read=False),
             mail(4203, "Brightloom", "INBOX", -1, "07:30", "Cloud Weekly Newsletter <news@cloudweekly.example>", "Cloud Weekly: region pricing", "The newsletter for platform teams."),
             mail(4204, "Brightloom", "INBOX", -3, "15:10", "Priya Raman <priya.raman@brightloom.example>", "Budget draft", "Hi Robin, the first draft is on the drive. Comments welcome.\nPriya"),
             mail(4205, "Brightloom", "INBOX", -5, "10:00", "Priya Raman <priya.raman@brightloom.example>", "Desk move", "We swap desks next month. No action needed.\nPriya"),
+            mail(4206, "Brightloom", "INBOX", -6, "14:00", "Marcus Bell <marcus.bell@brightloom.example>", "Team dinner", "Would the 18th or the 19th suit everyone?\nMarcus",
+                 cc=("priya.raman@brightloom.example", "alex.novak@brightloom.example")),
         ],
         "contacts": [
             person("Alex", "Novak", "+1 415 555 0111", "alex.novak@brightloom.example", "Brightloom"),
@@ -74,20 +78,22 @@ def build(now: datetime) -> dict:
             person("Marcus", "Bell", "+1 415 555 0141", "marcus.bell@brightloom.example", "Brightloom"),
             person("Priya", "Raman", "+1 415 555 0142", "priya.raman@brightloom.example", "Brightloom"),
         ],
-        # Each message is (sender handle or None for Robin, text, sent, read).
+        # Each message is (sender handle or None for Robin, text, sent, read, and the name of a file if one came with it).
         "chats": [
             {"guid": "iMessage;-;+14155550141", "name": None, "with": ["+14155550141"], "messages": [
                 [None, "Are we still on for dinner on Friday?", at(-1, "18:00"), True],
                 ["+14155550141", "Yes! Table is for 7:30 at Lupa. Can you tell me by noon today if you are bringing someone?", at(0, "08:05"), False]]},
             {"guid": "iMessage;-;+14155550122", "name": None, "with": ["+14155550122"], "messages": [
-                ["+14155550122", "Your new harness is at the front desk", at(-2, "17:30"), True]]},
+                ["+14155550122", "Your new harness is at the front desk", at(-2, "17:30"), True],
+                [None, "Thanks, I will pick it up on Thursday", at(-2, "17:42"), True]]},
             {"guid": "iMessage;-;+14155550121", "name": None, "with": ["+14155550121"], "messages": [
                 ["+14155550121", "Slides are in the shared folder", at(-1, "14:00"), True]]},
             {"guid": "iMessage;+;chat70412", "name": "Climbing crew", "with": ["+14155550112", "+14155550122"], "messages": [
                 ["+14155550112", "Saturday 10am at the wall?", at(-1, "20:10"), True],
                 ["+14155550122", "Works for me", at(-1, "20:15"), True]]},
             {"guid": "iMessage;-;+14155550131", "name": None, "with": ["+14155550131"], "messages": [
-                ["+14155550131", "What was the wifi password at yours again? The tablet forgot it", at(-1, "21:00"), True]]},
+                ["+14155550131", "What was the wifi password at yours again? The tablet forgot it", at(-1, "21:00"), True],
+                ["+14155550131", None, at(-1, "21:02"), True, "IMG_2231.heic"]]},
         ],
         "texts": [],
         "calendars": [
@@ -97,7 +103,10 @@ def build(now: datetime) -> dict:
         ],
         "events": [
             event("Work", "Call with Nadia", 0, "15:00", "15:45", location="Room 4"),
-            event("Work", "Supplier review", 0, "11:00", "12:00"),
+            event("Work", "Supplier review", 0, "11:00", "12:00", attendees=[
+                {"name": "Bell, Marcus", "email": "marcus.bell@brightloom.example", "status": "accepted"},
+                {"name": "Raman, Priya", "email": "priya.raman@brightloom.example", "status": "accepted"},
+                {"name": "Tomas Reyes", "email": "tomas@castlecrate.example", "status": "pending"}]),
             event("Work", "One to one with Priya", 1, "09:00", "10:00"),
             event("Work", "Design review", 1, "10:00", "11:30"),
             event("Home", "Lunch with Helen", 1, "11:30", "12:30"),
@@ -142,7 +151,12 @@ FILES = {
     "Documents/Home/old-invoice.txt": "Invoice 1177, paid.\n",
     "Documents/Work/offsite-ideas.txt": "Harbour Hall, The Old Foundry\n",
     "Downloads/boarding-notes.txt": "Gate closes 20 minutes before departure.\n",
+    "Downloads/water-bill-1.pdf": "%PDF-1.4 October",
+    "Downloads/water-bill-2.pdf": "%PDF-1.4 November",
+    # Mac apps save accented names in this decomposed form.
+    "Documents/Work/Re\u0301sume\u0301 Robin Vale.txt": "Robin Vale\nProject manager\nReferences: Ada Quill, 415 555 0190\n",
 }
+DAYS_OLD = {"Downloads/water-bill-1.pdf": 33, "Downloads/water-bill-2.pdf": 2}
 
 
 def write_files(home: Path) -> None:
@@ -150,6 +164,8 @@ def write_files(home: Path) -> None:
         path = home / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
+        changed = path.stat().st_mtime - DAYS_OLD.get(name, 0) * 86400
+        os.utime(path, (changed, changed))
     (home / "Desktop").mkdir(exist_ok=True)
 
 
@@ -167,12 +183,12 @@ def write_chat_db(world: dict, path: Path) -> None:
             CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);
         """)
         for chat in world["chats"]:
-            for sender, text, sent, read in chat["messages"]:
-                add_message(db, chat, sender, text, sent, read=read)
+            for sender, text, sent, read, *file in chat["messages"]:
+                add_message(db, chat, sender, text, sent, read=read, file=file[0] if file else None)
         db.commit()
 
 
-def add_message(db: sqlite3.Connection, chat: dict, sender: str | None, text: str, sent: str, *, read: bool = True) -> None:
+def add_message(db: sqlite3.Connection, chat: dict, sender: str | None, text: str | None, sent: str, *, read: bool = True, file: str | None = None) -> None:
     """Append a message, creating its chat and handles the first time they appear."""
     handles = {}
     for address in chat["with"]:
@@ -186,8 +202,13 @@ def add_message(db: sqlite3.Connection, chat: dict, sender: str | None, text: st
         db.executemany("INSERT INTO chat_handle_join VALUES (?, ?)", [(chat_id, handle) for handle in handles.values()])
     date = int((datetime.fromisoformat(sent) - APPLE_EPOCH).total_seconds()) * 1_000_000_000
     count = db.execute("SELECT COUNT(*) FROM message").fetchone()[0]
+    # As in Messages, one sent to one person carries that person's handle.
+    handle = handles[sender] if sender else handles[chat["with"][0]] if len(chat["with"]) == 1 else 0
     message = db.execute(
-        "INSERT INTO message VALUES (?, ?, NULL, NULL, 'iMessage', ?, ?, ?, 0, ?, 0)",
-        (uid(f"message {count}"), text, date, sender is None, read, handles.get(sender) if sender else None),
+        "INSERT INTO message VALUES (?, ?, NULL, NULL, 'iMessage', ?, ?, ?, ?, ?, 0)",
+        (uid(f"message {count}"), text, date, sender is None, read, file is not None, handle),
     ).lastrowid
     db.execute("INSERT INTO chat_message_join VALUES (?, ?)", (chat_id, message))
+    if file:
+        attachment = db.execute("INSERT INTO attachment VALUES (?, ?, 'image/heic', ?)", (uid(file), f"~/Library/Messages/Attachments/{file}", file)).lastrowid
+        db.execute("INSERT INTO message_attachment_join VALUES (?, ?)", (message, attachment))

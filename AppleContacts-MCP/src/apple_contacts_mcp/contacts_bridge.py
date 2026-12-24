@@ -189,7 +189,13 @@ class AppleContactsBridge:
         normalized_query = self._normalize_lookup_value(query)
         is_phone_query = phone_parts is not None
         if "@" not in query_text and not is_phone_query:
-            return []
+            # The name search needs the query as one piece, so "Raman, Priya" and "Zoe" for "Zoë" miss.
+            # Reading every contact through AppleScript is too slow for this (issue #32).
+            words = self._name_words(query)
+            if not words or self.helper_source is None:
+                return []
+            named = [contact for contact in self._iter_all_contacts() if words <= self._name_words(contact.name, contact.organization)]
+            return named[:bounded_limit]
         exact_matches: list[ContactSummary] = []
         partial_matches: list[ContactSummary] = []
         for contact in self._iter_all_contacts():
@@ -856,6 +862,9 @@ class AppleContactsBridge:
             if char.isalnum() or char.isspace() or char in "()" or (unicodedata.category(char) in {"Mn", "Mc"} and not "\ufe00" <= char <= "\ufe0f")
         )
         return " ".join(kept.split()) if any(char.isalnum() for char in kept) else ""
+
+    def _name_words(self, *values: str) -> set[str]:
+        return {word for value in values for word in self._normalize_name_key(re.sub(r"[,()]", " ", value)).split()}
 
     def _extract_name_tokens(self, contact: ContactSummary) -> set[str]:
         tokens: set[str] = set()

@@ -74,6 +74,7 @@ class ConversationSummary(BaseModel):
     unread_count: int = 0
     last_activity_at: str | None = None
     last_message_preview: str | None = None
+    last_message_is_from_me: bool | None = None
 
 
 class ConversationRecord(ConversationSummary):

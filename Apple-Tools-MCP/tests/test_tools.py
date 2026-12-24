@@ -19,7 +19,9 @@ from apple_calendar_mcp.models import EventListResponse
 from apple_contacts_mcp.contacts_bridge import AppleContactsBridge
 from apple_contacts_mcp.models import (
     ContactDetail,
+    ContactListResponse,
     ContactMethod,
+    ContactSummary,
     DuplicateCandidateGroup,
     DuplicateContactListResponse,
     DuplicateEvidence,
@@ -2045,3 +2047,30 @@ def test_a_limit_on_duplicate_contacts_says_what_it_left_out(monkeypatch, tmp_pa
 
     assert (everything.count, everything.has_more) == (2, False)
     assert (first.count, first.has_more, first.groups) == (1, True, everything.groups[:1])
+
+
+def test_suggestions_keep_what_the_search_found(monkeypatch) -> None:
+    # A search can match on more than the text shown: a company, an email address, or a kind of place.
+    person = ContactSummary(contact_id="1", name="Ann Lee", organization="Brightloom")
+    monkeypatch.setattr(tools, "contacts_search_contacts", lambda **_: ContactListResponse(contacts=[person], count=1))
+    monkeypatch.setattr(tools, "apple_maps_search_places_strict", lambda **_: SimpleNamespace(places=[SimpleNamespace(name="Corner Cafe", address="1 High St")]))
+
+    assert tools.apple_suggest_contacts("brightloom").count == 1
+    assert tools.apple_suggest_places("coffee near me").suggestions == ["Corner Cafe / 1 High St"]
+
+
+def test_likely_shortcuts_share_a_word_with_the_request(monkeypatch) -> None:
+    names = ["Water Plants", "Log Water", "Open Garage"]
+    monkeypatch.setattr(tools, "shortcuts_list_shortcuts", lambda: SimpleNamespace(shortcuts=[SimpleNamespace(name=name) for name in names]))
+
+    assert tools.apple_list_shortcuts_for_capability("log water intake").suggestions == ["Log Water", "Water Plants"]
+    assert tools.apple_list_shortcuts_for_capability("garage").suggestions == ["Open Garage"]
+
+
+def test_suggestions_say_when_an_app_could_not_be_read(monkeypatch) -> None:
+    refused = tools._apple_error_response("PERMISSION_DENIED", "macOS denied access.")
+    monkeypatch.setattr(tools, "calendar_list_calendars", lambda: tools.CalendarErrorResponse(error=refused.error.model_dump()))
+    monkeypatch.setattr(tools, "mail_list_mailboxes", lambda: tools.MailErrorResponse(ok=False, error_code="PERMISSION_DENIED", message="macOS denied access."))
+
+    for suggest in (tools.apple_suggest_calendars, tools.apple_suggest_mailboxes):
+        assert (suggest().count, suggest().error) == (0, "macOS denied access.")

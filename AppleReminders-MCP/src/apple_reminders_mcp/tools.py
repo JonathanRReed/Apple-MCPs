@@ -360,7 +360,11 @@ def reminders_list_reminders(
             due_after=due_after,
             due_before=due_before,
         )
-        return ReminderListItemsResponse(reminders=reminders, count=len(reminders))
+        # The helper returns at most 500. On a Mac used for years, the first 500 by due date are all completed.
+        full = len(reminders) >= min(limit_value, 500)
+        advice = "Pass include_completed=false to list only open ones." if include_completed else "Raise limit, or narrow it with list_id, search or due_after."
+        note = f"The list is full. It starts with the earliest due date, so later and undated reminders may be missing. {advice}"
+        return ReminderListItemsResponse(reminders=reminders, count=len(reminders), note=note if full else None)
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except RemindersBridgeError as exc:

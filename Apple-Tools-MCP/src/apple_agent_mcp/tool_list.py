@@ -98,7 +98,7 @@ class AppleToolsServer(AppleMCPServer):
         tool = self._tool_manager.get_tool(target) if isinstance(target, str) and target not in {_RUN_READ, _RUN} else None
         if tool is None:
             info = await super().call_tool("get_tool_info", {"name": str(target)})
-            closest = info.structured_content["error"]["suggestions"] if target else []
+            closest = info.structured_content["error"]["suggestions"] if target and isinstance(info, CallToolResult) else []
             suggestion = f"Closest names: {', '.join(closest)}. If none fits, use search_tools." if closest else "Use search_tools to find the right tool name."
             return _refusal("UNKNOWN_TOOL", f"Unknown tool: {target}", suggestion)
         misplaced = sorted(arguments.keys() - {"name", "arguments"})

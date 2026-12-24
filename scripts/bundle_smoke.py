@@ -85,8 +85,10 @@ async def main() -> None:
     semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
     with tempfile.TemporaryDirectory(prefix="apple-mcpb-smoke-") as temp:
         temp_root = Path(temp)
-        results = await asyncio.gather(*(check_bundle(bundle, temp_root, semaphore) for bundle in bundles))
-    failures = [failure for bundle_failures in results for failure in bundle_failures]
+        # A task group stops every bundle's server before the folder is removed.
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(check_bundle(bundle, temp_root, semaphore)) for bundle in bundles]
+    failures = [failure for task in tasks for failure in task.result()]
     if failures:
         print("Failing bundle checks:\n" + "\n".join(failures), file=sys.stderr, flush=True)
         raise SystemExit(1)

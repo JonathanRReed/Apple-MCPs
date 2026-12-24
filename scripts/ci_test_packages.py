@@ -149,19 +149,24 @@ def run_packages(
                 executor.submit(_run_package, package, root, log_dir, cache_root, command_builder)
                 for package in packages
             ]
-            for future in as_completed(futures):
-                result = future.result()
-                status = "PASS" if result.returncode == 0 else "FAIL"
-                if result.returncode != 0:
-                    failed_set.add(result.package)
-                print(f"::group::{result.package}", flush=True)
-                output = result.log_path.read_text(encoding="utf-8", errors="replace")
-                if output:
-                    sys.stdout.write(output)
-                    if not output.endswith("\n"):
-                        sys.stdout.write("\n")
-                print(f"{status} {result.package} ({result.elapsed:.1f}s)", flush=True)
-                print("::endgroup::", flush=True)
+            try:
+                for future in as_completed(futures):
+                    result = future.result()
+                    status = "PASS" if result.returncode == 0 else "FAIL"
+                    if result.returncode != 0:
+                        failed_set.add(result.package)
+                    print(f"::group::{result.package}", flush=True)
+                    output = result.log_path.read_text(encoding="utf-8", errors="replace")
+                    if output:
+                        sys.stdout.write(output)
+                        if not output.endswith("\n"):
+                            sys.stdout.write("\n")
+                    print(f"{status} {result.package} ({result.elapsed:.1f}s)", flush=True)
+                    print("::endgroup::", flush=True)
+            except KeyboardInterrupt:
+                # Ctrl-C reaches the running suites too. Start no more of them.
+                executor.shutdown(wait=False, cancel_futures=True)
+                raise
 
     failed = [package for package in packages if package in failed_set]
     if failed:

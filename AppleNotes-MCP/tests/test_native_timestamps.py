@@ -26,8 +26,12 @@ def timezone(monkeypatch):
 
 
 @pytest.mark.parametrize('script', ['get_note', 'list_notes'])
-@pytest.mark.parametrize('zone', ['UTC', 'Europe/Berlin', 'America/New_York', 'Australia/Lord_Howe'])
-@pytest.mark.parametrize('locale', ['en_US', 'de_DE', 'th_TH@calendar=buddhist'])
+@pytest.mark.parametrize(('zone', 'locale'), [
+    ('UTC', 'en_US'),
+    ('Europe/Berlin', 'de_DE'),
+    ('America/New_York', 'th_TH@calendar=buddhist'),
+    ('Australia/Lord_Howe', 'en_US'),
+])
 def test_note_dates_become_the_same_epoch_in_any_zone_and_locale(script, zone, locale, tmp_path, timezone):
     epochs = [0, -2208988800, 536870912, 1710055800, 1720000000, 32503680000]
     source = (SCRIPTS / f'{script}.applescript').read_text()

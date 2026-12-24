@@ -352,6 +352,8 @@ class FilesBridge:
             raw = stream.read(max_bytes + 1)
         truncated = len(raw) > max_bytes
         payload = raw[:max_bytes]
+        if payload.startswith(b"%PDF-") or (b"\0" in payload and not payload.startswith((b"\xff\xfe", b"\xfe\xff"))):
+            raise FilesBridgeError("NOT_TEXT", f"This is not a text file, so its contents were not read: {file_path}", "Use files_open_path to show it to the user.")
         return payload.decode("utf-8", errors="replace"), truncated
 
     _MAX_EDIT_BYTES = 10 * 1024 * 1024

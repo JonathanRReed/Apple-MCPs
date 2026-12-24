@@ -92,7 +92,7 @@ bearer_token_env_var = "APPLE_TOOLS_BEARER_TOKEN"
 
 ## How releases reach you
 
-`uvx` can pick up a new release the next time your AI app starts, without asking you, so a release is code that runs with your permissions. To stay on a version you have reviewed, pin it in your client config, such as `uvx apple-tools-mcp@1.3.0`. Releases build in GitHub Actions from a tagged commit with every workflow action pinned to a commit, sibling packages are pinned to the exact release version (`==X.Y.Z`), nothing is published until every file is attested, and PyPI publishes through trusted publishing with no stored upload token.
+`uvx` can pick up a new release the next time your AI app starts, without asking you, so a release is code that runs with your permissions. To stay on a version you have reviewed, pin it in your client config, such as `uvx apple-tools-mcp@1.4.0`. Releases build in GitHub Actions from a tagged commit with every workflow action pinned to a commit, sibling packages are pinned to the exact release version (`==X.Y.Z`), nothing is published until every file is attested, and PyPI publishes through trusted publishing with no stored upload token.
 
 Releases use GitHub and Sigstore attestations with classical signatures, SHA-256 hashes are listed in `SHA256SUMS`, and the servers make no network calls except Maps (which sends searches and directions to Apple through MapKit). Check downloaded files with `gh attestation verify` using [post-release verification](docs/publishing.md#post-release-verification) (releases before 1.1.11 have no attestations).
 

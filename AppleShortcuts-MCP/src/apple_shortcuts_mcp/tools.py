@@ -26,11 +26,8 @@ SERVER_INSTRUCTIONS = (
     + untrusted_content_note("Shortcut names and the output of a shortcut run")
 )
 
-_SHORTCUT_DESCRIPTION = (
-    "Exact shortcut name (case-insensitive when unambiguous) or its identifier (UUID) from shortcuts_list_shortcuts. "
-    "Use the identifier when several shortcuts share a name."
-)
-_FOLDER_NAME_DESCRIPTION = "Optional Shortcuts folder name from shortcuts_list_folders. Omit to list every shortcut."
+_SHORTCUT_DESCRIPTION = "From shortcuts_list_shortcuts. Use the identifier when names repeat."
+_FOLDER_NAME_DESCRIPTION = "From shortcuts_list_folders. Omit for all."
 
 mcp = AppleMCPServer(
     "Apple Shortcuts MCP",
@@ -167,7 +164,7 @@ def shortcuts_follow_up_prompt() -> str:
 
 @mcp.tool(
     title="Shortcuts Health",
-    description="Report the active Apple Shortcuts MCP configuration.",
+    description="Report the Shortcuts server's settings.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -210,7 +207,7 @@ async def shortcuts_refresh_state(ctx: Context) -> HealthResponse:
 
 @mcp.tool(
     title="List Shortcuts",
-    description="List Apple Shortcuts, optionally restricted to one folder.",
+    description="List the user's shortcuts.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -226,7 +223,7 @@ def shortcuts_list_shortcuts(
 
 @mcp.tool(
     title="List Shortcut Folders",
-    description="List Apple Shortcuts folders.",
+    description="List Shortcuts folders.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -240,7 +237,7 @@ def shortcuts_list_folders() -> ShortcutFolderListResponse | ErrorResponse:
 
 @mcp.tool(
     title="View Shortcut",
-    description="Open a shortcut in the Shortcuts app by name or identifier and return its metadata.",
+    description="Open a shortcut in the Shortcuts app without running it.",
     annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -256,7 +253,7 @@ def shortcuts_view_shortcut(
 
 @mcp.tool(
     title="Run Shortcut",
-    description="Run a shortcut by name or identifier with optional input and output arguments.",
+    description="Run a shortcut.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
@@ -264,19 +261,19 @@ def shortcuts_run_shortcut(
     shortcut_name_or_identifier: Annotated[str, Field(description=_SHORTCUT_DESCRIPTION)],
     input_paths: Annotated[
         list[str] | None,
-        Field(description="Optional absolute paths of files to pass to the shortcut as input, in order. Each must be inside the allowed folders."),
+        Field(description="Absolute paths, inside the allowed folders."),
     ] = None,
     output_path: Annotated[
         str | None,
-        Field(description="Optional absolute file path where the shortcut's output is written. It must be inside the allowed folders and must not exist yet. Omit to get the output as text."),
+        Field(description="Absolute path of a new file, inside the allowed folders. Omit to get the output as text."),
     ] = None,
     output_type: Annotated[
         str | None,
-        Field(description="Optional Uniform Type Identifier for the output, such as public.plain-text or public.png."),
+        Field(description="Output type, such as public.png."),
     ] = None,
     input_text: Annotated[
         str | None,
-        Field(description="Optional text passed to the shortcut as its input."),
+        Field(description="Text input."),
     ] = None,
 ) -> ShortcutRunResponse | ErrorResponse:
     try:

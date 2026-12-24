@@ -76,21 +76,7 @@ def test_search_contacts_prefers_direct_name_search(monkeypatch) -> None:
     def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
         assert script_name == "search_contacts.applescript"
         assert args == ("Ave", "25")
-        return {
-            "items": [
-                {
-                    "contact_id": "contact-ave",
-                    "name": "Avery (Ave) Sample",
-                    "first_name": "",
-                    "last_name": "",
-                    "organization": "",
-                    "phone_count": 1,
-                    "email_count": 1,
-                    "phones": [{"label": "Phone", "value": "(555) 010-0142"}],
-                    "emails": [{"label": "Email", "value": "avery.sample@example.com"}],
-                }
-            ]
-        }
+        return {"items": [contact_item("contact-ave", name="Avery (Ave) Sample", phone="(555) 010-0142")]}
 
     monkeypatch.setattr(bridge, "_run_script", fake_run_script)
 
@@ -179,21 +165,7 @@ def test_update_contact_supports_no_change_sentinel(monkeypatch) -> None:
         if script_name == "update_contact.applescript":
             return {"contact_id": "contact-1", "name": "Alice Doe", "updated": True}
         if script_name == "get_contact.applescript":
-            return {
-                "found": True,
-                "contact": {
-                    "contact_id": "contact-1",
-                    "name": "Alice Doe",
-                    "first_name": "Alice",
-                    "last_name": "Doe",
-                    "organization": "",
-                    "phone_count": 1,
-                    "email_count": 1,
-                    "phones": [{"label": "mobile", "value": "+15551234567"}],
-                    "emails": [{"label": "work", "value": "alice@example.com"}],
-                    "note": "",
-                },
-            }
+            return {"found": True, "contact": contact_item("contact-1", name="Alice Doe") | {"note": ""}}
         raise AssertionError(f"Unexpected script {script_name}")
 
     monkeypatch.setattr(bridge, "_run_script", fake_run_script)
@@ -230,38 +202,11 @@ def test_permission_check_script_compiles(tmp_path) -> None:
 def test_find_duplicates_groups_by_shared_email_and_name(monkeypatch) -> None:
     bridge = AppleContactsBridge(Path("/tmp/scripts"))
 
-    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
-        if script_name == "list_contacts.applescript":
-            return {
-                "total": 2,
-                "items": [
-                    {
-                        "contact_id": "contact-1",
-                        "name": "Example Person",
-                        "first_name": "Example",
-                        "last_name": "Person",
-                        "organization": "",
-                        "phone_count": 1,
-                        "email_count": 1,
-                        "phones": [{"label": "mobile", "value": "+1 (555) 123-4567"}],
-                        "emails": [{"label": "home", "value": "person@example.com"}],
-                    },
-                    {
-                        "contact_id": "contact-2",
-                        "name": "Example Person",
-                        "first_name": "Example",
-                        "last_name": "Person",
-                        "organization": "",
-                        "phone_count": 0,
-                        "email_count": 1,
-                        "phones": [],
-                        "emails": [{"label": "work", "value": "person@example.com"}],
-                    },
-                ]
-            }
-        raise AssertionError(f"Unexpected script {script_name}")
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+    directory = [
+        contact_item("contact-1", name="Example Person", phone="+1 (555) 123-4567", email="person@example.com"),
+        contact_item("contact-2", name="Example Person", email="person@example.com"),
+    ]
+    monkeypatch.setattr(bridge, "_run_script", lambda *args: {"items": directory, "total": len(directory)})
 
     groups = bridge.find_duplicates()
 
@@ -298,49 +243,12 @@ def test_directory_scan_rejects_short_page(monkeypatch) -> None:
 def test_suggest_merge_candidates_filters_query(monkeypatch) -> None:
     bridge = AppleContactsBridge(Path("/tmp/scripts"))
 
-    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
-        if script_name == "list_contacts.applescript":
-            return {
-                "total": 3,
-                "items": [
-                    {
-                        "contact_id": "contact-1",
-                        "name": "Example Person",
-                        "first_name": "Example",
-                        "last_name": "Person",
-                        "organization": "",
-                        "phone_count": 0,
-                        "email_count": 1,
-                        "phones": [],
-                        "emails": [{"label": "home", "value": "person@example.com"}],
-                    },
-                    {
-                        "contact_id": "contact-2",
-                        "name": "Example Person",
-                        "first_name": "Example",
-                        "last_name": "Person",
-                        "organization": "",
-                        "phone_count": 0,
-                        "email_count": 1,
-                        "phones": [],
-                        "emails": [{"label": "work", "value": "person@example.com"}],
-                    },
-                    {
-                        "contact_id": "contact-3",
-                        "name": "Alice Doe",
-                        "first_name": "Alice",
-                        "last_name": "Doe",
-                        "organization": "",
-                        "phone_count": 0,
-                        "email_count": 1,
-                        "phones": [],
-                        "emails": [{"label": "work", "value": "alice@example.com"}],
-                    },
-                ]
-            }
-        raise AssertionError(f"Unexpected script {script_name}")
-
-    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+    directory = [
+        contact_item("contact-1", name="Example Person", phone="+1 (555) 123-4567", email="person@example.com"),
+        contact_item("contact-2", name="Example Person", email="person@example.com"),
+        contact_item("contact-3", name="Alice Doe", email="alice@example.com"),
+    ]
+    monkeypatch.setattr(bridge, "_run_script", lambda *args: {"items": directory, "total": len(directory)})
 
     groups = bridge.suggest_merge_candidates("example")
 

@@ -2913,10 +2913,14 @@ def apple_control_frontmost_app(
     return result
 
 
+def _unread_source(domain: str, failed: Any) -> SuggestionListResponse:
+    return SuggestionListResponse(domain=domain, suggestions=[], count=0, error=_failure(failed).message)
+
+
 def apple_suggest_mailboxes(query: Annotated[str | None, Field(description=_SUGGEST_QUERY_DESCRIPTION)] = None, limit: Annotated[int | str, Field(description=_SUGGEST_LIMIT_DESCRIPTION)] = 25) -> SuggestionListResponse:
     response = mail_list_mailboxes()
     if isinstance(response, MailErrorResponse):
-        return SuggestionListResponse(domain="mail", suggestions=[], count=0)
+        return _unread_source("mail", response)
     values = [f"{item.account} / {item.name}" for item in response.mailboxes]
     suggestions = _filter_text(values, query=query, limit=_coerce_int_arg("limit", limit, minimum=1))
     return SuggestionListResponse(domain="mail", suggestions=suggestions, count=len(suggestions))
@@ -2924,50 +2928,60 @@ def apple_suggest_mailboxes(query: Annotated[str | None, Field(description=_SUGG
 
 def apple_suggest_calendars(query: Annotated[str | None, Field(description=_SUGGEST_QUERY_DESCRIPTION)] = None, limit: Annotated[int | str, Field(description=_SUGGEST_LIMIT_DESCRIPTION)] = 25) -> SuggestionListResponse:
     response = calendar_list_calendars()
-    values = [] if isinstance(response, CalendarErrorResponse) else [f"{item.calendar_id} / {item.name}" for item in response.calendars]
+    if isinstance(response, CalendarErrorResponse):
+        return _unread_source("calendar", response)
+    values = [f"{item.calendar_id} / {item.name}" for item in response.calendars]
     suggestions = _filter_text(values, query=query, limit=_coerce_int_arg("limit", limit, minimum=1))
     return SuggestionListResponse(domain="calendar", suggestions=suggestions, count=len(suggestions))
 
 
 def apple_suggest_reminder_lists(query: Annotated[str | None, Field(description=_SUGGEST_QUERY_DESCRIPTION)] = None, limit: Annotated[int | str, Field(description=_SUGGEST_LIMIT_DESCRIPTION)] = 25) -> SuggestionListResponse:
     response = reminders_list_lists()
-    values = [] if isinstance(response, RemindersErrorResponse) else [f"{item.list_id} / {item.title}" for item in response.lists]
+    if isinstance(response, RemindersErrorResponse):
+        return _unread_source("reminders", response)
+    values = [f"{item.list_id} / {item.title}" for item in response.lists]
     suggestions = _filter_text(values, query=query, limit=_coerce_int_arg("limit", limit, minimum=1))
     return SuggestionListResponse(domain="reminders", suggestions=suggestions, count=len(suggestions))
 
 
 def apple_suggest_shortcuts(query: Annotated[str | None, Field(description=_SUGGEST_QUERY_DESCRIPTION)] = None, limit: Annotated[int | str, Field(description=_SUGGEST_LIMIT_DESCRIPTION)] = 25) -> SuggestionListResponse:
     response = shortcuts_list_shortcuts()
-    values = [] if isinstance(response, ShortcutsErrorResponse) else [item.name for item in response.shortcuts]
+    if isinstance(response, ShortcutsErrorResponse):
+        return _unread_source("shortcuts", response)
+    values = [item.name for item in response.shortcuts]
     suggestions = _filter_text(values, query=query, limit=_coerce_int_arg("limit", limit, minimum=1))
     return SuggestionListResponse(domain="shortcuts", suggestions=suggestions, count=len(suggestions))
 
 
 def apple_suggest_note_folders(query: Annotated[str | None, Field(description=_SUGGEST_QUERY_DESCRIPTION)] = None, limit: Annotated[int | str, Field(description=_SUGGEST_LIMIT_DESCRIPTION)] = 25) -> SuggestionListResponse:
     response = notes_list_folders(limit=100, offset=0)
-    values = [] if isinstance(response, NotesErrorResponse) else [f"{item.folder_id} / {item.account_name} / {item.name}" for item in response.folders]
+    if isinstance(response, NotesErrorResponse):
+        return _unread_source("notes", response)
+    values = [f"{item.folder_id} / {item.account_name} / {item.name}" for item in response.folders]
     suggestions = _filter_text(values, query=query, limit=_coerce_int_arg("limit", limit, minimum=1))
     return SuggestionListResponse(domain="notes", suggestions=suggestions, count=len(suggestions))
 
 
 def apple_suggest_message_conversations(query: Annotated[str | None, Field(description=_SUGGEST_QUERY_DESCRIPTION)] = None, limit: Annotated[int | str, Field(description=_SUGGEST_LIMIT_DESCRIPTION)] = 25) -> SuggestionListResponse:
     response = messages_list_conversations(limit=100, offset=0)
+    if isinstance(response, MessagesErrorResponse):
+        return _unread_source("messages", response)
     values = []
-    if not isinstance(response, MessagesErrorResponse):
-        for item in response.conversations:
-            label = item.display_name or ", ".join(participant.address for participant in item.participants) or item.chat_id
-            values.append(f"{item.chat_id} / {label}")
+    for item in response.conversations:
+        label = item.display_name or ", ".join(participant.address for participant in item.participants) or item.chat_id
+        values.append(f"{item.chat_id} / {label}")
     suggestions = _filter_text(values, query=query, limit=_coerce_int_arg("limit", limit, minimum=1))
     return SuggestionListResponse(domain="messages", suggestions=suggestions, count=len(suggestions))
 
 
 def apple_suggest_contacts(query: Annotated[str | None, Field(description=_SUGGEST_QUERY_DESCRIPTION)] = None, limit: Annotated[int | str, Field(description=_SUGGEST_LIMIT_DESCRIPTION)] = 25) -> SuggestionListResponse:
     response = contacts_search_contacts(query=query or "", limit=100) if query else contacts_list_contacts(limit=100, offset=0)
+    if isinstance(response, ContactsErrorResponse):
+        return _unread_source("contacts", response)
     values = []
-    if not isinstance(response, ContactsErrorResponse):
-        for item in response.contacts:
-            primary = item.phones[0].value if item.phones else (item.emails[0].value if item.emails else "")
-            values.append(f"{item.contact_id} / {item.name} / {primary}")
+    for item in response.contacts:
+        primary = item.phones[0].value if item.phones else (item.emails[0].value if item.emails else "")
+        values.append(f"{item.contact_id} / {item.name} / {primary}")
     suggestions = _filter_text(values, limit=_coerce_int_arg("limit", limit, minimum=1))
     return SuggestionListResponse(domain="contacts", suggestions=suggestions, count=len(suggestions))
 
@@ -2975,9 +2989,9 @@ def apple_suggest_contacts(query: Annotated[str | None, Field(description=_SUGGE
 def apple_suggest_files(query: Annotated[str | None, Field(description=_SUGGEST_QUERY_DESCRIPTION)] = None, limit: Annotated[int | str, Field(description=_SUGGEST_LIMIT_DESCRIPTION)] = 25) -> SuggestionListResponse:
     normalized_limit = _coerce_int_arg("limit", limit, minimum=1)
     response = files_search_files(query=query or "", limit=normalized_limit) if query else files_recent_files(limit=normalized_limit)
-    values = []
-    if not isinstance(response, FilesErrorResponse):
-        values = [item.path for item in response.entries]
+    if isinstance(response, FilesErrorResponse):
+        return _unread_source("files", response)
+    values = [item.path for item in response.entries]
     suggestions = _filter_text(values, limit=normalized_limit)
     return SuggestionListResponse(domain="files", suggestions=suggestions, count=len(suggestions))
 
@@ -2985,7 +2999,9 @@ def apple_suggest_files(query: Annotated[str | None, Field(description=_SUGGEST_
 def apple_suggest_running_apps(query: Annotated[str | None, Field(description=_SUGGEST_QUERY_DESCRIPTION)] = None, limit: Annotated[int | str, Field(description=_SUGGEST_LIMIT_DESCRIPTION)] = 25) -> SuggestionListResponse:
     normalized_limit = _coerce_int_arg("limit", limit, minimum=1)
     response = system_list_running_apps()
-    values = [] if isinstance(response, SystemErrorResponse) else [f"{item.name} / {item.bundle_id or ''}".strip(" /") for item in response.apps]
+    if isinstance(response, SystemErrorResponse):
+        return _unread_source("system", response)
+    values = [f"{item.name} / {item.bundle_id or ''}".strip(" /") for item in response.apps]
     suggestions = _filter_text(values, query=query, limit=normalized_limit)
     return SuggestionListResponse(domain="system", suggestions=suggestions, count=len(suggestions))
 
@@ -2995,9 +3011,9 @@ def apple_suggest_places(query: Annotated[str | None, Field(description="Place t
     if not query:
         return SuggestionListResponse(domain="maps", suggestions=[], count=0)
     response = apple_maps_search_places_strict(query=query, limit=normalized_limit)
-    values = []
-    if not isinstance(response, AppleErrorResponse):
-        values = [f"{item.name} / {item.address or ''}".strip() for item in response.places]
+    if isinstance(response, AppleErrorResponse):
+        return _unread_source("maps", response)
+    values = [f"{item.name} / {item.address or ''}".strip() for item in response.places]
     suggestions = _filter_text(values, limit=normalized_limit)
     return SuggestionListResponse(domain="maps", suggestions=suggestions, count=len(suggestions))
 

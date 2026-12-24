@@ -37,6 +37,7 @@ class SuggestionListResponse(BaseModel):
     domain: str
     suggestions: list[str]
     count: int
+    error: str | None = Field(default=None, description="Why the app could not be read. The empty list then says nothing about what is there.")
 
 
 class FailedSource(TypedDict):

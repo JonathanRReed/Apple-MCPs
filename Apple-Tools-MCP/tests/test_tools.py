@@ -2057,3 +2057,12 @@ def test_suggestions_keep_what_the_search_found(monkeypatch) -> None:
 
     assert tools.apple_suggest_contacts("brightloom").count == 1
     assert tools.apple_suggest_places("coffee near me").suggestions == ["Corner Cafe / 1 High St"]
+
+
+def test_suggestions_say_when_an_app_could_not_be_read(monkeypatch) -> None:
+    refused = tools._apple_error_response("PERMISSION_DENIED", "macOS denied access.")
+    monkeypatch.setattr(tools, "calendar_list_calendars", lambda: tools.CalendarErrorResponse(error=refused.error.model_dump()))
+    monkeypatch.setattr(tools, "mail_list_mailboxes", lambda: tools.MailErrorResponse(ok=False, error_code="PERMISSION_DENIED", message="macOS denied access."))
+
+    for suggest in (tools.apple_suggest_calendars, tools.apple_suggest_mailboxes):
+        assert (suggest().count, suggest().error) == (0, "macOS denied access.")

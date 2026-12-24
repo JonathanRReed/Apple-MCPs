@@ -144,7 +144,7 @@ class FilesBridge:
                 "Use files_list_allowed_roots to find an allowed base path.",
             )
         if not allow_missing and not (resolved.exists() or (not follow_leaf and resolved.is_symlink())):
-            raise FilesBridgeError("PATH_NOT_FOUND", f"Path does not exist: {resolved}", "Choose an existing file or folder.")
+            raise FilesBridgeError("PATH_NOT_FOUND", f"Path does not exist: {resolved}", "If the folder was a guess, look for the file by name with files_search_files.")
         if allow_missing == "leaf" and not resolved.parent.exists():
             raise FilesBridgeError("PARENT_NOT_FOUND", f"Parent folder does not exist: {resolved.parent}", "Choose a destination inside an existing folder.")
         if allow_missing == "parents" and not resolved.exists():

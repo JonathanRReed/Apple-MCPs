@@ -266,9 +266,10 @@ def _send_status_unknown(exc: MailScriptTimeoutError, action: str, account: str 
     where = f"the '{account}' account's" if account else "the sending account's"
     return MailSendStatusUnknownError(
         f"SEND_STATUS_UNKNOWN: {exc} Mail may already have {action}; stopping osascript does not cancel a send Mail has started.",
-        f"Do not retry yet. Check {where} Sent mailbox first, for example with mail_search_messages "
-        "using mailbox 'Sent Messages' (or the account's Sent mailbox name from mail_list_mailboxes) "
-        "and the subject. Retry only if the message is not there, or it will be sent twice.",
+        f"Do not retry yet, or it may be sent twice. List the newest mail in {where} Sent mailbox: mail_search_messages with "
+        "query '*' and mailbox 'Sent Messages' (or that account's name for it from mail_list_mailboxes). Words from the body "
+        "find nothing, as only subjects and senders are searched. If it is not there, it may still be waiting to go out, "
+        "so tell the user and let them decide whether to send it again.",
     )
 
 

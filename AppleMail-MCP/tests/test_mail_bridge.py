@@ -466,6 +466,9 @@ def test_send_timeout_reports_unknown_status_not_failure(monkeypatch, script, ca
     assert where in result.suggestion
     assert "Sent Messages" in result.suggestion
     assert "Do not retry" in result.suggestion
+    # A search for words from the body finds nothing in Sent, and an agent then sent the mail again.
+    assert "query '*'" in result.suggestion
+    assert "let them decide" in result.suggestion
 
 
 def test_send_timeout_without_from_account_names_the_sending_account(monkeypatch) -> None:

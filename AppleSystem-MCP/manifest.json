@@ -35,7 +35,7 @@
     "system_safety_mode": {
       "type": "string",
       "title": "System safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read status and settings only. safe_manage: also set the clipboard, show notifications, and change appearance, Finder, Dock, and accessibility settings (no app launch or GUI tools). full_access: also open allow-listed apps and run GUI tools in apps listed under \"Apps that accept GUI input\", with per-action confirmation required. This bundle's default is safe_manage. Sets APPLE_SYSTEM_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read status and settings only. safe_manage: also set the clipboard, show notifications, and change some macOS settings. full_access: also open and drive apps listed under \"Apps that accept GUI input\", after asking each time. Sets APPLE_SYSTEM_MCP_SAFETY_MODE.",
       "required": false,
       "default": "safe_manage"
     },

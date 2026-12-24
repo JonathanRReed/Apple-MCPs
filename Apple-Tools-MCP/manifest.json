@@ -42,63 +42,63 @@
     "mail_safety_mode": {
       "type": "string",
       "title": "Mail safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read and search only. safe_manage: also drafts, mark, move, delete, and archive; replies and forwards are saved as drafts for you to send. full_access: also sends new messages, replies and forwards. This bundle's default is full_access, matching earlier bundle releases (uvx and pip installs default to safe_manage). Sets APPLE_MAIL_MCP_SAFETY_PROFILE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read and search only. safe_manage: also save drafts and attachments, and mark, move, delete, and archive mail. Replies and forwards are saved as drafts for you to send. full_access: also send new messages, replies, and forwards. This bundle's default is full_access, matching earlier bundle releases (uvx and pip installs default to safe_manage). Sets APPLE_MAIL_MCP_SAFETY_PROFILE.",
       "required": false,
       "default": "full_access"
     },
     "calendar_safety_mode": {
       "type": "string",
       "title": "Calendar safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read calendars and events only. safe_manage: also create, update, and delete events. full_access: same as safe_manage. This bundle's default is safe_manage. Sets APPLE_CALENDAR_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read calendars and events only. safe_manage: also create, update, and delete events. full_access: same as safe_manage. Sets APPLE_CALENDAR_MCP_SAFETY_MODE.",
       "required": false,
       "default": "safe_manage"
     },
     "reminders_safety_mode": {
       "type": "string",
       "title": "Reminders safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read lists and reminders only. safe_manage: also create, update, and complete reminders and create lists. full_access: also delete reminders and lists. This bundle's default is safe_manage. Sets APPLE_REMINDERS_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read lists and reminders only. safe_manage: also create, update, and complete reminders and create lists. full_access: also delete reminders and lists. Sets APPLE_REMINDERS_MCP_SAFETY_MODE.",
       "required": false,
       "default": "safe_manage"
     },
     "files_safety_mode": {
       "type": "string",
       "title": "Files safety mode",
-      "description": "safe_readonly lets you browse, search and read files. safe_manage also lets you create folders, move files, open ordinary files, reveal items and edit tags. full_access also lets you replace text, delete files and open apps or scripts. The default is safe_manage. Sets APPLE_FILES_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: browse, search, and read files only. safe_manage: also create folders, move files, open ordinary files, reveal items, and edit tags. full_access: also replace text, delete files, and open apps, scripts, disk images, profiles, and link files. Sets APPLE_FILES_MCP_SAFETY_MODE.",
       "required": false,
       "default": "safe_manage"
     },
     "system_safety_mode": {
       "type": "string",
       "title": "System safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read status and settings only. safe_manage: also set the clipboard, show notifications, and change appearance, Finder, Dock, and accessibility settings (no app launch or GUI tools). full_access: also open allow-listed apps and run GUI tools in apps listed under \"Apps that accept GUI input\", with per-action confirmation required. This bundle's default is safe_manage. Sets APPLE_SYSTEM_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read status and settings only. safe_manage: also set the clipboard, show notifications, and change some macOS settings. full_access: also open and drive apps listed under \"Apps that accept GUI input\", after asking each time. Sets APPLE_SYSTEM_MCP_SAFETY_MODE.",
       "required": false,
       "default": "safe_manage"
     },
     "contacts_safety_mode": {
       "type": "string",
       "title": "Contacts safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read and search contacts only. safe_manage: also create and update contacts. full_access: also delete contacts. This bundle's default is safe_manage. Sets APPLE_CONTACTS_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read and search contacts only. safe_manage: also create and update contacts. full_access: also delete contacts. Sets APPLE_CONTACTS_MCP_SAFETY_MODE.",
       "required": false,
       "default": "safe_manage"
     },
     "notes_safety_mode": {
       "type": "string",
       "title": "Notes safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read and search notes only. safe_manage: also create, edit, move, and delete notes and folders. full_access: same as safe_manage. This bundle's default is full_access. Sets APPLE_NOTES_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read and search notes only. safe_manage: also create, edit, move, and delete notes and folders. full_access: same as safe_manage. Sets APPLE_NOTES_MCP_SAFETY_MODE.",
       "required": false,
       "default": "full_access"
     },
     "messages_safety_mode": {
       "type": "string",
       "title": "Messages safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read conversations only. safe_manage: also send messages, replies, and attachments, and mark a conversation as read. full_access: same as safe_manage. This bundle's default is full_access. Sets APPLE_MESSAGES_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read conversations only. safe_manage: also send messages, replies, and attachments, and mark a conversation as read. full_access: same as safe_manage. Sets APPLE_MESSAGES_MCP_SAFETY_MODE.",
       "required": false,
       "default": "full_access"
     },
     "shortcuts_safety_mode": {
       "type": "string",
       "title": "Shortcuts safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: list and view shortcuts only. safe_manage: also run shortcuts. full_access: same as safe_manage. This bundle's default is full_access. Sets APPLE_SHORTCUTS_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: list and view shortcuts only. safe_manage: also run shortcuts. full_access: same as safe_manage. Sets APPLE_SHORTCUTS_MCP_SAFETY_MODE.",
       "required": false,
       "default": "full_access"
     },
@@ -112,14 +112,14 @@
     "photos_enabled": {
       "type": "string",
       "title": "Photos metadata",
-      "description": "Enter 1 to enable Photos searches and album reads. Leave blank to disable. Sets APPLE_PHOTOS_ENABLED.",
+      "description": "Type 1 to allow Photos searches and album reads, or leave blank to keep them off. Sets APPLE_PHOTOS_ENABLED.",
       "required": false,
       "default": ""
     },
     "music_mode": {
       "type": "string",
       "title": "Music access",
-      "description": "Enter read to browse the library or playback to also control the current queue. Leave blank to disable. Sets APPLE_MUSIC_MODE.",
+      "description": "Type read to browse the library or playback to also control the current queue, or leave blank to keep Music off. Sets APPLE_MUSIC_MODE.",
       "required": false,
       "default": ""
     },
@@ -168,7 +168,7 @@
     "mail_allowed_attachment_root": {
       "type": "directory",
       "title": "Mail attachment folder",
-      "description": "Optional. Mail drafts and sends can attach files only from this folder; pick a dedicated folder, not your home folder. Leave empty to keep attachments turned off. Sets APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT.",
+      "description": "Optional. Mail can attach files only from this folder and save received attachments only here. Pick a dedicated folder rather than your home folder. Leave empty to keep attachments turned off. Sets APPLE_MAIL_MCP_ALLOWED_ATTACHMENT_ROOT.",
       "required": false
     },
     "mail_visible_drafts": {
@@ -230,7 +230,7 @@
     "tool_list": {
       "type": "string",
       "title": "Tools to list",
-      "description": "Optional. Leave blank to list every tool. Enter search to list only a few tools: the assistant then looks up the others and runs them by name, which leaves more room in the conversation. Or enter app names such as calendar,mail to list only those apps. In search mode, if you always allow apple_run_tool (Run Any Tool), you allow every action, including sending and deleting. This is not a safety setting: tools that are not listed can still be used. Sets APPLE_AGENT_MCP_TOOL_LIST.",
+      "description": "Leave blank to list every tool, type search to list a few and look up the rest, or type app names such as calendar,mail to list only those apps. Always allowing apple_run_tool allows every action, including sending and deleting. Unlisted tools can still be called, so this is not a safety setting. Sets APPLE_AGENT_MCP_TOOL_LIST.",
       "required": false,
       "default": ""
     }

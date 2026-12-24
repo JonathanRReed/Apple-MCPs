@@ -16,6 +16,9 @@ import check_release  # noqa: E402
 
 
 def make_repo(root: Path, *, drift: bool = False) -> None:
+    for name in bump_version.PLUGIN_MANIFESTS:
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).write_text(json.dumps({"name": "plugin", "version": "1.2.3", "description": "test"}, indent=2) + "\n")
     for index, directory in enumerate(bump_version.PACKAGE_DIRS):
         package = root / directory
         package.mkdir()
@@ -74,7 +77,7 @@ class BumpVersionTests(unittest.TestCase):
             make_repo(root)
             current, edits = bump_version.plan_edits("1.2.4", root)
             self.assertEqual(current, "1.2.3")
-            self.assertEqual(len(edits), 45)
+            self.assertEqual(len(edits), 47)
             mail_server = next(edit for edit in edits if edit.path == root / "AppleMail-MCP" / "server.json")
             self.assertIn('"version": "1.2.4"', mail_server.after)
             self.assertIn("bundle-5-1.2.2.mcpb", mail_server.after)

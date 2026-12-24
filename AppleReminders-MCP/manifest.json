@@ -35,7 +35,7 @@
     "reminders_safety_mode": {
       "type": "string",
       "title": "Reminders safety mode",
-      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read lists and reminders only. safe_manage: also create, update, and complete reminders and create lists. full_access: also delete reminders and lists. This bundle's default is safe_manage. Sets APPLE_REMINDERS_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: read lists and reminders only. safe_manage: also create, update, and complete reminders and create lists. full_access: also delete reminders and lists. Sets APPLE_REMINDERS_MCP_SAFETY_MODE.",
       "required": false,
       "default": "safe_manage"
     },

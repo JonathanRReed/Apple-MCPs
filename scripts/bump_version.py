@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE_DIRS = ("AppleMCPCommon", "Apple-Tools-MCP", "Apple-Calendar-MCP", "AppleContacts-MCP", "AppleFiles-MCP", "AppleMail-MCP", "AppleMaps-MCP", "AppleMessages-MCP", "AppleNotes-MCP", "AppleReminders-MCP", "AppleShortcuts-MCP", "AppleSystem-MCP")
+PLUGIN_MANIFESTS = (".claude-plugin/plugin.json", "plugin.json")
 SERVER_DIRS = tuple(name for name in PACKAGE_DIRS if name != "AppleMCPCommon")
 PACKAGE_NAMES = {
     "AppleMCPCommon": "apple-mcp-common",
@@ -131,6 +132,13 @@ def plan_edits(new_version: str, root: Path = ROOT) -> tuple[str, list[Edit]]:
                     raise VersionError(f"{path}: expected two source version fields, found {count}")
                 after = prefix + suffix
             edits.append(Edit(path, before, after, count))
+    for name in PLUGIN_MANIFESTS:
+        path = root / name
+        before = path.read_text()
+        found = _one(r'^  "version": "([0-9]+\.[0-9]+\.[0-9]+)",$', before, path, "plugin version")
+        if found != current:
+            raise VersionError(f"{path}: plugin version is {found}, expected {current}")
+        edits.append(Edit(path, before, before.replace(f'  "version": "{current}"', f'  "version": "{new_version}"', 1), 1))
     return current, edits
 
 

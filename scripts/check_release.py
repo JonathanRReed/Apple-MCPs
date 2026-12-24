@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 from bump_version import (
     PACKAGE_DIRS,
+    PLUGIN_MANIFESTS,
     REQUIRED_INTERNAL_DEPENDENCIES,
     ROOT,
     SERVER_DIRS,
@@ -72,6 +73,9 @@ def validate_source(tag: str | None, root: Path = ROOT) -> str:
         artifact_version = mcpb[0].get("version")
         if not artifact_version or f"-{artifact_version}.mcpb" not in asset or not re.fullmatch(r"[0-9a-f]{64}", mcpb[0].get("fileSha256", "")):
             raise VersionError(f"{package / 'server.json'}: MCPB URL, version, and hash are inconsistent")
+    for name in PLUGIN_MANIFESTS:
+        if json.loads((root / name).read_text()).get("version") != version:
+            raise VersionError(f"{root / name}: plugin version does not match {version}")
     return version
 
 

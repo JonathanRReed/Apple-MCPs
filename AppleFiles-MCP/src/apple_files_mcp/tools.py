@@ -201,7 +201,7 @@ def files_permission_guide() -> dict[str, object]:
         "steps": [
             "Use files_list_allowed_roots to inspect the current file access scope.",
             "If you need a broader file scope, restart the MCP with APPLE_FILES_MCP_ALLOWED_ROOTS set to a comma-separated list of root folders.",
-            "Use APPLE_FILES_MCP_SAFETY_MODE=safe_manage or full_access only when mutation tools are actually needed.",
+            "APPLE_FILES_MCP_SAFETY_MODE defaults to safe_manage. Ask the user before changing it.",
             "iCloud Drive is supported through the local Mobile Documents root when it exists on this Mac.",
         ],
         "notes": [

@@ -35,7 +35,7 @@
     "files_safety_mode": {
       "type": "string",
       "title": "Files safety mode",
-      "description": "safe_readonly lets you browse, search and read files. safe_manage also lets you create folders, move files, open ordinary files, reveal items and edit tags. full_access also lets you replace text, delete files and open apps or scripts. The default is safe_manage. Sets APPLE_FILES_MCP_SAFETY_MODE.",
+      "description": "Type exactly one of: safe_readonly, safe_manage, or full_access. safe_readonly: browse, search, and read files only. safe_manage: also create folders, move files, open ordinary files, reveal items, and edit tags. full_access: also replace text, delete files, and open apps, scripts, disk images, profiles, and link files. Sets APPLE_FILES_MCP_SAFETY_MODE.",
       "required": false,
       "default": "safe_manage"
     },

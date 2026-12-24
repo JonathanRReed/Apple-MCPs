@@ -59,6 +59,7 @@ def _iso_timestamp(timestamp: float | None) -> str | None:
 
 
 _TAGS = b"com.apple.metadata:_kMDItemUserTags"
+_NO_ATTRIBUTE = 93  # ENOATTR, which Python's errno names only on macOS.
 _NO_FOLLOW = 1  # XATTR_NOFOLLOW: a link must not reveal or change the tags of a file outside the allowed roots.
 
 
@@ -91,7 +92,7 @@ def _read_tag_payload(path: Path) -> bytes | None:
         size = _checked(_libc().getxattr(name, _TAGS, buffer, size, 0, _NO_FOLLOW))
         return buffer.raw[:size]
     except OSError as exc:
-        if exc.errno == errno.ENOATTR:
+        if exc.errno == _NO_ATTRIBUTE:
             return None
         raise
 
@@ -105,7 +106,7 @@ def _write_tag_payload(path: Path, payload: bytes | None) -> None:
     try:
         _checked(_libc().removexattr(name, _TAGS, _NO_FOLLOW))
     except OSError as exc:
-        if exc.errno != errno.ENOATTR:
+        if exc.errno != _NO_ATTRIBUTE:
             raise
 
 

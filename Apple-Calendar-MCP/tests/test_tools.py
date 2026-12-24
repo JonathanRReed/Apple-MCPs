@@ -160,7 +160,8 @@ def test_calendar_health_does_not_probe_applescript_fallback(monkeypatch) -> Non
                 "can_read_events": False,
                 "can_write_events": False,
                 "message": "Calendar access has not been granted yet.",
-                "suggestion": "Run a Calendar tool and approve the macOS permission prompt.",
+                "suggestion": "Open System Settings > Privacy & Security > Calendars and turn on 'Apple Calendar MCP Helper'.",
+                "tcc_client": "Apple Calendar MCP Helper",
             }
 
         def list_calendars(self):
@@ -174,6 +175,8 @@ def test_calendar_health_does_not_probe_applescript_fallback(monkeypatch) -> Non
     assert result.can_read_events is False
     assert result.can_edit_existing_alarms is False
     assert result.permission_error == "Calendar access has not been granted yet."
+    assert result.permission_client == "Apple Calendar MCP Helper"
+    assert "Privacy & Security > Calendars" in result.permission_suggestion
 
 
 def teardown_function() -> None:
@@ -233,180 +236,67 @@ def test_validate_alarms_normalizes_relative_and_absolute_entries() -> None:
     ]
 
 
-def test_validate_alarms_rejects_both_fields() -> None:
-    with pytest.raises(ValueError, match="exactly one"):
-        tools._validate_alarms([{"minutes_before": 15, "absolute_iso": "2026-03-27T09:00:00"}])
+@pytest.mark.parametrize(("alarms", "message"), [
+    ("15", "must be a list"),
+    ({}, "must be a list"),
+    (["15m"], "must be an object"),
+    ([{"minutes_before": 15}] * 101, "at most 100"),
+    ([{"minutes_before": 15, "absolute_iso": "2026-03-27T09:00:00Z"}], "exactly one"),
+    ([{"minutes_before": 15, "extra": True}], "exactly one"),
+    ([{"note": "ring loudly"}], "exactly one"),
+    *[([{"minutes_before": value}], "must be a number") for value in ("soon", True, [15], float("inf"), float("-inf"), float("nan"), "1e400", 10**400)],
+    ([{"minutes_before": -5}], "zero or greater"),
+    ([{"minutes_before": 0.5}], "whole number"),
+    ([{"minutes_before": 525601}], "at most 525600"),
+    ([{"minutes_before": "1e30"}], "at most 525600"),
+    ([{"absolute_iso": 42}], "non-empty"),
+    ([{"absolute_iso": ""}], "non-empty"),
+    ([{"absolute_iso": "not-a-datetime"}], "Invalid isoformat"),
+    ([{"absolute_iso": "2026-03-08T01:30:00"}], "explicit UTC"),
+])
+def test_validate_alarms_says_what_is_wrong(alarms, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        tools._validate_alarms(alarms)
 
 
-def test_validate_alarms_rejects_neither_field() -> None:
-    with pytest.raises(ValueError, match="exactly one"):
-        tools._validate_alarms([{"note": "ring loudly"}])
-
-
-def test_validate_alarms_rejects_negative_minutes() -> None:
-    with pytest.raises(ValueError, match="zero or greater"):
-        tools._validate_alarms([{"minutes_before": -5}])
-
-
-def test_validate_alarms_rejects_non_numeric_minutes() -> None:
-    with pytest.raises(ValueError, match="must be a number"):
-        tools._validate_alarms([{"minutes_before": "soon"}])
-
-
-@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan"), "1e400"])
-def test_validate_alarms_rejects_non_finite_minutes(value) -> None:
-    with pytest.raises(ValueError, match="must be a number"):
-        tools._validate_alarms([{"minutes_before": value}])
-
-
-def test_validate_alarms_rejects_boolean_minutes() -> None:
-    with pytest.raises(ValueError, match="must be a number"):
-        tools._validate_alarms([{"minutes_before": True}])
-
-
-def test_validate_alarms_rejects_non_numeric_type_minutes() -> None:
-    with pytest.raises(ValueError, match="must be a number"):
-        tools._validate_alarms([{"minutes_before": [15]}])
-
-
-def test_validate_alarms_rejects_fractional_minutes() -> None:
-    with pytest.raises(ValueError, match="whole number"):
-        tools._validate_alarms([{"minutes_before": 0.5}])
-
-
-def test_validate_alarms_rejects_bad_absolute_iso() -> None:
-    with pytest.raises(ValueError):
-        tools._validate_alarms([{"absolute_iso": "not-a-datetime"}])
-
-
-def test_validate_alarms_rejects_non_object_entry() -> None:
-    with pytest.raises(ValueError, match="must be an object"):
-        tools._validate_alarms(["15m"])
-
-
-def test_calendar_create_event_passes_alarms_to_bridge(monkeypatch) -> None:
+@pytest.fixture
+def bridge(monkeypatch) -> FakeBridge:
     monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
     load_settings.cache_clear()
-    bridge = FakeBridge()
-    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
+    fake = FakeBridge()
+    monkeypatch.setattr(tools, "_bridge", lambda: fake)
+    monkeypatch.setattr(tools, "_event_owner_calendar", lambda event_id: "Work")
+    return fake
 
-    result = tools.calendar_create_event(
-        title="Planning",
-        start_iso="2026-03-27T10:00:00-05:00",
-        end_iso="2026-03-27T10:30:00-05:00",
-        calendar_id="calendar-1",
-        alarms=[{"minutes_before": 15}],
+
+def _create_event(**fields):
+    return tools.calendar_create_event(
+        title="Planning", start_iso="2026-03-27T10:00:00-05:00", end_iso="2026-03-27T10:30:00-05:00", calendar_id="calendar-1", **fields,
     )
 
-    assert result.ok is True
-    assert [(a.type, a.offset_minutes) for a in result.event.alarms] == [("relative", -15)]
-    assert bridge.calls[-1]["alarms"] == [{"minutes_before": 15.0}]
+
+def _update_event(**fields):
+    return tools.calendar_update_event("event-1", title="Renamed", **fields)
 
 
-def test_calendar_create_event_omits_alarms_when_not_given(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
-    load_settings.cache_clear()
-    bridge = FakeBridge()
-    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
+@pytest.mark.parametrize("write", [_create_event, _update_event])
+def test_alarms_reach_the_bridge_only_when_given_and_well_formed(bridge, write) -> None:
+    # Leaving alarms out keeps them, and an empty list clears them.
+    for fields, sent in (({}, None), ({"alarms": []}, []), ({"alarms": [{"minutes_before": 15}]}, [{"minutes_before": 15.0}])):
+        result = write(**fields)
+        assert result.ok is True
+        assert bridge.calls[-1]["alarms"] == sent
+    assert [(alarm.type, alarm.offset_minutes) for alarm in result.event.alarms] == [("relative", -15)]
 
-    result = tools.calendar_create_event(
-        title="Planning",
-        start_iso="2026-03-27T10:00:00-05:00",
-        end_iso="2026-03-27T10:30:00-05:00",
-        calendar_id="calendar-1",
-    )
-
-    assert result.ok is True
-    assert bridge.calls[-1]["alarms"] is None
-
-
-def test_calendar_create_event_rejects_malformed_alarms(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
-    load_settings.cache_clear()
-    bridge = FakeBridge()
-    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
-
-    result = tools.calendar_create_event(
-        title="Planning",
-        start_iso="2026-03-27T10:00:00-05:00",
-        end_iso="2026-03-27T10:30:00-05:00",
-        calendar_id="calendar-1",
-        alarms=[{"minutes_before": -1}],
-    )
-
-    assert result.ok is False
-    assert result.error.error_code == "INVALID_INPUT"
-    assert not any(call["method"] == "create_event" for call in bridge.calls)
-
-
-def test_calendar_update_event_clears_alarms_with_empty_list(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
-    load_settings.cache_clear()
-    bridge = FakeBridge()
-    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
-    monkeypatch.setattr(tools, "_event_owner_calendar", lambda event_id: "Work")
-
-    result = tools.calendar_update_event("event-1", alarms=[])
-
-    assert result.ok is True
-    assert bridge.calls[-1]["alarms"] == []
-
-
-def test_calendar_update_event_leaves_alarms_untouched_when_omitted(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
-    load_settings.cache_clear()
-    bridge = FakeBridge()
-    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
-    monkeypatch.setattr(tools, "_event_owner_calendar", lambda event_id: "Work")
-
-    result = tools.calendar_update_event("event-1", title="Renamed")
-
-    assert result.ok is True
-    assert bridge.calls[-1]["alarms"] is None
-
-
-def test_calendar_update_event_rejects_malformed_alarms(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
-    load_settings.cache_clear()
-    bridge = FakeBridge()
-    monkeypatch.setattr(tools, "_bridge", lambda: bridge)
-    monkeypatch.setattr(tools, "_event_owner_calendar", lambda event_id: "Work")
-
-    result = tools.calendar_update_event("event-1", alarms=[{"minutes_before": -1}])
-
-    assert result.ok is False
-    assert result.error.error_code == "INVALID_INPUT"
-    assert not any(call["method"] == "update_event" for call in bridge.calls)
-
-
-@pytest.mark.parametrize("value", [525601, 10**400, "1e30"])
-def test_validate_alarms_rejects_out_of_range_minutes(value) -> None:
-    with pytest.raises(ValueError):
-        tools._validate_alarms([{"minutes_before": value}])
+    refused = write(alarms=[{"minutes_before": -1}])
+    assert refused.ok is False
+    assert refused.error.error_code == "INVALID_INPUT"
+    assert len(bridge.calls) == 3
 
 
 @pytest.mark.parametrize("value", [0, 525600, "525600", 525600.0])
 def test_validate_alarms_accepts_inclusive_boundaries(value) -> None:
     assert tools._validate_alarms([{"minutes_before": value}]) == [{"minutes_before": float(value)}]
-
-
-@pytest.mark.parametrize("value", ["15", {}])
-def test_validate_alarms_rejects_non_list_container(value) -> None:
-    with pytest.raises(ValueError, match="must be a list"):
-        tools._validate_alarms(value)
-
-
-@pytest.mark.parametrize("value", [42, ""])
-def test_validate_alarms_rejects_non_string_absolute(value) -> None:
-    with pytest.raises(ValueError):
-        tools._validate_alarms([{"absolute_iso": value}])
-
-
-def test_validate_alarms_rejects_unknown_keys_and_excess_entries() -> None:
-    with pytest.raises(ValueError):
-        tools._validate_alarms([{"minutes_before": 15, "extra": True}])
-    with pytest.raises(ValueError):
-        tools._validate_alarms([{"minutes_before": 15}] * 101)
 
 
 class NamedCalendarBridge(FakeBridge):
@@ -451,31 +341,6 @@ def test_create_event_with_ambiguous_calendar_name_returns_candidates(monkeypatc
     assert result.error.error_code == "AMBIGUOUS_CALENDAR"
     assert "native-home-icloud" in result.error.message and "native-home-google" in result.error.message
     assert not [call for call in bridge.calls if call.get("method") == "create_event"]
-
-
-def test_calendar_health_names_the_app_macos_checks(monkeypatch) -> None:
-    monkeypatch.setenv("APPLE_CALENDAR_MCP_SAFETY_MODE", "safe_manage")
-    load_settings.cache_clear()
-
-    class UngrantedBridge(FakeBridge):
-        def calendar_access_status(self):
-            return {
-                "status": "denied",
-                "can_read_events": False,
-                "can_write_events": False,
-                "message": "macOS has not granted Calendar access.",
-                "suggestion": "Open System Settings > Privacy & Security > Calendars and turn on 'Apple Calendar MCP Helper'.",
-                "tcc_client": "Apple Calendar MCP Helper",
-                "helper_is_responsible": True,
-            }
-
-    monkeypatch.setattr(tools, "_bridge", lambda: UngrantedBridge())
-
-    result = tools.calendar_health()
-
-    assert result.access_status == "denied"
-    assert result.permission_client == "Apple Calendar MCP Helper"
-    assert "Privacy & Security > Calendars" in result.permission_suggestion
 
 
 def test_calendar_list_events_rejects_oversized_window_and_limit(monkeypatch) -> None:

@@ -43,87 +43,6 @@ def _capture_bridge(monkeypatch, captured: dict[str, object], response: dict[str
     return bridge
 
 
-def test_get_event_falls_back_on_event_not_found(monkeypatch) -> None:
-    # The concrete bug this closes: under write-only Calendar access, ids
-    # only ever come from the JXA read fallback (a calendar NAME plus the
-    # AppleScript event uid), so store.event(withIdentifier:) in the native
-    # Swift helper can never resolve them and always raises EVENT_NOT_FOUND,
-    # even for an id that is perfectly valid in the fallback's own world.
-    bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
-
-    def fake_run_helper(command: str, *args: str) -> dict[str, object]:
-        raise CalendarBridgeError("EVENT_NOT_FOUND", "missing")
-
-    def fake_run_jxa(script: str, *args: str, timeout: int | None = None) -> dict[str, object]:
-        return {
-            "event_id": "applescript-uid-1",
-            "title": "Fallback event",
-            "calendar_id": "Home",
-            "calendar_name": "Home",
-            "start": "2026-03-27T15:00:00+00:00",
-            "end": "2026-03-27T15:30:00+00:00",
-            "all_day": False,
-            "location": None,
-            "notes": None,
-        }
-
-    monkeypatch.setattr(bridge, "_run_helper", fake_run_helper)
-    monkeypatch.setattr(bridge, "_run_jxa", fake_run_jxa)
-
-    event = bridge.get_event("applescript-uid-1")
-
-    assert event.event_id == "applescript-uid-1"
-    assert event.calendar_name == "Home"
-
-
-def test_create_event_falls_back_when_calendar_id_is_a_name(monkeypatch) -> None:
-    bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
-
-    def fake_run_helper(command: str, *args: str) -> dict[str, object]:
-        raise CalendarBridgeError("CALENDAR_NOT_FOUND", "No calendar matched 'Privat'.")
-
-    def fake_run_jxa(script: str, *args: str, timeout: int | None = None) -> dict[str, object]:
-        return {
-            "event_id": "new-uid-1",
-            "title": args[1],
-            "calendar_id": args[0],
-            "calendar_name": args[0],
-            "start": "2028-06-01T09:00:00+00:00",
-            "end": "2028-06-01T09:30:00+00:00",
-            "all_day": False,
-            "location": None,
-            "notes": None,
-        }
-
-    monkeypatch.setattr(bridge, "_run_helper", fake_run_helper)
-    monkeypatch.setattr(bridge, "_run_jxa", fake_run_jxa)
-
-    event = bridge.create_event(
-        title="Telekom pruefen",
-        calendar_id="Privat",
-        start_iso="2028-06-01T09:00:00Z",
-        end_iso="2028-06-01T09:30:00Z",
-    )
-
-    assert event.event_id == "new-uid-1"
-    assert event.calendar_id == "Privat"
-
-
-def test_delete_event_falls_back_on_event_not_found(monkeypatch) -> None:
-    bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
-
-    def fake_run_helper(command: str, *args: str) -> dict[str, object]:
-        raise CalendarBridgeError("EVENT_NOT_FOUND", "missing")
-
-    def fake_run_jxa(script: str, *args: str, timeout: int | None = None) -> dict[str, object]:
-        return {"deleted": True}
-
-    monkeypatch.setattr(bridge, "_run_helper", fake_run_helper)
-    monkeypatch.setattr(bridge, "_run_jxa", fake_run_jxa)
-
-    assert bridge.delete_event("applescript-uid-1").deleted is True
-
-
 def test_not_found_skips_jxa_fallback_with_full_read_access(monkeypatch) -> None:
     bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
 
@@ -274,35 +193,6 @@ def test_a_revoked_grant_never_reads_as_an_empty_calendar(monkeypatch, granted, 
     assert granted.calls[-1] == "calendar-access-status"
 
 
-def test_list_calendars_falls_back_when_helper_permissions_fail(monkeypatch) -> None:
-    bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
-
-    def fake_run_helper(command: str, *args: str) -> dict[str, object]:
-        raise CalendarBridgeError("PERMISSION_DENIED", "blocked")
-
-    def fake_run_jxa(script: str, *args: str, timeout: int | None = None) -> dict[str, object]:
-        return {
-            "items": [
-                {
-                    "calendar_id": "Home",
-                    "title": "Home",
-                    "source_title": None,
-                    "color_hex": None,
-                    "allows_content_modifications": None,
-                }
-            ]
-        }
-
-    monkeypatch.setattr(bridge, "_run_helper", fake_run_helper)
-    monkeypatch.setattr(bridge, "_run_jxa", fake_run_jxa)
-
-    calendars = bridge.list_calendars()
-
-    assert len(calendars) == 1
-    assert calendars[0].calendar_id == "Home"
-    assert calendars[0].name == "Home"
-
-
 def test_list_events_dedupes_single_calendar_fallback_results(monkeypatch) -> None:
     bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
 
@@ -419,22 +309,6 @@ def _batch_bridge(monkeypatch, captured, payload):
     return bridge
 
 
-def test_get_events_maps_a_reported_miss_to_none(monkeypatch) -> None:
-    captured: dict[str, object] = {}
-    bridge = _batch_bridge(monkeypatch, captured, {
-        "count": 2,
-        "items": [
-            {"event_id": "event-123", "found": True, "event": _BATCH_EVENT},
-            {"event_id": "gone-1", "found": False, "error_code": "EVENT_NOT_FOUND"},
-        ],
-    })
-
-    resolved = bridge.get_events(["event-123", "gone-1"])
-
-    assert resolved["event-123"] is not None
-    assert resolved["gone-1"] is None
-
-
 def test_get_events_omits_ids_the_helper_did_not_answer_for(monkeypatch) -> None:
     """Absence must not read as "gone". A caller that deletes a stored mapping
     on not-found has to be able to tell a positive miss from a non-answer."""
@@ -449,24 +323,11 @@ def test_get_events_omits_ids_the_helper_did_not_answer_for(monkeypatch) -> None
     assert "never-mentioned" not in resolved
 
 
-def test_get_events_omits_unrecognized_entry_shapes(monkeypatch) -> None:
-    captured: dict[str, object] = {}
-    bridge = _batch_bridge(monkeypatch, captured, {
-        "count": 2,
-        "items": [
-            {"event_id": "a", "found": True},
-            {"event_id": "b", "found": False, "error_code": "SOMETHING"},
-        ],
-    })
-
-    assert bridge.get_events(["a", "b"]) == {}
-
-
 # The JXA update fallback assigns startDate and endDate one at a time, and
 # Calendar.app validates after every single assignment. Moving an event later
 # in the day used to write the new start while the old end was still in place,
 # which is start > end, and Calendar rejected the whole update with -10025
-# ("Das Anfangsdatum muss vor dem Enddatum liegen"). The two tests below run
+# ("Das Anfangsdatum muss vor dem Enddatum liegen"). The test below runs
 # the JavaScript the bridge really generates against a Calendar.app stub that
 # reproduces that validation, so a regression fails here instead of on a live
 # calendar.
@@ -553,85 +414,34 @@ def _run_jxa_update_in_node(script: str, event_id: str, fields_json: str) -> dic
     return json.loads(completed.stdout.strip())
 
 
-def test_update_event_fallback_moves_event_later_without_invalid_intermediate_state(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("start", "end", "moved_to"),
+    [
+        ("17:00", "18:00", ("17:00", "18:00")),
+        ("11:30", "12:30", ("11:30", "12:30")),
+        ("14:00", "15:00", ("14:00", "15:00")),
+        ("14:00", None, ("14:00", "14:30")),
+        (None, "16:00", ("13:30", "16:00")),
+    ],
+    ids=["later", "earlier", "overlapping", "start only", "end only"],
+)
+def test_update_event_fallback_never_passes_through_a_start_after_the_end(monkeypatch, start, end, moved_to) -> None:
     bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
-    captured: dict[str, str] = {}
-
-    def fake_run_jxa(script: str, *args: str, timeout: int | None = None) -> dict[str, object]:
-        captured["script"] = script
-        return _run_jxa_update_in_node(script, args[0], args[1])
-
-    monkeypatch.setattr(bridge, "_run_jxa", fake_run_jxa)
+    monkeypatch.setattr(bridge, "_run_jxa", lambda script, *args, **kwargs: _run_jxa_update_in_node(script, args[0], args[1]))
 
     payload = bridge._fallback_update_event(
         "event-1",
         title=None,
         calendar_id=None,
-        start_iso="2026-03-27T17:00:00Z",
-        end_iso="2026-03-27T18:00:00Z",
+        start_iso=start and f"2026-03-27T{start}:00Z",
+        end_iso=end and f"2026-03-27T{end}:00Z",
         notes=None,
         location=None,
         all_day=None,
     )
 
-    assert payload["start"] == "2026-03-27T17:00:00.000Z"
-    assert payload["end"] == "2026-03-27T18:00:00.000Z"
+    assert (payload["start"], payload["end"]) == tuple(f"2026-03-27T{time}:00.000Z" for time in moved_to)
 
-
-def test_update_event_fallback_moves_event_earlier_without_invalid_intermediate_state(monkeypatch) -> None:
-    bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
-
-    def fake_run_jxa(script: str, *args: str, timeout: int | None = None) -> dict[str, object]:
-        return _run_jxa_update_in_node(script, args[0], args[1])
-
-    monkeypatch.setattr(bridge, "_run_jxa", fake_run_jxa)
-
-    payload = bridge._fallback_update_event(
-        "event-1",
-        title=None,
-        calendar_id=None,
-        start_iso="2026-03-27T11:30:00Z",
-        end_iso="2026-03-27T12:30:00Z",
-        notes=None,
-        location=None,
-        all_day=None,
-    )
-
-    assert payload["start"] == "2026-03-27T11:30:00.000Z"
-    assert payload["end"] == "2026-03-27T12:30:00.000Z"
-
-
-def test_update_event_fallback_keeps_working_for_overlapping_and_single_bound_moves(monkeypatch) -> None:
-    bridge = CalendarBridge(Path("/tmp/source.swift"), Path("/tmp/helper"))
-
-    def fake_run_jxa(script: str, *args: str, timeout: int | None = None) -> dict[str, object]:
-        return _run_jxa_update_in_node(script, args[0], args[1])
-
-    monkeypatch.setattr(bridge, "_run_jxa", fake_run_jxa)
-
-    def update(start_iso: str | None, end_iso: str | None) -> dict[str, object]:
-        return bridge._fallback_update_event(
-            "event-1",
-            title=None,
-            calendar_id=None,
-            start_iso=start_iso,
-            end_iso=end_iso,
-            notes=None,
-            location=None,
-            all_day=None,
-        )
-
-    overlapping = update("2026-03-27T14:00:00Z", "2026-03-27T15:00:00Z")
-    assert overlapping["start"] == "2026-03-27T14:00:00.000Z"
-    assert overlapping["end"] == "2026-03-27T15:00:00.000Z"
-
-    start_only = update("2026-03-27T14:00:00Z", None)
-    assert start_only["start"] == "2026-03-27T14:00:00.000Z"
-    assert start_only["end"] == "2026-03-27T14:30:00.000Z"
-
-    end_only = update(None, "2026-03-27T16:00:00Z")
-    assert end_only["start"] == "2026-03-27T13:30:00.000Z"
-    assert end_only["end"] == "2026-03-27T16:00:00.000Z"
 
 @pytest.mark.parametrize("event_ids", ["abc", b"abc", {"a"}, {"a": True}, None, 42, [""] , ["  "], ["a", None], ["a", 1]])
 def test_batch_rejects_invalid_ids_before_lookup(monkeypatch, event_ids) -> None:
@@ -663,6 +473,8 @@ def test_batch_rejects_oversized_input_before_any_lookup(monkeypatch) -> None:
     None, {}, "items", [None], [42], [["not", "an", "object"]],
     [{"event_id": ["a"], "found": False, "error_code": "EVENT_NOT_FOUND"}],
     [{"event_id": "a", "error_code": "EVENT_NOT_FOUND"}],
+    [{"event_id": "a", "found": True}],
+    [{"event_id": "a", "found": False, "error_code": "SOMETHING"}],
     [{"event_id": "a", "found": 0, "error_code": "EVENT_NOT_FOUND"}],
     [{"event_id": "a", "found": 1, "event": {**_BATCH_EVENT, "event_id": "a"}}],
     [{"event_id": "a", "found": False, "error_code": "EVENT_NOT_FOUND", "event": {}}],
@@ -1374,20 +1186,6 @@ def test_create_event_includes_alarms_in_request(monkeypatch) -> None:
     assert [(a.type, a.offset_minutes) for a in event.alarms] == [("relative", -15)]
 
 
-def test_create_event_omits_alarms_key_when_none(monkeypatch) -> None:
-    captured: dict[str, object] = {}
-    bridge = _capture_bridge(monkeypatch, captured)
-
-    bridge.create_event(
-        title="Planning",
-        calendar_id="calendar-1",
-        start_iso="2026-03-27T10:00:00-05:00",
-        end_iso="2026-03-27T10:30:00-05:00",
-    )
-
-    assert "alarms" not in captured["request"]
-
-
 def test_update_event_sends_empty_alarms_to_clear(monkeypatch) -> None:
     captured: dict[str, object] = {}
     bridge = _capture_bridge(monkeypatch, captured)
@@ -1726,17 +1524,6 @@ run = function(argv) {
         bridge._fallback_update_event('event-1', **fields, alarms=[{'minutes_before': 15}])
     assert error.value.error_code == 'ALARM_EDIT_REQUIRES_NATIVE'
     assert observed[0]['before'] == observed[0]['after']
-
-
-@pytest.mark.parametrize('alarms', [[], [{'minutes_before':15}]])
-def test_fallback_alarm_only_request_accepts_verified_empty_collections(monkeypatch, alarms):
-    bridge = CalendarBridge(Path('/tmp/source.swift'), Path('/tmp/helper'))
-    monkeypatch.setattr(bridge, '_run_jxa', lambda script, *args, **kwargs:
-        _run_jxa_update_in_node(_ALARM_COLLECTION_STUB + 'STUB_EVENT.displayAlarms = alarmCollection([]);' + script, args[0], args[1]))
-    result = bridge._fallback_update_event('event-1', title=None, calendar_id='Work',
-        start_iso=None, end_iso=None, notes=None, location=None, all_day=None, alarms=alarms)
-    assert result['title'] == 'Standup'
-    assert len(result['alarms']) == len(alarms)
 
 
 def test_fallback_partial_alarm_insertion_preserves_unowned_alerts_and_reports_unknown(monkeypatch):

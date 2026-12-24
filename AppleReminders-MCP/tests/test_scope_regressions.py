@@ -204,3 +204,23 @@ expect(.reminder, true, nil)
     assert compiled.returncode == 0, compiled.stderr
     checked = subprocess.run([str(binary)], capture_output=True, text=True)
     assert checked.returncode == 0, checked.stderr
+
+
+def test_a_list_can_be_named_but_never_guessed(scoped, monkeypatch):
+    lists = [('id-1', 'Work', 'iCloud'), ('id-2', 'Private', 'iCloud')]
+    monkeypatch.setattr(scoped, 'list_lists', lambda: [
+        ReminderListInfo(list_id=list_id, title=title, source_title=source, allows_content_modifications=True) for list_id, title, source in lists
+    ])
+    monkeypatch.setattr(scoped, 'create_reminder', lambda **kwargs: scoped.writes.append(kwargs['list_id']) or scoped.get_reminder('Work'))
+
+    assert tools.reminders_create_reminder('Task', 'work ').ok and scoped.writes == ['id-1']
+    assert tools.reminders_list_reminders('Work').ok and scoped.reads == ['id-1']
+    # A hidden list looks the same as one that does not exist, and deleting still takes an ID.
+    assert tools.reminders_create_reminder('Task', 'Private').error.error_code == 'LIST_NOT_FOUND'
+    assert tools.reminders_delete_list('Work').deleted is False
+
+    lists.append(('id-3', 'Work', 'Exchange'))
+    error = tools.reminders_create_reminder('Task', 'Work').error
+    assert error.error_code == 'AMBIGUOUS_LIST'
+    assert all(text in error.message for text in ('id-1', 'iCloud', 'id-3', 'Exchange'))
+    assert scoped.writes == ['id-1']

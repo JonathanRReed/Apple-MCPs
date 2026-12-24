@@ -4,6 +4,7 @@ import ctypes
 import heapq
 import json
 import os
+import re
 import signal
 import stat
 import struct
@@ -36,6 +37,12 @@ _NAME, _TYPE, _MODIFIED, _ERROR, _RETURNED = 0x1, 0x8, 0x400, 0x20000000, 0x8000
 _libc = ctypes.CDLL(None, use_errno=True)
 _thread = threading.local()
 _WANTED = _AttrList(5, 0, _RETURNED | _ERROR | _NAME | _TYPE | _MODIFIED, 0, 0, 0, 0)
+
+
+def search_text(name: str) -> str:
+    """The name in lower case without accents: people type "resume" for "Résumé"."""
+    name = name.lower()
+    return name if name.isascii() else re.sub("[\u0300-\u036f]", "", normalize("NFD", name))
 
 
 def _list_in_bulk(folder: int) -> Iterator[_Entry]:
@@ -194,8 +201,7 @@ def _search(needle: str, limit: int, roots: list[Path]) -> None:
     def visit(folder: bytes, entries: list[_Entry]) -> bool:
         nonlocal found
         # Links to folders look like files here. Hidden folders are skipped and hidden files are not.
-        # Mac apps save an accented letter as two characters, and people type it as one.
-        names = [name for kind, _, name in entries if not (kind == _FOLDER and name.startswith(b".")) and needle in normalize("NFC", os.fsdecode(name).lower())]
+        names = [name for kind, _, name in entries if not (kind == _FOLDER and name.startswith(b".")) and needle in search_text(os.fsdecode(name))]
         with lock:
             for name in names[: max(0, limit - found)]:
                 print(json.dumps(os.fsdecode(os.path.join(folder, name))), flush=True)

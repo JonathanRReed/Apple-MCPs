@@ -1,10 +1,12 @@
 import plistlib
 import subprocess
+import sys
 from datetime import datetime
 
 import pytest
 
-from apple_system_mcp import tools
+from apple_system_mcp import system_bridge, tools
+from apple_system_mcp.preferences import copy_domain
 from apple_system_mcp.system_bridge import SystemBridge, SystemBridgeError
 
 
@@ -62,3 +64,33 @@ def test_ordinary_preferences_are_returned_unchanged(monkeypatch):
 
     assert response.values == {**values, "lastPasswordWarningUpdate": "2026-01-02T03:04:05"}
     assert response.redacted_count == 0
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS preferences")
+def test_in_process_read_matches_defaults_and_sees_later_writes(tmp_path):
+    # `defaults` and CFPreferences take a file path as a domain, so no real preferences change.
+    domain = str(tmp_path / "fixture.plist")
+    for count in range(3):
+        subprocess.run(["defaults", "write", domain, "entry", f'{{ count = {count}; name = "caf\u00e9"; }}'], check=True)
+        exported = plistlib.loads(subprocess.run(["defaults", "export", domain, "-"], capture_output=True, check=True).stdout)
+        assert exported["entry"]["count"] == str(count)
+        assert copy_domain(domain) == exported
+
+
+def test_settings_and_focus_start_no_process(monkeypatch):
+    def unexpected(*args, **kwargs):
+        raise AssertionError("started a process")
+
+    monkeypatch.setattr(subprocess, "Popen", unexpected)
+    monkeypatch.setattr(system_bridge, "copy_domain", lambda domain: {"autohide": True, "AppleInterfaceStyle": "Dark"})
+    bridge = SystemBridge()
+    assert bridge.settings_snapshot()["dock"]["autohide"] is True
+    assert bridge.appearance_settings()["mode"] == "dark"
+    assert bridge.focus_status()["focus_supported"] is False
+
+
+@pytest.mark.parametrize("unanswered", [None, {}])
+def test_defaults_answers_when_the_in_process_read_finds_nothing(monkeypatch, unanswered):
+    monkeypatch.setattr(system_bridge, "copy_domain", lambda domain: unanswered)
+    monkeypatch.setattr(SystemBridge, "read_preference_domain", lambda self, domain: {"autohide": True})
+    assert SystemBridge().dock_settings()["autohide"] is True

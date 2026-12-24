@@ -1319,6 +1319,28 @@ def test_weekly_briefing_names_the_sources_that_failed(monkeypatch, briefing_sou
     assert payload["calendar_events"] == payload["reminders"] == []
 
 
+def test_brief_daily_briefing_keeps_what_needs_attention_and_probes_nothing_else(monkeypatch, briefing_sources) -> None:
+    def unexpected() -> str:
+        raise AssertionError("read a section the short briefing leaves out")
+
+    for name in ("apple_overview_resource", "files_recent_resource", "files_recent_locations_resource", "system_settings_resource", "system_status_resource"):
+        monkeypatch.setattr(tools, name, unexpected)
+    people = [{"handle_id": str(number), "address": f"+1555000{number}", "display_name": "Ann" if number == 0 else None} for number in range(5)]
+    chats = [{"chat_id": str(number), "guid": "g", "display_name": None, "participants": people, "unread_count": 1, "last_message_preview": "x" * 500} for number in range(30)]
+    monkeypatch.setattr(tools, "messages_unread_resource", lambda: json.dumps({"conversations": chats, "count": 30}))
+    monkeypatch.setattr(tools, "notes_recent_resource", lambda: json.dumps({"notes": [{"note_id": "n", "title": "T", "plaintext": "long", "capabilities": {}}], "count": 1}))
+    monkeypatch.setattr(tools, "reminders_today_resource", lambda: json.dumps({"ok": False, "error_code": "HELPER_FAILED", "message": "No Reminders."}))
+
+    payload = tools.apple_generate_daily_briefing(brief=True)
+
+    unread = payload["today"]["messages_unread"]
+    assert unread["count"] == 30 and len(unread["conversations"]) == 10
+    assert unread["conversations"][0] == {"chat_id": "0", "participants": ["Ann", "+15550001", "+15550002"], "unread_count": 1, "last_message_preview": "x" * 100}
+    assert payload["today"]["notes_recent"]["notes"] == [{"note_id": "n", "title": "T"}]
+    assert [item["source"] for item in payload["failed_sources"]] == ["reminders"]
+    assert payload["domain_health"] == {}
+
+
 def test_daily_briefing_names_the_sources_that_failed(monkeypatch, briefing_sources) -> None:
     def no_calendar() -> str:
         raise RuntimeError("no calendar")

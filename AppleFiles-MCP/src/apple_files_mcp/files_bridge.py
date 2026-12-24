@@ -15,6 +15,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -57,6 +58,58 @@ def _iso_timestamp(timestamp: float | None) -> str | None:
     return datetime.fromtimestamp(timestamp, tz=UTC).isoformat().replace("+00:00", "Z")
 
 
+_TAGS = b"com.apple.metadata:_kMDItemUserTags"
+_NO_ATTRIBUTE = 93  # ENOATTR, which Python's errno names only on macOS.
+_NO_FOLLOW = 1  # XATTR_NOFOLLOW: a link must not reveal or change the tags of a file outside the allowed roots.
+
+
+@lru_cache(maxsize=1)
+def _libc() -> ctypes.CDLL:
+    if sys.platform != "darwin":
+        raise OSError(errno.ENOTSUP, "Finder tags need macOS")
+    library = ctypes.CDLL(None, use_errno=True)
+    library.getxattr.restype = ctypes.c_ssize_t
+    library.getxattr.argtypes = library.setxattr.argtypes = [
+        ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int,
+    ]
+    library.removexattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
+    return library
+
+
+def _checked(result: int) -> int:
+    if result < 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    return result
+
+
+def _read_tag_payload(path: Path) -> bytes | None:
+    """The stored Finder tags, or None when the file has none."""
+    name = os.fsencode(path)
+    try:
+        size = _checked(_libc().getxattr(name, _TAGS, None, 0, 0, _NO_FOLLOW))
+        buffer = ctypes.create_string_buffer(size)
+        size = _checked(_libc().getxattr(name, _TAGS, buffer, size, 0, _NO_FOLLOW))
+        return buffer.raw[:size]
+    except OSError as exc:
+        if exc.errno == _NO_ATTRIBUTE:
+            return None
+        raise
+
+
+def _write_tag_payload(path: Path, payload: bytes | None) -> None:
+    """Store Finder tags, or remove them when payload is None."""
+    name = os.fsencode(path)
+    if payload is not None:
+        _checked(_libc().setxattr(name, _TAGS, payload, len(payload), 0, _NO_FOLLOW))
+        return
+    try:
+        _checked(_libc().removexattr(name, _TAGS, _NO_FOLLOW))
+    except OSError as exc:
+        if exc.errno != _NO_ATTRIBUTE:
+            raise
+
+
 class FilesBridge:
     _ICLOUD_SUFFIX = Path("Library/Mobile Documents/com~apple~CloudDocs")
 
@@ -71,8 +124,8 @@ class FilesBridge:
         return root if root.exists() else None
 
     def _is_icloud_path(self, path: Path) -> bool:
-        icloud_root = self._icloud_root()
-        return icloud_root is not None and path.is_relative_to(icloud_root)
+        icloud_root = Path.home() / self._ICLOUD_SUFFIX
+        return path.is_relative_to(icloud_root) and icloud_root.exists()
 
     def _location_kind(self, path: Path) -> str:
         return "icloud" if self._is_icloud_path(path) else "local"
@@ -142,29 +195,15 @@ class FilesBridge:
 
     def _read_tag_attribute(self, path: Path) -> list[str]:
         try:
-            raw = self._run("xattr", "-px", "com.apple.metadata:_kMDItemUserTags", str(path))
-        except FilesBridgeError as exc:
-            if exc.error_code == "COMMAND_FAILED" and "no such xattr" in exc.message.lower():
-                return []
-            raise
-        if not raw:
-            return []
-        return self._decode_tags(bytes.fromhex("".join(raw.split())), path)
+            payload = _read_tag_payload(path)
+        except OSError as exc:
+            raise FilesBridgeError("COMMAND_FAILED", f"Could not read Finder tags for {path}: {exc.strerror}", "Retry the request.") from exc
+        return self._decode_tags(payload, path) if payload else []
 
     def _listed_tags(self, path: Path) -> list[str] | None:
-        """Finder tags read with one system call, or None when they could not be read."""
-        if sys.platform != "darwin":
-            return None
-        getxattr = ctypes.CDLL(None, use_errno=True).getxattr
-        getxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
-        getxattr.restype = ctypes.c_ssize_t
-        buffer = ctypes.create_string_buffer(65536)
-        no_follow = 1  # XATTR_NOFOLLOW: a link must not reveal the tags of a file outside the allowed roots.
-        size = getxattr(os.fsencode(path), b"com.apple.metadata:_kMDItemUserTags", buffer, len(buffer), 0, no_follow)
-        if size < 0:
-            return [] if ctypes.get_errno() == errno.ENOATTR else None
+        """Finder tags for a listing, or None when they could not be read."""
         try:
-            return self._decode_tags(buffer.raw[:size], path)
+            return self._read_tag_attribute(path)
         except FilesBridgeError:
             return None
 
@@ -193,16 +232,11 @@ class FilesBridge:
             if cleaned and cleaned not in seen:
                 seen.add(cleaned)
                 normalized.append(cleaned)
-        if not normalized:
-            try:
-                self._run("xattr", "-d", "com.apple.metadata:_kMDItemUserTags", str(path))
-            except FilesBridgeError as exc:
-                if exc.error_code == "COMMAND_FAILED" and "no such xattr" in exc.message.lower():
-                    return
-                raise
-            return
-        payload = plistlib.dumps(normalized, fmt=plistlib.FMT_BINARY).hex()
-        self._run("xattr", "-wx", "com.apple.metadata:_kMDItemUserTags", payload, str(path))
+        payload = plistlib.dumps(normalized, fmt=plistlib.FMT_BINARY) if normalized else None
+        try:
+            _write_tag_payload(path, payload)
+        except OSError as exc:
+            raise FilesBridgeError("COMMAND_FAILED", f"Could not change Finder tags for {path}: {exc.strerror}", "Retry the request.") from exc
 
     def list_directory(self, path: str, limit: int | None = None) -> tuple[list[FileEntry], int]:
         """The first ``limit`` entries, folders first and then by name, and how many the folder holds."""

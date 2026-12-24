@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
-from typing import Any, BinaryIO, Literal
+from typing import Any, BinaryIO, Literal, get_args
 from xml.parsers import expat
 
 from apple_agent_mcp.config import load_settings
@@ -34,6 +34,8 @@ _RECORDS = {
     "active_energy": "HKQuantityTypeIdentifierActiveEnergyBurned",
     "sleep": "HKCategoryTypeIdentifierSleepAnalysis",
 }
+_TAGS = {"workouts": "Workout", "activity_rings": "ActivitySummary"}
+_MAX_ITEMS = 100  # The tool's largest limit. A smaller limit takes the start of the same list.
 _FIELDS = {
     "Record": ("startDate", "endDate", "value", "unit"),
     "Workout": (
@@ -84,17 +86,63 @@ def _reject_entity(*args):
     raise ValueError
 
 
-def _scan(stream: BinaryIO, metric: Metric, limit: int, start: date | None, end: date | None) -> dict[str, Any]:
-    tag = {"workouts": "Workout", "activity_rings": "ActivitySummary"}.get(metric, "Record")
-    latest: list[tuple[datetime, int, dict[str, Any]]] = []
+class _Collector:
+    """The newest rows of one metric. A bad row fails its own metric and no other."""
+
+    def __init__(self, tag: str, first: str | None, last: str | None) -> None:
+        self.tag, self.first, self.last = tag, first, last
+        self.latest: list[tuple[datetime, int, dict[str, Any]]] = []
+        self.count = 0
+        self.failure: Exception | None = None
+
+    def add(self, attrs: dict[str, str]) -> dict[str, Any] | None:
+        """Keep the row if it is among the newest, and return it when it was kept."""
+        first, last = self.first, self.last
+        if self.tag == "ActivitySummary":
+            day = attrs.get("dateComponents", "").strip()
+            if not day or (first and day < first) or (last and day > last):
+                return None
+            timestamp = datetime.fromisoformat(day).replace(tzinfo=UTC)
+        else:
+            raw = attrs["startDate"]
+            if (first and raw[:10] < first) or (last and raw[:10] > last):
+                return None
+            timestamp = datetime.fromisoformat(raw.replace(" +", "+").replace(" -", "-"))
+            if timestamp.tzinfo is None:
+                raise ValueError
+        self.count += 1
+        full = len(self.latest) == _MAX_ITEMS
+        if full and timestamp < self.latest[0][0]:
+            return None
+        row: dict[str, Any] = attrs
+        if self.tag == "Workout":
+            row.pop("statistics", None)
+            row["activity"] = attrs["workoutActivityType"].removeprefix("HKWorkoutActivityType")
+        entry = (timestamp, self.count, row)
+        if full:
+            heapq.heapreplace(self.latest, entry)
+        else:
+            heapq.heappush(self.latest, entry)
+        return row
+
+    def items(self) -> list[dict[str, Any]]:
+        fields = _FIELDS[self.tag] + (("activity", "statistics") if self.tag == "Workout" else ())
+        return [{key: row[key] for key in fields if key in row} for _, _, row in sorted(self.latest, reverse=True)]
+
+
+def _scan(stream: BinaryIO, start: date | None, end: date | None) -> dict[str, dict[str, Any] | Exception]:
+    """Read every metric in one pass, because parsing the file is nearly all of the work."""
     first = start.isoformat() if start else None
     last = end.isoformat() if end else None
-    count = depth = 0
+    collectors = {metric: _Collector(_TAGS.get(metric, "Record"), first, last) for metric in get_args(Metric)}
+    by_record_type = {kind: collectors[metric] for metric, kind in _RECORDS.items()}
+    by_tag = {tag: collectors[metric] for metric, tag in _TAGS.items()}
+    depth = 0
     exported = None
     workout: dict[str, Any] | None = None
 
     def on_start(name: str, attrs: dict[str, str]) -> None:
-        nonlocal depth, exported, count, workout
+        nonlocal depth, exported, workout
         depth += 1
         if depth == 1 and name != "HealthData":
             raise ValueError
@@ -106,33 +154,16 @@ def _scan(stream: BinaryIO, metric: Metric, limit: int, start: date | None, end:
             return
         if name == "ExportDate":
             exported = attrs.get("value")
-        if name != tag or (tag == "Record" and attrs.get("type") != _RECORDS[metric]):
+        collector = by_record_type.get(attrs.get("type", "")) if name == "Record" else by_tag.get(name)
+        if collector is None or collector.failure is not None:
             return
-        if tag == "ActivitySummary":
-            day = attrs.get("dateComponents", "").strip()
-            if not day or (first and day < first) or (last and day > last):
-                return
-            timestamp = datetime.fromisoformat(day).replace(tzinfo=UTC)
-        else:
-            raw = attrs["startDate"]
-            if (first and raw[:10] < first) or (last and raw[:10] > last):
-                return
-            timestamp = datetime.fromisoformat(raw.replace(" +", "+").replace(" -", "-"))
-            if timestamp.tzinfo is None:
-                raise ValueError
-        count += 1
-        if len(latest) == limit and timestamp < latest[0][0]:
+        try:
+            row = collector.add(attrs)
+        except (ValueError, LookupError) as exc:
+            collector.failure = exc
             return
-        row: dict[str, Any] = attrs
-        if tag == "Workout":
-            row.pop("statistics", None)
-            row["activity"] = attrs["workoutActivityType"].removeprefix("HKWorkoutActivityType")
+        if name == "Workout":
             workout = row
-        entry = (timestamp, count, row)
-        if len(latest) == limit:
-            heapq.heapreplace(latest, entry)
-        else:
-            heapq.heappush(latest, entry)
 
     def on_end(name: str) -> None:
         nonlocal depth, workout
@@ -148,15 +179,10 @@ def _scan(stream: BinaryIO, metric: Metric, limit: int, start: date | None, end:
     while chunk := stream.read(1 << 20):
         parser.Parse(chunk, False)
     parser.Parse(b"", True)
-    fields = _FIELDS[tag] + (("activity", "statistics") if tag == "Workout" else ())
-    items = [{key: row[key] for key in fields if key in row} for _, _, row in sorted(latest, reverse=True)]
     return {
-        "ok": True,
-        "metric": metric,
-        "exported_at": exported,
-        "matched": count,
-        "truncated": count > limit,
-        "items": items,
+        metric: collector.failure
+        or {"ok": True, "metric": metric, "exported_at": exported, "matched": collector.count, "items": collector.items()}
+        for metric, collector in collectors.items()
     }
 
 
@@ -172,9 +198,9 @@ _scan_lock = Lock()
 def _snapshot(path: Path, revision: tuple[int, ...]):
     # Only the latest observed revision owns a cache. Never retain the raw XML.
     @lru_cache(maxsize=8)
-    def query(metric: Metric, limit: int, start: date | None, end: date | None) -> dict[str, Any]:
+    def query(start: date | None, end: date | None) -> dict[str, dict[str, Any] | Exception]:
         with _open_export(path) as stream:
-            result = _scan(stream, metric, limit, start, end)
+            result = _scan(stream, start, end)
         if revision != _revision(path):
             raise ValueError
         return result
@@ -202,7 +228,10 @@ def read_export(
         path = Path(configured)
         # Avoid parallel scans of the same large export.
         with _scan_lock:
-            return _snapshot(path, _revision(path))(metric, limit, start, end)
+            found = _snapshot(path, _revision(path))(start, end)[metric]
+        if isinstance(found, Exception):
+            raise found
+        return found | {"truncated": found["matched"] > limit, "items": found["items"][:limit]}
     except (OSError, ValueError, LookupError, EOFError, RuntimeError, expat.ExpatError, zipfile.BadZipFile, zlib.error):
         _snapshot.cache_clear()
         return AppleErrorResponse(

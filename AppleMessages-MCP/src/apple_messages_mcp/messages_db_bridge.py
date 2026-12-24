@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 from apple_messages_mcp.models import AttachmentRecord, ConversationRecord, ConversationSummary, MessageRecord, ParticipantRecord
 
@@ -102,6 +103,26 @@ class MessagesDBBridge:
             self._join_date = "message_date" in columns and not conn.execute(unset).fetchone()[0]
         return "cmj.message_date" if self._join_date else "(SELECT date FROM message WHERE ROWID = cmj.message_id)"
 
+    @staticmethod
+    def _chat_message_date(conn: sqlite3.Connection, chat_rowid: int) -> str:
+        """Like ``_message_date``, but checks one chat's rows, which the index on chat and date answers at once."""
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_message_join)").fetchall()}
+        if "message_date" not in columns:
+            return "m.date"
+        unset = (
+            "SELECT EXISTS (SELECT 1 FROM chat_message_join WHERE chat_id = ? AND message_date IS NULL)"
+            " OR EXISTS (SELECT 1 FROM chat_message_join WHERE chat_id = ? AND message_date = 0)"
+        )
+        return "m.date" if conn.execute(unset, (chat_rowid, chat_rowid)).fetchone()[0] else "cmj.message_date"
+
+    @staticmethod
+    def _rowid(conn: sqlite3.Connection, table: Literal["chat", "message"], identifier: str) -> int | None:
+        """The row a guid or a row number names. Asking for both in one OR makes SQLite read the whole table."""
+        row = conn.execute(f"SELECT ROWID FROM {table} WHERE guid = ?", (identifier,)).fetchone()
+        if row is None and len(identifier) <= 18 and identifier.isascii() and identifier.isdecimal() and str(int(identifier)) == identifier:
+            row = conn.execute(f"SELECT ROWID FROM {table} WHERE ROWID = ?", (int(identifier),)).fetchone()
+        return None if row is None else int(row[0])
+
     def history_access_diagnostic(self) -> tuple[bool, MessagesDBBridgeError | None]:
         try:
             with closing(self._connect()) as conn:
@@ -139,20 +160,10 @@ class MessagesDBBridge:
 
     def get_conversation(self, chat_id: str, limit: int = 50, offset: int = 0) -> ConversationRecord:
         with self._connect() as conn:
-            row = conn.execute(
-                """
-                SELECT c.ROWID AS rowid, c.guid, c.chat_identifier, c.display_name, c.service_name,
-                       MAX(m.date) AS last_date
-                FROM chat c
-                LEFT JOIN chat_message_join cmj ON cmj.chat_id = c.ROWID
-                LEFT JOIN message m ON m.ROWID = cmj.message_id
-                WHERE c.guid = ? OR CAST(c.ROWID AS TEXT) = ?
-                GROUP BY c.ROWID
-                """,
-                (chat_id, chat_id),
-            ).fetchone()
-            if row is None:
+            chat_rowid = self._rowid(conn, "chat", chat_id)
+            if chat_rowid is None:
                 raise MessagesDBBridgeError("CHAT_NOT_FOUND", f"No chat matched '{chat_id}'.", "List conversations first to discover valid chat ids.")
+            row = conn.execute("SELECT ROWID AS rowid, guid, chat_identifier, display_name, service_name FROM chat WHERE ROWID = ?", (chat_rowid,)).fetchone()
             summary = self._conversation_summary(conn, row)
             body_col = self._body_column(conn)
             messages = conn.execute(
@@ -164,10 +175,10 @@ class MessagesDBBridge:
                 JOIN message m ON m.ROWID = cmj.message_id
                 LEFT JOIN handle h ON h.ROWID = m.handle_id
                 WHERE cmj.chat_id = ?
-                ORDER BY m.date DESC
+                ORDER BY {self._chat_message_date(conn, chat_rowid)} DESC
                 LIMIT ? OFFSET ?
                 """,
-                (int(row["rowid"]), limit, offset),
+                (chat_rowid, limit, offset),
             ).fetchall()
             message_records = [self._message_record(item) for item in reversed(messages)]
             return ConversationRecord(**summary.model_dump(), messages=message_records)
@@ -183,10 +194,10 @@ class MessagesDBBridge:
                 FROM message m
                 LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
                 LEFT JOIN handle h ON h.ROWID = m.handle_id
-                WHERE m.guid = ? OR CAST(m.ROWID AS TEXT) = ?
+                WHERE m.ROWID = ?
                 LIMIT 1
                 """,
-                (message_id, message_id),
+                (self._rowid(conn, "message", message_id),),
             ).fetchone()
             if row is None:
                 raise MessagesDBBridgeError("MESSAGE_NOT_FOUND", f"No message matched '{message_id}'.", "Search messages first to discover valid message ids.")
@@ -219,9 +230,14 @@ class MessagesDBBridge:
                 f" OR (COALESCE(m.text, '') = '' AND {body_col} IS NOT NULL AND {body_clause}))"
             ]
             params: list[object] = [pattern, pattern, query]
+            order = "m.date"
             if chat_id is not None:
-                clauses.append("(c.guid = ? OR CAST(c.ROWID AS TEXT) = ?)")
-                params.extend([chat_id, chat_id])
+                chat_rowid = self._rowid(conn, "chat", chat_id)
+                if chat_rowid is None:
+                    return []
+                clauses.append("cmj.chat_id = ?")
+                params.append(chat_rowid)
+                order = self._chat_message_date(conn, chat_rowid)
             if sender is not None:
                 clauses.append("h.id = ?")
                 params.append(sender)
@@ -239,10 +255,9 @@ class MessagesDBBridge:
                        h.id AS sender_address, h.service AS sender_service, h.uncanonicalized_id AS sender_uncanonicalized_address
                 FROM message m
                 LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
-                LEFT JOIN chat c ON c.ROWID = cmj.chat_id
                 LEFT JOIN handle h ON h.ROWID = m.handle_id
                 WHERE {' AND '.join(clauses)}
-                ORDER BY m.date DESC
+                ORDER BY {order} DESC
                 LIMIT ? OFFSET ?
                 """,
                 params,
@@ -254,11 +269,11 @@ class MessagesDBBridge:
             clauses = []
             params: list[object] = []
             if chat_id is not None:
-                clauses.append("(c.guid = ? OR CAST(c.ROWID AS TEXT) = ?)")
-                params.extend([chat_id, chat_id])
+                clauses.append("cmj.chat_id = ?")
+                params.append(self._rowid(conn, "chat", chat_id))
             if message_id is not None:
-                clauses.append("(m.guid = ? OR CAST(m.ROWID AS TEXT) = ?)")
-                params.extend([message_id, message_id])
+                clauses.append("m.ROWID = ?")
+                params.append(self._rowid(conn, "message", message_id))
             where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             params.extend([limit, offset])
             rows = conn.execute(
@@ -269,7 +284,6 @@ class MessagesDBBridge:
                 JOIN message_attachment_join maj ON maj.attachment_id = a.ROWID
                 JOIN message m ON m.ROWID = maj.message_id
                 LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
-                LEFT JOIN chat c ON c.ROWID = cmj.chat_id
                 {where_sql}
                 ORDER BY a.ROWID DESC
                 LIMIT ? OFFSET ?
@@ -297,19 +311,21 @@ class MessagesDBBridge:
         replies to iMessage.
         """
         with self._connect() as conn:
+            chat_rowid = self._rowid(conn, "chat", chat_id)
+            if chat_rowid is None:
+                return None
             columns = {row[1] for row in conn.execute("PRAGMA table_info(message)").fetchall()}
             failed_filter = " AND COALESCE(m.error, 0) = 0" if "error" in columns else ""
             row = conn.execute(
                 f"""
                 SELECT m.service
-                FROM chat c
-                JOIN chat_message_join cmj ON cmj.chat_id = c.ROWID
+                FROM chat_message_join cmj
                 JOIN message m ON m.ROWID = cmj.message_id
-                WHERE (c.guid = ? OR CAST(c.ROWID AS TEXT) = ?) AND COALESCE(m.service, '') != ''{failed_filter}
+                WHERE cmj.chat_id = ? AND COALESCE(m.service, '') != ''{failed_filter}
                 ORDER BY m.date DESC
                 LIMIT 1
                 """,
-                (chat_id, chat_id),
+                (chat_rowid,),
             ).fetchone()
             return str(row[0]) if row is not None else None
 
@@ -377,15 +393,20 @@ class MessagesDBBridge:
             if item["id"]
         ]
         if unread_count is None:
-            unread_count = conn.execute(
-                """
-                SELECT COUNT(*)
-                FROM chat_message_join cmj
-                JOIN message m ON m.ROWID = cmj.message_id
-                WHERE cmj.chat_id = ? AND COALESCE(m.is_from_me, 0) = 0 AND COALESCE(m.is_read, 1) = 0
-                """,
-                (chat_rowid,),
-            ).fetchone()[0]
+            # Start from the few unread messages, not the whole chat: CROSS JOIN fixes the order, and
+            # one count per is_from_me value lets the index skip sent messages, which stay unread.
+            unread_count = sum(
+                conn.execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM message m
+                    CROSS JOIN chat_message_join cmj ON cmj.message_id = m.ROWID AND cmj.chat_id = ?
+                    WHERE m.is_read = 0 AND m.is_from_me IS ?
+                    """,
+                    (chat_rowid, is_from_me),
+                ).fetchone()[0]
+                for is_from_me in (0, None)
+            )
         body_col = self._body_column(conn)
         last_message_row = conn.execute(
             f"""
@@ -393,7 +414,7 @@ class MessagesDBBridge:
             FROM chat_message_join cmj
             JOIN message m ON m.ROWID = cmj.message_id
             WHERE cmj.chat_id = ?
-            ORDER BY {self._message_date(conn)} DESC
+            ORDER BY {self._chat_message_date(conn, chat_rowid)} DESC
             LIMIT 1
             """,
             (chat_rowid,),

@@ -213,9 +213,10 @@ class CalendarBridge:
             request_limit = limit if len(windows) > 1 else remaining
             payload = None
             if not use_fallback:
+                # EventKit reads everything after the first page at once. Only automation needs short pages.
                 request = {
                     "start": page_start,
-                    "end": page_end,
+                    "end": windows[-1][1] if page else page_end,
                     "calendar_id": calendar_id,
                     "limit": request_limit,
                 }
@@ -227,7 +228,7 @@ class CalendarBridge:
             raw_items = payload.get("items", [])
             if isinstance(raw_items, list):
                 collected = self._dedupe_event_items([*collected, *raw_items], limit=limit)
-            if len(collected) >= limit:
+            if len(collected) >= limit or (page and not use_fallback):
                 break
         return [self._normalize_summary(item) for item in collected]
 

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from apple_contacts_mcp import tools
-from apple_contacts_mcp.contacts_bridge import AppleContactsBridge
+from apple_contacts_mcp.contacts_bridge import AppleContactsBridge, ContactsBridgeError
 from apple_contacts_mcp.models import ErrorResponse, HandleLookupResponse
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "src" / "apple_contacts_mcp" / "applescripts"
@@ -178,3 +178,61 @@ def test_helper_lookup_command_never_requests_access() -> None:
     assert 'if command == "lookup_handles" {\n' in source
     dispatch = source[source.index('if command == "lookup_handles" {'):]
     assert dispatch.index("requireAccessWithoutPrompt()") < dispatch.index("requireAccess()")
+
+
+@pytest.mark.parametrize(("query", "channel", "contact_id"), [("+61402797945", "phone", "c-michael"), ("ana@example.com", "email", "c-ana"), ("88911", "any", "c-bank")])
+def test_resolving_a_number_or_email_takes_one_helper_run(monkeypatch, query, channel, contact_id) -> None:
+    calls: list[tuple[str, tuple[str, ...]]] = []
+    bridge = native_bridge(monkeypatch, DIRECTORY, calls)
+
+    assert bridge.resolve_message_recipient(query, channel).contact.contact_id == contact_id
+    assert [name for name, _ in calls] == ["lookup_handles.applescript"]
+
+
+def test_resolving_a_shared_number_stays_ambiguous(monkeypatch) -> None:
+    with pytest.raises(ContactsBridgeError, match="Multiple contacts matched"):
+        native_bridge(monkeypatch, DIRECTORY).resolve_message_recipient("+33 7911 123456")
+
+
+@pytest.mark.parametrize("code", ["AUTHORIZATION_UNKNOWN", "PERMISSION_DENIED"])
+def test_resolving_a_number_asks_for_access_only_while_undecided(monkeypatch, code) -> None:
+    bridge = AppleContactsBridge(SCRIPTS_DIR, helper_source=HELPER_SOURCE, helper_build_dir=Path("/nonexistent"))
+    calls: list[str] = []
+
+    def run_script(script_name: str, *args: str, **kwargs: object) -> dict[str, object]:
+        calls.append(script_name)
+        if script_name == "lookup_handles.applescript":
+            raise ContactsBridgeError(code, "no access")
+        return {"items": DIRECTORY, "total": len(DIRECTORY)}
+
+    monkeypatch.setattr(bridge, "_run_script", run_script)
+    if code == "PERMISSION_DENIED":
+        with pytest.raises(ContactsBridgeError, match="no access"):
+            bridge.resolve_message_recipient("+61402797945")
+        assert calls == ["lookup_handles.applescript"]
+    else:
+        assert bridge.resolve_message_recipient("+61402797945").contact.contact_id == "c-michael"
+        assert calls == ["lookup_handles.applescript", "list_contacts.applescript"]
+
+
+def test_native_scan_reads_the_directory_in_one_run_and_shrinks_the_page_if_it_must(monkeypatch) -> None:
+    people = [contact_item(f"c-{index}", f"Person {index}") for index in range(2500)]
+    bridge = AppleContactsBridge(SCRIPTS_DIR, helper_source=HELPER_SOURCE, helper_build_dir=Path("/nonexistent"))
+    pages: list[tuple[str, ...]] = []
+    largest = 10_000
+
+    def run_script(script_name: str, *args: str, **kwargs: object) -> dict[str, object]:
+        pages.append(args)
+        limit, offset = map(int, args)
+        if limit > largest:
+            raise ContactsBridgeError("HELPER_OUTPUT_TOO_LARGE", "too much")
+        return {"items": people[offset:][:limit], "total": len(people)}
+
+    monkeypatch.setattr(bridge, "_run_script", run_script)
+    assert len(list(bridge._iter_all_contacts())) == 2500
+    assert pages == [("10000", "0")]
+
+    pages.clear()
+    largest = 1000
+    assert len(list(bridge._iter_all_contacts())) == 2500
+    assert pages == [("10000", "0"), ("1000", "0"), ("1000", "1000"), ("1000", "2000")]

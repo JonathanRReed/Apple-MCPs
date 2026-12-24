@@ -2,52 +2,58 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.skipif(sys.platform != 'darwin', reason='AppleScriptObjC requires macOS')
+from apple_notes_mcp.notes_bridge import AppleNotesBridge
+
+pytestmark = pytest.mark.skipif(sys.platform != 'darwin', reason='AppleScript requires macOS')
+
+SCRIPTS = Path(__file__).parents[1] / 'src/apple_notes_mcp/applescripts'
+
+
+@pytest.fixture
+def timezone(monkeypatch):
+    def use(name):
+        monkeypatch.setenv('TZ', name)
+        time.tzset()
+
+    yield use
+    monkeypatch.undo()
+    time.tzset()
 
 
 @pytest.mark.parametrize('script', ['get_note', 'list_notes'])
-@pytest.mark.parametrize('timezone', ['UTC', 'Europe/Berlin', 'America/New_York'])
-def test_notes_epoch_is_absolute_across_timezones_and_dst(script, timezone, tmp_path):
-    source = (Path(__file__).parents[1] / f'src/apple_notes_mcp/applescripts/{script}.applescript').read_text()
-    handler = 'on date_to_epoch(' + source.split('on date_to_epoch(', 1)[1].split('end date_to_epoch', 1)[0] + 'end date_to_epoch'
-    probe = tmp_path / 'epoch.applescript'
-    probe.write_text('''use framework "Foundation"
-use scripting additions
-on run argv
-    current application's NSTimeZone's setDefaultTimeZone:(current application's NSTimeZone's timeZoneWithName:(item 1 of argv))
-    set inputDate to (current application's NSDate's dateWithTimeIntervalSince1970:1710055800) as date
-    return my date_to_epoch(inputDate)
-end run
-''' + handler)
-    result = subprocess.run([shutil.which('osascript'), str(probe), timezone], capture_output=True, text=True, timeout=15)
-    assert result.returncode == 0, result.stderr
-    assert int(float(result.stdout.strip())) == 1710055800
-
-
-@pytest.mark.parametrize('script', ['get_note', 'list_notes'])
-@pytest.mark.parametrize('locale', ['en_US', 'de_DE'])
-@pytest.mark.parametrize('epoch', [0, -2208988800, 536870912, 32503680000])
-def test_notes_epoch_is_valid_json_across_locales_and_integer_boundaries(script, locale, epoch, tmp_path):
-    source = (Path(__file__).parents[1] / f'src/apple_notes_mcp/applescripts/{script}.applescript').read_text()
-    handler = 'on date_to_epoch(' + source.split('on date_to_epoch(', 1)[1].split('end date_to_epoch', 1)[0] + 'end date_to_epoch'
-    probe = tmp_path / 'epoch-json.applescript'
+@pytest.mark.parametrize('zone', ['UTC', 'Europe/Berlin', 'America/New_York', 'Australia/Lord_Howe'])
+@pytest.mark.parametrize('locale', ['en_US', 'de_DE', 'th_TH@calendar=buddhist'])
+def test_note_dates_become_the_same_epoch_in_any_zone_and_locale(script, zone, locale, tmp_path, timezone):
+    epochs = [0, -2208988800, 536870912, 1710055800, 1720000000, 32503680000]
+    source = (SCRIPTS / f'{script}.applescript').read_text()
+    handler = 'on local_iso_date(' + source.split('on local_iso_date(', 1)[1].split('end local_iso_date', 1)[0] + 'end local_iso_date'
+    probe = tmp_path / 'dates.applescript'
     probe.write_text(f'''use framework "Foundation"
 use scripting additions
 on run argv
-    set inputDate to (current application's NSDate's dateWithTimeIntervalSince1970:{epoch}) as date
-    set epochText to my date_to_epoch(inputDate)
-    set localeName to current application's NSLocale's currentLocale()'s localeIdentifier() as text
-    return "{{" & quote & "locale" & quote & ":" & quote & localeName & quote & "," & quote & "created_epoch" & quote & ":" & epochText & "," & quote & "modified_epoch" & quote & ":" & epochText & "}}"
+    set found to {{}}
+    repeat with epoch in {{{', '.join(map(str, epochs))}}}
+        set inputDate to (current application's NSDate's dateWithTimeIntervalSince1970:(epoch as real)) as date
+        set end of found to quote & my local_iso_date(inputDate) & quote
+    end repeat
+    set AppleScript's text item delimiters to ","
+    return "[" & (found as text) & "]"
 end run
 ''' + handler)
-    result = subprocess.run([shutil.which('osascript'), str(probe), '-AppleLocale', locale], capture_output=True, text=True, timeout=15)
+    timezone(zone)
+    result = subprocess.run([shutil.which('osascript'), str(probe), '-AppleLocale', locale], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
-    data = json.loads(result.stdout)
-    assert data['locale'] == locale
-    for field in ('created_epoch', 'modified_epoch'):
-        assert type(data[field]) in (int, float)
-        assert data[field] == epoch
+    bridge = AppleNotesBridge(SCRIPTS)
+    assert [bridge._epoch({'created_local': text}, 'created') for text in json.loads(result.stdout)] == epochs
+
+
+def test_a_date_notes_would_not_give_stays_zero():
+    bridge = AppleNotesBridge(SCRIPTS)
+    assert bridge._epoch({'created_local': ''}, 'created') == 0
+    assert bridge._epoch({'created_local': 'not a date'}, 'created') == 0
+    assert bridge._epoch({'created_epoch': 12}, 'created') == 12

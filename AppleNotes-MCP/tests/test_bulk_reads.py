@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -67,7 +68,7 @@ def test_bulk_note_values_build_the_same_json_as_before(tmp_path) -> None:
         "list_notes",
         "note_json_from_values",
         "note_record_json",
-        "date_to_epoch",
+        "local_iso_date",
         "safe_text",
         "json_boolean",
         "json_string",
@@ -81,8 +82,8 @@ def test_bulk_note_values_build_the_same_json_as_before(tmp_path) -> None:
         "account_name",
         "folder_id",
         "folder_name",
-        "created_epoch",
-        "modified_epoch",
+        "created_local",
+        "modified_local",
         "shared",
         "attachment_count",
         "plaintext",
@@ -94,14 +95,50 @@ def test_bulk_note_values_build_the_same_json_as_before(tmp_path) -> None:
         "account_name": "iCloud",
         "folder_id": "fld-1",
         "folder_name": "Notes",
-        "created_epoch": 1710055800,
-        "modified_epoch": 4102444800,
+        "created_local": datetime.fromtimestamp(1710055800).isoformat(),
+        "modified_local": datetime.fromtimestamp(4102444800).isoformat(),
         "shared": True,
         "attachment_count": 2,
         "plaintext": "line 1\nline 2\n#tag",
     }
     assert second["title"] == "missing value"
-    assert (second["created_epoch"], second["modified_epoch"], second["shared"], second["attachment_count"]) == (0, 0, False, 0)
+    assert (second["created_local"], second["modified_local"], second["shared"], second["attachment_count"]) == ("", "", False, 0)
+
+
+@on_macos
+def test_store_columns_split_into_folders_and_uneven_ones_are_refused(tmp_path) -> None:
+    run_body = """
+	set d to current date
+	set columns to {{{{"n1", "n2"}, {}}, {{"n3"}}}, {{{"A", "B"}, {}}, {{"C"}}}, {{{"a", "b"}, {}}, {{"c"}}}, {{{d, d}, {}}, {{d}}}, {{{d, d}, {}}, {{d}}}, {{{true, false}, {}}, {{false}}}, {{{{"x"}, {}}, {}}, {{{}}}}}
+	set found to {}
+	repeat with place in {{1, 1}, {1, 2}, {2, 1}}
+		set found to found & my note_records("acc", "iCloud", "fld", "Notes", my pick(my pick(columns, item 1 of place), item 2 of place))
+	end repeat
+	set item 2 of columns to {{{"A"}, {}}, {{"C"}}}
+	set uneven to my note_records("acc", "iCloud", "fld", "Notes", my pick(my pick(columns, 1), 1)) is missing value
+	set absent to my pick(columns, 3) is missing value and my pick(missing value, 1) is missing value
+	return "{" & quote & "items" & quote & ":[" & my join_list(found, ",") & "], " & quote & "refused" & quote & ":" & my json_boolean(uneven and absent) & "}"
+"""
+    handlers = _handlers(
+        "list_notes",
+        "pick",
+        "note_records",
+        "note_json_from_values",
+        "note_record_json",
+        "local_iso_date",
+        "safe_text",
+        "json_boolean",
+        "json_string",
+        "replace_text",
+        "join_list",
+    )
+    result = _run_probe(tmp_path, run_body, handlers)
+    assert [(note["note_id"], note["title"], note["plaintext"], note["shared"], note["attachment_count"]) for note in result["items"]] == [
+        ("n1", "A", "a", True, 1),
+        ("n2", "B", "b", False, 0),
+        ("n3", "C", "c", False, 0),
+    ]
+    assert result["refused"] is True
 
 
 @on_macos
@@ -148,6 +185,23 @@ def test_list_folders_compares_parent_class_inside_notes_context() -> None:
     assert 'tell application "Notes"' in fallback and "is folder" in fallback
 
 
+def _get_note_probe(fields: str, attachment_names: str) -> tuple[str, str]:
+    names = ("note_json", "local_iso_date", "safe_text", "json_boolean", "json_string", "replace_text", "join_list")
+    handlers = _handlers("get_note", *names).replace('tell application "Notes"', "tell current application")
+    # `attachment` is a word only Notes knows, so the probe supplies the names itself.
+    handlers = handlers.replace("name of every attachment of noteRef", attachment_names)
+    return f'return my note_json("acc-1", "iCloud", "fld-1", "Notes", {{id:"note-1", name:"Title", {fields}}}, true)', handlers
+
+
+@on_macos
+@pytest.mark.parametrize(
+    ("names", "attachments"),
+    [("{}", []), ('{"a \\"b\\".pdf", missing value}', [{"name": 'a "b".pdf'}, {"name": "missing value"}]), ("item 1 of {}", None)],
+)
+def test_get_note_gives_attachment_names_or_null_when_they_could_not_be_read(tmp_path, names, attachments) -> None:
+    assert _run_probe(tmp_path, *_get_note_probe('body:"", plaintext:""', names))["attachments"] == attachments
+
+
 @on_macos
 @pytest.mark.parametrize(
     ("fields", "body_html", "plaintext", "failed"),
@@ -160,9 +214,13 @@ def test_list_folders_compares_parent_class_inside_notes_context() -> None:
     ],
 )
 def test_get_note_says_when_the_body_could_not_be_read(tmp_path, fields, body_html, plaintext, failed) -> None:
-    names = ("note_json", "date_to_epoch", "safe_text", "json_boolean", "json_string", "replace_text")
-    handlers = _handlers("get_note", *names).replace('tell application "Notes"', "tell current application")
-    run_body = f'return my note_json("acc-1", "iCloud", "fld-1", "Notes", {{id:"note-1", name:"Title", {fields}}}, true)'
-    note = _run_probe(tmp_path, run_body, handlers)
+    note = _run_probe(tmp_path, *_get_note_probe(fields, "{}"))
 
     assert (note["body_html"], note["plaintext"], note["body_read_failed"]) == (body_html, plaintext, failed)
+
+
+def test_note_scripts_avoid_calls_that_dominate_their_run_time() -> None:
+    # The first Objective-C call cost about 360 ms of CPU per script, and `ASCII character` about 50 us per string.
+    for script in SCRIPTS.glob("*.applescript"):
+        source = script.read_text()
+        assert "current application" not in source and "ASCII character" not in source, script.name

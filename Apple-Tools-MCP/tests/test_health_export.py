@@ -1,4 +1,5 @@
 import asyncio
+from typing import get_args
 from zipfile import ZipFile
 
 import pytest
@@ -143,3 +144,27 @@ def test_export_sample_types(export, metric, kind, value):
     response = query(metric, start_date="2026-05-09", end_date="2026-05-09")
     assert response["exported_at"] == "2026-05-09T12:30:00Z"
     assert response["items"][0]["value"] == value
+
+
+def test_every_metric_and_limit_comes_from_one_scan(export, monkeypatch):
+    from apple_agent_mcp import health_export
+
+    scans = []
+    scan = health_export._scan
+    monkeypatch.setattr(health_export, "_scan", lambda *args: scans.append(1) or scan(*args))
+    matched = {metric: query(metric, limit=limit)["matched"] for metric in get_args(health_export.Metric) for limit in (1, 100)}
+    assert matched == {"workouts": 2, "steps": 1, "heart_rate": 1, "activity_rings": 1} | dict.fromkeys(
+        ["resting_heart_rate", "walking_running_distance", "active_energy", "sleep"], 0
+    )
+    assert len(scans) == 1
+    assert query("workouts", limit=1)["items"] == query("workouts", limit=2)["items"][:1]
+    assert query("steps", start_date="2026-05-09")["matched"] == 1
+    assert len(scans) == 2
+
+
+@pytest.mark.parametrize("broken", ['<Record type="HKQuantityTypeIdentifierHeartRate" value="1"/>', '<Workout startDate="2026-05-09T10:00:00"/>'])
+def test_a_bad_row_fails_only_its_own_metric(export, broken):
+    export.write_text(XML.replace("</HealthData>", broken + "</HealthData>"))
+    bad = "workouts" if "Workout" in broken else "heart_rate"
+    assert query(bad)["error"]["error_code"] == "HEALTH_EXPORT_INVALID"
+    assert query("steps")["matched"] == 1

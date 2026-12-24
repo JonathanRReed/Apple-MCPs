@@ -9,9 +9,10 @@ import plistlib
 import re
 import sqlite3
 import subprocess
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from html import unescape
+from io import StringIO
 from pathlib import Path
 
 import world as worlds
@@ -138,7 +139,7 @@ class FakeMac:
             if name.startswith(prefix):
                 return handler(*args)
         if name.startswith("python"):
-            return self.recent_files(args[-1])
+            return self.scan_files(args[args.index(next(arg for arg in args if arg.endswith(".py"))) + 1 :])
         handler = getattr(self, f"cli_{name}", None)
         if handler is None:
             self.unfaked(argv)
@@ -678,10 +679,15 @@ class FakeMac:
         return app
 
     @staticmethod
-    def recent_files(folder: str) -> list:
-        from apple_files_mcp import _recent_files_scan
+    def scan_files(args: list[str]) -> list | str:
+        """Run the product's own scan here instead of in a process. It only sees the temporary home."""
+        from apple_files_mcp import _recent_files_scan as scanner
 
-        return _recent_files_scan._scan(Path(folder))
+        if args[0] != "search":
+            return scanner._scan(Path(args[-1]), *map(int, args[1:-1]))
+        with redirect_stdout(StringIO()) as printed:
+            scanner._search(args[1], int(args[2]), [Path(root) for root in args[3:]])
+        return printed.getvalue()
 
     def cli_swiftc(self, args: list[str], _given) -> str:
         Path(args[args.index("-o") + 1]).write_text("placeholder: the eval answers for this helper\n")

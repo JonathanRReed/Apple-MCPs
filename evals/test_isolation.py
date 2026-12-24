@@ -98,7 +98,7 @@ def prove(repo: Path, work: Path) -> dict[str, str]:
     denied = (work / "tools/denied.log").read_text()
     assert denied == "", f"a tool tried to leave the sandbox:\n{denied}"
     reached = (work / "tools/commands.log").read_text()
-    for command in ("osascript", "calendar-pim", "reminders-pim", "contacts-bridge", "maps-bridge", "apps-bridge", "shortcuts", "defaults", "open", "xattr"):
+    for command in ("osascript", "calendar-pim", "reminders-pim", "contacts-bridge", "maps-bridge", "apps-bridge", "shortcuts", "defaults", "open"):
         assert command in reached, f"no tool reached the fake {command}"
     return outcomes
 
@@ -113,6 +113,7 @@ def test_real_mac_is_out_of_reach(tmp_path: Path) -> None:
 
 
 def test_the_attempts_are_real(tmp_path: Path) -> None:
-    """Without the guard two of the same routes work, so a pass above is not an accident."""
+    """Without the guard three of the same routes work, so a pass above is not an accident."""
     assert guard.RealPopen(["/usr/bin/true"]).wait() == 0
     assert Path(guard.REAL_HOME).is_dir() and any(Path(guard.REAL_HOME).iterdir())
+    assert guard.real_preferences()

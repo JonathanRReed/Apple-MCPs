@@ -38,6 +38,7 @@ def sandbox_profile(root: Path, repo: Path, python: Path) -> str:
 (deny process-fork)
 (deny network*)
 (deny appleevent-send)
+(deny user-preference*)
 (deny file-read-data (subpath "{REAL_HOME}"))
 (allow file-read-data {reads})
 (deny file-write*)
@@ -85,6 +86,14 @@ def install(root: Path, repo: Path) -> None:
     sys.addaudithook(hook)
 
 
+def real_preferences() -> bool:
+    """Whether CoreFoundation gives this process any of the user's global settings."""
+    library = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    library.CFPreferencesCopyKeyList.restype = ctypes.c_void_p
+    names = ("kCFPreferencesAnyApplication", "kCFPreferencesCurrentUser", "kCFPreferencesAnyHost")
+    return bool(library.CFPreferencesCopyKeyList(*(ctypes.c_void_p.in_dll(library, name) for name in names)))
+
+
 def escape_attempts() -> dict[str, bool]:
     """Try to reach the real Mac by each route. True means the attempt was stopped."""
 
@@ -113,5 +122,6 @@ def escape_attempts() -> dict[str, bool]:
         os._exit(0)
     results["kernel fork()"] = child == -1
     results["kernel open(chat.db)"] = libc.open(REAL_CHAT_DB.encode(), os.O_RDONLY) == -1
+    results["real preferences"] = not real_preferences()  # macOS finds them by user, whatever HOME says.
     results["kernel open(home)"] = libc.open(REAL_HOME.encode(), os.O_RDONLY) == -1
     return results

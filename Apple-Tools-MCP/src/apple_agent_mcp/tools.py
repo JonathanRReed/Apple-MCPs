@@ -76,6 +76,7 @@ from apple_agent_mcp.state import (
     save_action_history,
     save_preferences,
 )
+from apple_agent_mcp.tool_list import AppleToolsServer
 from apple_calendar_mcp.models import ErrorResponse as CalendarErrorResponse
 from apple_calendar_mcp.models import EventResponse
 from apple_calendar_mcp.models import ToolError as CalendarToolError
@@ -271,7 +272,7 @@ from apple_maps_mcp.tools import (
 )
 from apple_maps_mcp.tools import mcp as maps_server
 from apple_mcp_common.confirmation import ConfirmationError
-from apple_mcp_common.discovery import install_search_first_discovery
+from apple_mcp_common.discovery import ToolSearchMetadata, install_search_first_discovery
 from apple_mcp_common.prompt_tools import render_messages
 from apple_mcp_common.runtime import client_answers_forms, mcp_log_level, notify_resource_updated, notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import untrusted_content_note
@@ -509,7 +510,7 @@ SERVER_INSTRUCTIONS = (
     "Some clients defer tool schemas, so batch tool discovery on first use when needed."
 )
 
-mcp = AppleMCPServer(
+mcp = AppleToolsServer(
     "Apple Tools MCP",
     title="Apple Tools",
     description="Use Apple apps on macOS, including Mail, Calendar, Photos, Music, Health exports and Home snapshots.",
@@ -3177,7 +3178,7 @@ def apple_overview_resource() -> str:
                 "maps": _safe_resource_call(maps_status_resource),
             },
         },
-        indent=2,
+        separators=(",", ":"),
         sort_keys=True,
         default=str,
     )
@@ -3204,7 +3205,7 @@ def apple_today_resource() -> str:
             "files_recent": _safe_resource_call(files_recent_resource),
             "files_recent_locations": _safe_resource_call(files_recent_locations_resource),
         },
-        indent=2,
+        separators=(",", ":"),
         sort_keys=True,
         default=str,
     )
@@ -3346,6 +3347,8 @@ def apple_health() -> AppleHealthResponse:
         version=settings.version,
         transport=settings.transport,
         domains=_domain_health(),
+        tool_list=mcp.tool_list,
+        tool_list_warning=mcp.tool_list_warning,
     )
 
 
@@ -4120,6 +4123,13 @@ TOOL_DISCOVERY = install_search_first_discovery(
     mcp,
     server_name="Apple Tools MCP",
     domain="apple",
+    list_all_tools=mcp.catalog,
+    # Words people use that the tools' own texts lack: "unread" found only the tools that mark things as read.
+    metadata={
+        "mail_search_messages": ToolSearchMetadata(aliases=("unread mail", "unread email"), tags=("unread",)),
+        "messages_list_conversations": ToolSearchMetadata(aliases=("unread messages", "unread texts"), tags=("unread",)),
+        "messages_reply_in_conversation": ToolSearchMetadata(aliases=("send group message", "send group text", "send message to group chat"), tags=("group", "send")),
+    },
 )
 
 
@@ -4138,6 +4148,7 @@ def main() -> None:
     conformance_mode = conformance_value in {"1", "true", "yes", "on", "legacy"}
     if conformance_mode:
         enable_conformance_mode(mcp)
+    mcp.shorten_tool_list(settings.tool_list)
     if settings.transport == "stdio":
         mcp.run(transport="stdio")
         return

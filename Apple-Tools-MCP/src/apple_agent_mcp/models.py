@@ -14,6 +14,8 @@ class AppleHealthResponse(BaseModel):
     version: str
     transport: str
     domains: dict[str, dict[str, Any]]
+    tool_list: str = Field(default="all", description="Which tools are listed: all, search, or app names. Tools that are not listed can still be called")
+    tool_list_warning: str | None = Field(default=None, description="Set when APPLE_AGENT_MCP_TOOL_LIST was not understood and every tool is listed")
 
 
 class AppleOverviewResponse(BaseModel):

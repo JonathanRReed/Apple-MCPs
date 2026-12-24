@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Annotated, Literal
 
 import pytest
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from apple_mcp_common.discovery import install_search_first_discovery
 
@@ -157,3 +159,38 @@ def test_search_ignores_filler_words_unless_nothing_else_is_left() -> None:
     assert scores("someone rename it for me")["files_rename_item"] == scores("for me, rename")["files_rename_item"]
     assert "files_someone_me_my" not in scores("rename for me")
     assert "files_someone_me_my" in scores("someone")
+
+
+def test_the_first_results_describe_every_argument_and_its_allowed_values() -> None:
+    mcp = MCPServer("Test")
+
+    def write(
+        a: int, b: int, c: int, d: int, e: int, f: int, g: int, mode: Literal["add", "replace"] | None = None,
+        folder: Annotated[str, Field(description="Folder name, such as Archive.")] = "",
+    ) -> dict[str, bool]:
+        return {"ok": True}
+
+    for number in range(5):
+        mcp.add_tool(write, name=f"files_write_{number}", structured_output=True)
+    install_search_first_discovery(mcp, server_name="Test", domain="files")
+
+    results = asyncio.run(mcp.call_tool("search_tools", {"query": "write"})).structured_content["results"]
+
+    assert results[0]["argument_summary"][-2:] == ['mode: string (optional) one of "add", "replace"', "folder: string (optional) - Folder name, such as Archive."]
+    assert results[-1]["argument_summary"][-2:] == ['mode: string (optional) one of "add", "replace"', "folder: string (optional)"]
+
+
+def test_each_part_of_a_query_with_commas_finds_its_own_tool() -> None:
+    mcp = MCPServer("Test")
+
+    def tool() -> dict[str, bool]:
+        return {"ok": True}
+
+    for name in ("contacts_get_contact", "contacts_list_contacts", "contacts_search_contacts", "messages_list_conversations", "messages_send_message"):
+        mcp.add_tool(tool, name=name, structured_output=True)
+    install_search_first_discovery(mcp, server_name="Test", domain="apple")
+
+    results = asyncio.run(mcp.call_tool("search_tools", {"query": "send message, search contacts, list conversations"})).structured_content["results"]
+
+    assert [item["name"] for item in results[:3]] == ["messages_send_message", "contacts_search_contacts", "messages_list_conversations"]
+    assert len({item["name"] for item in results}) == len(results) == 5

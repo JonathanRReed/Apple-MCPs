@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import chain, zip_longest
 from typing import Annotated, Any, Literal, NotRequired, cast
 
 from mcp import types
@@ -55,6 +57,9 @@ QUERY_ACTIONS: dict[str, set[str]] = {
     "show": {"get", "list", "search"},
     "text": {"send"},
 }
+
+# Describing the arguments of every result would make each search half as long again.
+DESCRIBED_RESULTS = 3
 
 DOMAIN_ALIASES: dict[str, tuple[str, ...]] = {
     "calendar": ("calendar", "event", "events", "meeting", "meetings", "schedule"),
@@ -153,13 +158,13 @@ class SearchFirstDiscovery:
 
     def register(self) -> SearchFirstDiscovery:
         async def search_tools(
-            query: Annotated[str, Field(description="Keywords describing the task, such as 'send text' or 'list events'.")],
+            query: Annotated[str, Field(description="Keywords describing the task, such as 'send text' or 'list events'. Separate several tasks with commas.")],
             limit: Annotated[int, Field(description="Maximum number of matching tools to return.")] = 10,
             domain_tags: Annotated[
                 list[str] | None, Field(description="Only return tools whose domain or tags include one of these, such as ['mail'].")
             ] = None,
             mode: Annotated[
-                str, Field(description="Result detail: 'compact' (default), 'detail' adds usage intent and aliases, 'full' adds examples.")
+                str, Field(description="Result detail: 'compact' (default) is enough to call a tool, 'detail' adds usage intent and aliases, 'full' adds examples.")
             ] = "compact",
         ) -> SearchToolsResult:
             catalog = await self.catalog_entries()
@@ -208,7 +213,7 @@ class SearchFirstDiscovery:
             search_tools,
             name=self.discovery_tool_names[0],
             title="Search Tools",
-            description="Search this server's tool catalog by keyword, alias, or domain tag.",
+            description="Search this server's tool catalog by keyword, alias, or domain tag. The first results describe every argument; get_tool_info does it for any other tool.",
             annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
             structured_output=True,
         )
@@ -247,31 +252,33 @@ class SearchFirstDiscovery:
         domain_tags: Sequence[str] | None,
         mode: str,
     ) -> list[ToolMatch]:
-        normalized_query = query.strip().lower()
-        all_tokens = self._tokenize(normalized_query)
-        query_tokens = [token for token in all_tokens if token not in QUERY_FILLER] or all_tokens
         domain_filters = {item.lower() for item in domain_tags or []}
-        scored: list[tuple[float, dict[str, Any]]] = []
-        for entry in catalog:
-            if entry["name"] in self.discovery_tool_names:
-                continue
-            if domain_filters and not domain_filters.intersection({self.domain, entry["domain"], *entry["tags"]}):
-                continue
-            score = self._score_entry(entry, normalized_query, query_tokens)
-            if normalized_query and score <= 0:
-                continue
-            scored.append((score, entry))
-        scored.sort(key=lambda item: (-item[0], item[1]["name"]))
+        candidates = [
+            entry
+            for entry in catalog
+            if entry["name"] not in self.discovery_tool_names
+            and (not domain_filters or domain_filters.intersection({self.domain, entry["domain"], *entry["tags"]}))
+        ]
+        # "events today, unread messages" is two requests. Ranked as one, the first app would fill the results.
+        query = query.strip().lower()
+        requests = [part.strip() for part in query.split(",") if set(self._tokenize(part)) - QUERY_FILLER]
+        rankings = [self._rank(request, candidates) for request in (requests if len(requests) > 1 else [query])]
+        described = max(DESCRIBED_RESULTS, len(rankings))
+        # The best result of each request comes first, then the second of each, and so on.
+        in_turn: dict[str, tuple[float, dict[str, Any]]] = {}
+        for item in chain.from_iterable(zip_longest(*rankings)):
+            if item:
+                in_turn.setdefault(item[1]["name"], item)
         results: list[ToolMatch] = []
-        for score, entry in scored[: max(1, limit)]:
+        for position, (score, entry) in enumerate(list(in_turn.values())[: max(1, limit)]):
             shaped: ToolMatch = {
                 "name": entry["name"],
                 "title": entry["title"],
                 "description": entry["description"],
                 "domain": entry["domain"],
-                "tags": entry["tags"],
+                "tags": [tag for tag in entry["tags"] if not {f"{tag}s", f"{tag}es"}.intersection(entry["tags"])],
                 "risk_level": entry["risk_level"],
-                "argument_summary": entry["argument_summary"],
+                "argument_summary": entry["argument_summary"] if position < described else [text.split(" - ")[0] for text in entry["argument_summary"]],
                 "score": round(score, 2),
             }
             if mode in {"detail", "full"}:
@@ -283,6 +290,12 @@ class SearchFirstDiscovery:
                 shaped["read_only"] = entry["read_only"]
             results.append(shaped)
         return results
+
+    def _rank(self, query: str, entries: Sequence[dict[str, Any]]) -> list[tuple[float, dict[str, Any]]]:
+        all_tokens = self._tokenize(query)
+        query_tokens = [token for token in all_tokens if token not in QUERY_FILLER] or all_tokens
+        scored = [(self._score_entry(entry, query, query_tokens), entry) for entry in entries]
+        return sorted(((score, entry) for score, entry in scored if score > 0 or not query), key=lambda item: (-item[0], item[1]["name"]))
 
     def _catalog_entry(self, tool: types.Tool, metadata: ToolSearchMetadata) -> dict[str, Any]:
         tags = self._tags_for_tool(tool, metadata)
@@ -342,6 +355,8 @@ class SearchFirstDiscovery:
                     score += 6
                 elif token and token in haystack:
                     score += 2
+        if not score:
+            return 0.0  # The preferences below only order tools that match.
         score += self._tool_kind_bias(entry["name"], query_tokens)
         if entry["read_only"]:
             score += 0.25
@@ -386,10 +401,18 @@ class SearchFirstDiscovery:
         required = set(schema.get("required", [])) if isinstance(schema, Mapping) else set()
         summaries: list[str] = []
         for name, definition in properties.items():
-            type_name = self._schema_type_name(definition)
-            suffix = "required" if name in required else "optional"
-            summaries.append(f"{name}: {type_name} ({suffix})")
-        return summaries[:8]
+            summary = f"{name}: {self._schema_type_name(definition)} ({'required' if name in required else 'optional'})"
+            if values := self._allowed_values(definition):
+                summary += f" one of {', '.join(map(json.dumps, values))}"
+            if description := definition.get("description"):
+                summary += f" - {description}"
+            summaries.append(summary)
+        return summaries
+
+    def _allowed_values(self, definition: Mapping[str, Any]) -> list[Any]:
+        # Optional enums render as anyOf [{enum}, {null}].
+        options = [definition, *definition.get("anyOf", ())]
+        return next((option["enum"] for option in options if isinstance(option, Mapping) and option.get("enum")), [])
 
     def _example_call(self, tool: types.Tool) -> dict[str, Any]:
         schema = tool.input_schema or {}
@@ -407,12 +430,8 @@ class SearchFirstDiscovery:
         return {"tool": tool.name, "arguments": arguments}
 
     def _example_value(self, name: str, definition: Mapping[str, Any]) -> Any:
-        if definition.get("enum"):
-            return definition["enum"][0]
-        # Optional enums render as anyOf [{enum}, {null}].
-        for option in definition.get("anyOf", ()):
-            if isinstance(option, Mapping) and option.get("enum"):
-                return option["enum"][0]
+        if values := self._allowed_values(definition):
+            return values[0]
         schema_type = self._schema_type_name(definition)
         if schema_type == "boolean":
             return False

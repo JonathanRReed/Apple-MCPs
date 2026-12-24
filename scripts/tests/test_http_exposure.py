@@ -28,7 +28,7 @@ class HttpExposureTests(unittest.TestCase):
         for module in SERVER_MODULES:
             source = module.read_text()
             with self.subTest(module=str(module.relative_to(ROOT))):
-                self.assertRegex(source, r"\bAppleMCPServer\(")
+                self.assertRegex(source, r"\bApple(MCP|Tools)Server\(")
                 self.assertIsNone(re.search(r"(?<!Apple)\bMCPServer\(", source))
                 self.assertNotIn("FastMCP(", source)
 
@@ -43,6 +43,7 @@ class HttpExposureTests(unittest.TestCase):
 def test_server_http_auth_is_required_by_default_and_respects_prefix(module, mode, monkeypatch, tmp_path) -> None:
     tools = import_module(f"{module}.tools")
     server = tools.create_server() if module == "apple_mail_mcp" else tools.mcp
+    assert isinstance(server, AppleMCPServer)
     prefix = module.upper()
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv(f"{prefix}_HTTP_AUTH", raising=False)

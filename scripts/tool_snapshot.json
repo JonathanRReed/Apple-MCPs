@@ -11,7 +11,7 @@
     "calendar_delete_event": "f330b406893e",
     "calendar_list_prompts": "a722f847c5c1",
     "calendar_get_prompt": "c2eafb4a5a8e",
-    "search_tools": "4cf843a615d5",
+    "search_tools": "8429ffb2d801",
     "get_tool_info": "d5c5941f3b44"
   },
   "Apple-Tools-MCP": {
@@ -61,7 +61,7 @@
     "apple_suggest_running_apps": "d9e10c30e2ef",
     "apple_suggest_places": "3ad11cd3796a",
     "apple_permission_guide": "6066214dc7e0",
-    "apple_recheck_permissions": "a451495d9273",
+    "apple_recheck_permissions": "1da06b7698c9",
     "apple_send_message_interactive": "794c30280c65",
     "apple_create_event_interactive": "158c1e63b52b",
     "apple_get_home": "2f03220ad934",
@@ -69,7 +69,7 @@
     "apple_get_music": "6152f038c5d2",
     "apple_control_music": "6a30ac9ab7c0",
     "apple_get_health_data": "0eebc5fd24b1",
-    "apple_health": "c262bba172c7",
+    "apple_health": "b0633af83933",
     "apple_overview": "3dcc68dad83d",
     "apple_generate_daily_briefing": "8b47bec09d9e",
     "apple_generate_weekly_briefing": "7aec929b53e6",
@@ -200,13 +200,13 @@
     "messages_search_messages": "e25a3f7fd2e3",
     "messages_get_message": "788ff084dc3c",
     "messages_list_attachments": "6d5f030e0997",
-    "messages_send_message": "d566b67ff57e",
+    "messages_send_message": "cb7f3d2b5d71",
     "messages_reply_in_conversation": "2b960a146678",
     "messages_send_attachment": "269b0a7fb158",
     "messages_mark_conversation_read": "14a673aae2ca",
     "apple_list_prompts": "5230056c5036",
     "apple_get_prompt": "268b3389a324",
-    "search_tools": "4cf843a615d5",
+    "search_tools": "8429ffb2d801",
     "get_tool_info": "d5c5941f3b44"
   },
   "AppleContacts-MCP": {
@@ -224,7 +224,7 @@
     "contacts_delete_contact": "8f6bcd2d10ce",
     "contacts_list_prompts": "0c5d1f74cdd4",
     "contacts_get_prompt": "b1a19a034942",
-    "search_tools": "4cf843a615d5",
+    "search_tools": "8429ffb2d801",
     "get_tool_info": "d5c5941f3b44"
   },
   "AppleFiles-MCP": {
@@ -250,7 +250,7 @@
     "files_delete_path": "c017a3c291ff",
     "files_list_prompts": "fbefea6c0ef0",
     "files_get_prompt": "c41b88497eea",
-    "search_tools": "4cf843a615d5",
+    "search_tools": "8429ffb2d801",
     "get_tool_info": "d5c5941f3b44"
   },
   "AppleMail-MCP": {
@@ -273,7 +273,7 @@
     "mail_archive_thread": "513536bf4fb8",
     "mail_list_prompts": "9cd448470124",
     "mail_get_prompt": "28de42b97d21",
-    "search_tools": "4cf843a615d5",
+    "search_tools": "8429ffb2d801",
     "get_tool_info": "d5c5941f3b44"
   },
   "AppleMaps-MCP": {
@@ -285,7 +285,7 @@
     "maps_open_directions_in_maps": "402f4701a518",
     "maps_list_prompts": "b8e79442242d",
     "maps_get_prompt": "8307bd49a65e",
-    "search_tools": "4cf843a615d5",
+    "search_tools": "8429ffb2d801",
     "get_tool_info": "d5c5941f3b44"
   },
   "AppleMessages-MCP": {
@@ -297,13 +297,13 @@
     "messages_search_messages": "e25a3f7fd2e3",
     "messages_get_message": "788ff084dc3c",
     "messages_list_attachments": "6d5f030e0997",
-    "messages_send_message": "d566b67ff57e",
+    "messages_send_message": "cb7f3d2b5d71",
     "messages_reply_in_conversation": "2b960a146678",
     "messages_send_attachment": "269b0a7fb158",
     "messages_mark_conversation_read": "14a673aae2ca",
     "messages_list_prompts": "d91fd12573c4",
     "messages_get_prompt": "82e1632bca72",
-    "search_tools": "4cf843a615d5",
+    "search_tools": "8429ffb2d801",
     "get_tool_info": "d5c5941f3b44"
   },
   "AppleNotes-MCP": {
@@ -326,7 +326,7 @@
     "notes_list_attachments": "ce0cbac2de48",
     "notes_list_prompts": "352d2521aee8",
     "notes_get_prompt": "c77df292f6dc",
-    "search_tools": "4cf843a615d5",
+    "search_tools": "8429ffb2d801",
     "get_tool_info": "d5c5941f3b44"
   },
   "AppleReminders-MCP": {
@@ -345,7 +345,7 @@
     "reminders_delete_reminder": "bd6994f49462",
     "reminders_list_prompts": "e6a1fba14bb5",
     "reminders_get_prompt": "3ce515cc9736",
-    "search_tools": "4cf843a615d5",
+    "search_tools": "8429ffb2d801",
     "get_tool_info": "d5c5941f3b44"
   },
   "AppleShortcuts-MCP": {
@@ -358,7 +358,7 @@
     "shortcuts_run_shortcut": "f6f866893b93",
     "shortcuts_list_prompts": "53a898b45248",
     "shortcuts_get_prompt": "72159713bb23",
-    "search_tools": "4cf843a615d5",
+    "search_tools": "8429ffb2d801",
     "get_tool_info": "d5c5941f3b44"
   },
   "AppleSystem-MCP": {
@@ -400,7 +400,7 @@
     "system_open_application": "0bac9d8ae165",
     "system_list_prompts": "b0efb615d942",
     "system_get_prompt": "64e54ea404ff",
-    "search_tools": "4cf843a615d5",
+    "search_tools": "8429ffb2d801",
     "get_tool_info": "d5c5941f3b44"
   }
 }

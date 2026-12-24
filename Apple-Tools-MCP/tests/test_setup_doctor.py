@@ -349,6 +349,21 @@ def test_yes_keeps_stricter_settings(capsys) -> None:
     assert SECRET not in output and "typo" not in output
 
 
+@pytest.mark.parametrize("client", ["cursor", "claude-code", "codex"])
+def test_setup_keeps_the_tool_list(commands, client) -> None:
+    if client == "codex":
+        path = _write(client, '[mcp_servers.apple-tools]\ncommand = "uvx"\nargs = ["apple-tools-mcp"]\nenv = { APPLE_AGENT_MCP_TOOL_LIST = "search" }\n')
+    else:
+        entry = {"command": "uvx", "args": ["apple-tools-mcp"], "env": {"APPLE_AGENT_MCP_TOOL_LIST": "search"}}
+        path = _write(client, json.dumps({"mcpServers": {"apple-tools": entry}}))
+    assert setup.main(["--client", client, "--access", "read", "--yes"]) == 0
+    if client == "cursor":
+        assert json.loads(path.read_text())["mcpServers"]["apple-tools"]["env"]["APPLE_AGENT_MCP_TOOL_LIST"] == "search"
+    else:
+        added = next(command for command in commands.ran if command[1:3] == ["mcp", "add"])
+        assert "APPLE_AGENT_MCP_TOOL_LIST=search" in added
+
+
 @pytest.mark.parametrize(("answer", "mode"), [("", "safe_readonly"), ("y", "full_access")])
 def test_loosening_needs_a_typed_yes(answers, answer, mode) -> None:
     path = _write("cursor", json.dumps(STRICT))
@@ -433,6 +448,7 @@ def _plant_secrets(monkeypatch) -> None:
     env |= {
         "APPLE_CALENDAR_MCP_ALLOWED_CALENDARS": SECRET, "APPLE_AGENT_MCP_TRANSPORT": SECRET, "APPLE_AGENT_MCP_HOST": SECRET,
         "APPLE_AGENT_MCP_PORT": SECRET, "APPLE_AGENT_MCP_HTTP_TOKEN": SECRET, "APPLE_AGENT_MCP_HTTP_AUTH": SECRET, "OPENAI_API_KEY": SECRET,
+        "APPLE_AGENT_MCP_TOOL_LIST": SECRET,
     }
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -457,6 +473,21 @@ def test_doctor_never_prints_a_planted_secret_or_the_home_path(monkeypatch, home
     assert "planted" not in output and str(home) not in output
     if flags:
         assert json.loads(captured.out)["usable"] is False
+
+
+@pytest.mark.parametrize(
+    ("env", "shown"),
+    [
+        ({}, "Cursor lists these tools: all."),
+        ({"APPLE_AGENT_MCP_TOOL_LIST": "search"}, "Cursor lists these tools: search."),
+        ({"APPLE_AGENT_MCP_TOOL_LIST": SECRET}, "Cursor: the tool list setting is not known, so every tool is listed."),
+    ],
+)
+def test_doctor_shows_the_tool_list(capsys, env, shown) -> None:
+    _write("cursor", json.dumps({"mcpServers": {"apple-tools": {"command": "uvx", "args": ["apple-tools-mcp"], "env": env}}}))
+    doctor.main([])
+    output = capsys.readouterr().out
+    assert shown in output and SECRET not in output
 
 
 def test_doctor_only_runs_passive_commands(commands, home) -> None:

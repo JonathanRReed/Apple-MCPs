@@ -199,6 +199,13 @@
           "isRequired": false,
           "format": "string",
           "placeholder": "/Users/you/devices.csv"
+        },
+        {
+          "name": "APPLE_AGENT_MCP_TOOL_LIST",
+          "description": "Which tools to list. Unset lists all. search lists a few and runs the rest by name; always allowing apple_run_tool then allows every action, including sends and deletes. App names such as calendar,mail list only those apps. Not a safety setting: unlisted tools can still be called.",
+          "isRequired": false,
+          "format": "string",
+          "placeholder": "search"
         }
       ]
     },

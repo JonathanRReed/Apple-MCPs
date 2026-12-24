@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 
 from apple_agent_mcp import clients, mac_checks
 from apple_agent_mcp import onboarding_text as text
+from apple_agent_mcp.config import TOOL_LIST_VARIABLE, parse_tool_list
 from apple_mcp_common.runtime import require_loopback_host
 
 OFF_VALUES = {"0", "false", "no", "off"}
@@ -114,6 +115,11 @@ def _access(client: str, env: dict[str, Any]) -> list[Check]:
     return checks
 
 
+def _tool_list(client: str, env: dict[str, Any]) -> Check:
+    tools, understood = parse_tool_list(str(env.get(TOOL_LIST_VARIABLE, "")))
+    return Check("ok", text.TOOL_LIST.format(client=client, tools=tools)) if understood else _bad("warning", text.TOOL_LIST_INVALID, client=client)
+
+
 def _clients() -> list[Check]:
     checks: list[Check] = []
     extension = clients.desktop_extension_installed()
@@ -131,7 +137,7 @@ def _clients() -> list[Check]:
             checks.append(Check("ok", text.CLIENT_HTTP.format(client=name)))
         elif entry is not None:
             env = entry.get("env", {})
-            checks += [*_access(name, env), _http(name, env)]
+            checks += [*_access(name, env), _tool_list(name, env), _http(name, env)]
     return checks or [_bad("warning", text.NO_CLIENT)]
 
 

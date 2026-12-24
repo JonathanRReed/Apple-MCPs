@@ -110,7 +110,7 @@ def _access_diagnostics() -> tuple[bool, MessagesDBBridgeError | None, bool, Mes
 
 
 def _resource_json(value: object) -> str:
-    return json.dumps(value, indent=2, sort_keys=True, default=str)
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, default=str)
 
 
 def _coerce_int_arg(name: str, value: int | str, *, minimum: int | None = None) -> int:
@@ -398,7 +398,8 @@ def messages_list_attachments(
 @mcp.tool(
     title="Send Message",
     description=(
-        "Send a new message through Messages.app. Sends as iMessage unless service_name is set: "
+        "Send a new message to one person through Messages.app. For a group chat, use messages_reply_in_conversation with its chat_id. "
+        "Sends as iMessage unless service_name is set: "
         "SMS or RCS go through the iPhone's carrier and need Text Message Forwarding enabled for this Mac."
     ),
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),

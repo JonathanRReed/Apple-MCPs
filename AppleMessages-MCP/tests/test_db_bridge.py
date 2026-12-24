@@ -121,8 +121,8 @@ def test_list_conversations_orders_by_newest_message_with_or_without_join_dates(
     _build_fixture(db_path)
     with closing(sqlite3.connect(db_path)) as conn, conn:
         conn.executemany("INSERT INTO chat VALUES (?, ?, NULL, NULL, 'iMessage')", [(2, "empty"), (3, "newest"), (4, "middle")])
-        conn.executemany("INSERT INTO message VALUES (?, ?, 1, ?, NULL, 'iMessage', 0, 0, ?, 0)", [(3, "m3", "middle", 1), (4, "m4", "old", 0), (5, "m5", "latest", 0)])
-        conn.execute("UPDATE message SET date = ROWID * 10")
+        conn.executemany("INSERT INTO message VALUES (?, ?, 1, ?, NULL, 'iMessage', 0, 0, ?, 0)", [(3, "m3", "middle", 1), (4, "m4", "old", 0), (5, "m5", None, 0)])
+        conn.execute("UPDATE message SET date = ROWID * 10, cache_has_attachments = text IS NULL")
         conn.executemany("INSERT INTO chat_message_join VALUES (?, ?)", [(4, 3), (3, 5), (3, 4)])
         if join_dates:
             conn.execute("ALTER TABLE chat_message_join ADD COLUMN message_date INTEGER DEFAULT 0")
@@ -132,7 +132,7 @@ def test_list_conversations_orders_by_newest_message_with_or_without_join_dates(
     conversations = bridge.list_conversations()
 
     assert [(chat.chat_id, chat.last_message_preview, chat.last_message_is_from_me, chat.unread_count) for chat in conversations] == [
-        ("newest", "latest", False, 2),
+        ("newest", "[attachment]", False, 2),
         ("middle", "middle", False, 0),
         ("chat-guid-1", "hi back", True, 1),
         ("empty", None, None, 0),

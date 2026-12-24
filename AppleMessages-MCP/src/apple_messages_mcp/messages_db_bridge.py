@@ -425,7 +425,7 @@ class MessagesDBBridge:
         body_col = self._body_column(conn)
         last_message_row = conn.execute(
             f"""
-            SELECT m.text, {body_col} AS attributed_body, m.subject, m.date, m.is_from_me
+            SELECT m.text, {body_col} AS attributed_body, m.subject, m.date, m.is_from_me, m.cache_has_attachments
             FROM chat_message_join cmj
             JOIN message m ON m.ROWID = cmj.message_id
             WHERE cmj.chat_id = ?
@@ -439,7 +439,7 @@ class MessagesDBBridge:
         from_me = None
         if last_message_row is not None:
             from_me = bool(last_message_row["is_from_me"])
-            preview = _row_text(last_message_row) or last_message_row["subject"]
+            preview = _row_text(last_message_row) or last_message_row["subject"] or ("[attachment]" if last_message_row["cache_has_attachments"] else None)
             last_activity = self._messages_date_to_iso(last_message_row["date"])
         return ConversationSummary(
             chat_id=str(row["guid"] or chat_rowid),

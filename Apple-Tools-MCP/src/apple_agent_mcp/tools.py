@@ -2503,7 +2503,7 @@ def apple_capture_follow_up_from_mail(
     if not create_reminder and not create_note:
         return _apple_error_response("INVALID_INPUT", "Nothing was saved because no item was requested.", "Set create_reminder or create_note to true.")
     try:
-        message = mail_get_message(message_id)
+        message = _mail_get_message(message_id)  # The note keeps the whole body, not one page of it.
         if isinstance(message, MailErrorResponse):
             return _apple_error_response(message.error_code, message.message, message.suggestion)
 

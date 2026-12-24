@@ -740,7 +740,10 @@ def test_a_long_body_says_it_was_cut_and_can_be_read_to_the_end(monkeypatch) -> 
     bridge = AppleMailBridge()
     monkeypatch.setattr(bridge, "_run_script", lambda name, args: GET_MESSAGE_ROW.replace("Body", body))
 
-    first = mail_get_message(MESSAGE_ID, bridge=bridge)
+    whole = mail_get_message(MESSAGE_ID, bridge=bridge)
+    assert (whole.body_text, whole.body_truncated, whole.body_next_offset) == (body, False, None)
+
+    first = mail_get_message(MESSAGE_ID, body_offset=0, bridge=bridge)
     assert (len(first.body_text), first.body_truncated, first.body_next_offset) == (50_000, True, 50_000)
 
     text, page = first.body_text, first

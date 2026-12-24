@@ -26,6 +26,7 @@ from apple_contacts_mcp.models import (
     DuplicateContactListResponse,
     ResolvedRecipientResponse,
 )
+from apple_mail_mcp.mail_bridge import AppleMailBridge, encode_message_id
 from apple_mail_mcp.models import MessageSearchResponse, MessageSummary, MoveRecord, SearchGap, SendRecord
 from apple_messages_mcp.models import ConversationListResponse, SendResponse
 from apple_notes_mcp.models import NoteDetail, NoteResponse
@@ -1384,7 +1385,7 @@ def test_finished_write_omits_warnings_when_history_is_saved(stub_writes) -> Non
 def test_follow_up_keeps_what_it_created_when_history_cannot_be_saved(monkeypatch, stub_writes) -> None:
     history, calls = stub_writes
     history.write_text("{not json", encoding="utf-8")
-    monkeypatch.setattr(tools, "mail_get_message", lambda message_id: SimpleNamespace(
+    monkeypatch.setattr(tools, "_mail_get_message", lambda message_id: SimpleNamespace(
         message_id=message_id, subject="Project update", sender="alice@example.com", date_received="2026-04-01 09:00:00", to=[], cc=[], body_text="Hello",
     ))
 
@@ -1400,7 +1401,7 @@ def test_follow_up_keeps_what_it_created_when_history_cannot_be_saved(monkeypatc
 
 @pytest.fixture
 def follow_up_message(monkeypatch):
-    monkeypatch.setattr(tools, "mail_get_message", lambda message_id: SimpleNamespace(
+    monkeypatch.setattr(tools, "_mail_get_message", lambda message_id: SimpleNamespace(
         message_id=message_id, subject="Project update", sender="alice@example.com", date_received="2026-04-01 09:00:00", to=[], cc=[], body_text="Hello",
     ))
 
@@ -1464,6 +1465,18 @@ def test_follow_up_labels_a_partial_result(monkeypatch, stub_writes, follow_up_m
     assert f"Saving the {missing} failed" in result.warnings[-1]
     # The failed item may exist after all, for example after a timeout.
     assert f"If the {missing} does not exist yet, call this tool again with create_{saved}=false" in result.warnings[-1]
+
+
+def test_the_note_for_a_very_long_mail_keeps_its_end(monkeypatch, stub_writes) -> None:
+    body = "x" * 60_000 + "the last line"
+    row = "\x1f".join(["Work", "INBOX", "7", "Plans", "ann@example.com", "", "", "2026-04-01", "true", body, ""]) + "\x1e"
+    monkeypatch.setattr(AppleMailBridge, "_run_script", lambda self, name, args: row)
+    saved: list[str] = []
+    monkeypatch.setattr(tools, "notes_create_note", lambda **kwargs: saved.append(kwargs["body_html"]) or _note_response(**kwargs))
+
+    tools.apple_capture_follow_up_from_mail(encode_message_id("Work", "INBOX", "7"), create_reminder=False)
+
+    assert saved[0].endswith("the last line</div>")
 
 
 def test_complete_follow_up_is_not_partial(stub_writes, follow_up_message) -> None:

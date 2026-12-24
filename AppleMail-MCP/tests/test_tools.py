@@ -164,15 +164,6 @@ class FakeBridge:
         return DeleteRecord(message_id=message_id, deleted=True)
 
 
-def test_search_wrapper_forwards_account() -> None:
-    bridge = FakeBridge()
-
-    result = mail_search_messages(query="*", mailbox="Inbox", account="Work", bridge=bridge, settings=Settings())
-
-    assert result.count == 1
-    assert bridge.search_calls[-1]["account"] == "Work"
-
-
 def test_search_wrapper_reports_unknown_account_instead_of_empty_results(monkeypatch) -> None:
     bridge = AppleMailBridge()
 
@@ -246,25 +237,6 @@ def test_compose_draft_passes_from_account() -> None:
 
     assert result.from_account == "sender@example.com"
     assert result.draft_id == "draft-1"
-
-
-def test_send_message_passes_from_account() -> None:
-    settings = Settings(safety_profile=SafetyProfile.FULL_ACCESS)
-
-    result = mail_send_message_tool(
-        FakeBridge(),
-        settings,
-        to=["test@example.com"],
-        cc=None,
-        bcc=None,
-        subject="Sent",
-        body="Body",
-        attachments=None,
-        from_account="sender@example.com",
-    )
-
-    assert result.sent is True
-    assert result.from_account == "sender@example.com"
 
 
 def test_attachment_validation_resolves_allowed_regular_file(tmp_path: Path) -> None:

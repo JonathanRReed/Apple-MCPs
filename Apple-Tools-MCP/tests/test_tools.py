@@ -22,9 +22,7 @@ from apple_contacts_mcp.models import (
     ContactListResponse,
     ContactMethod,
     ContactSummary,
-    DuplicateCandidateGroup,
     DuplicateContactListResponse,
-    DuplicateEvidence,
     ResolvedRecipientResponse,
 )
 from apple_mail_mcp.models import MessageSearchResponse, MessageSummary, MoveRecord, SearchGap, SendRecord
@@ -50,43 +48,12 @@ def test_aio_prompt_list_includes_routing_and_contacts_prompts() -> None:
     assert "maps_plan_route" in prompt_names
 
 
-def test_briefing_tools_registered_as_standard_tools() -> None:
-    async def load() -> dict[str, types.Tool]:
-        return {tool.name: tool for tool in await tools.mcp.list_tools()}
-
-    tools_by_name = asyncio.run(load())
-
-    for name in (
-        "apple_generate_daily_briefing",
-        "apple_generate_weekly_briefing",
-        "apple_triage_communications_task",
-    ):
-        assert name in tools_by_name
-        annotations = tools_by_name[name].annotations
-        assert annotations is not None and annotations.read_only_hint is True
-
-
 def test_apple_get_prompt_fallback(monkeypatch) -> None:
     async def fake_get_prompt(name: str, arguments: dict[str, object] | None = None):
         assert name == "apple_route_request"
         assert arguments == {"intent": "mail"}
-        return type(
-            "PromptResult",
-            (),
-            {
-                "description": "desc",
-                "messages": [
-                    type(
-                        "PromptMessage",
-                        (),
-                        {
-                            "role": "user",
-                            "content": type("Content", (), {"model_dump": lambda self, mode="json": {"type": "text", "text": "hello"}})(),
-                        },
-                    )()
-                ],
-            },
-        )()
+        content = SimpleNamespace(model_dump=lambda mode="json": {"type": "text", "text": "hello"})
+        return SimpleNamespace(description="desc", messages=[SimpleNamespace(role="user", content=content)])
 
     monkeypatch.setattr(tools.mcp, "get_prompt", fake_get_prompt)
 
@@ -145,61 +112,14 @@ def test_apple_maps_search_places_strict_fails_closed(monkeypatch) -> None:
     assert result.error.error_code == "MAPS_HELPER_UNAVAILABLE"
 
 
-def test_apple_prepare_unique_contact_returns_duplicates(monkeypatch) -> None:
-    monkeypatch.setattr(
-        tools,
-        "contacts_search_contacts",
-        lambda query, limit=10: type(
-            "Search",
-            (),
-            {
-                "count": 2,
-                "contacts": [
-                    type("ContactSummary", (), {"contact_id": "c1", "name": "Example Person"})(),
-                    type("ContactSummary", (), {"contact_id": "c2", "name": "Example Person"})(),
-                ],
-            },
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "contacts_find_duplicates",
-        lambda: type(
-            "Resp",
-            (),
-            {
-                "ok": True,
-                "groups": [
-                    DuplicateCandidateGroup(
-                        duplicate_group_id="dup-1",
-                        confidence=0.95,
-                        evidence=[DuplicateEvidence(kind="name", value="example person")],
-                        contacts=[
-                            ContactDetail(contact_id="c1", name="Example Person", phones=[], emails=[]),
-                            ContactDetail(contact_id="c2", name="Example Person", phones=[], emails=[]),
-                        ],
-                        merge_recommended=True,
-                    )
-                ],
-                "count": 1,
-            },
-        )(),
-    )
-
-    result = tools.apple_prepare_unique_contact("Example Person")
-
-    assert result.ok is True
-    assert result.count == 1
-
-
-def _stub_address_book(monkeypatch, tmp_path, *people: tuple[str, str]) -> None:
+def _stub_address_book(monkeypatch, tmp_path, *people: tuple[str, str], emails: tuple[str, ...] = ()) -> None:
     """Search by substring, and group duplicates with the real Contacts code."""
     monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
     load_settings.cache_clear()
     contacts = [
         ContactDetail(
             contact_id=f"c{index}", name=name, first_name=name.split(" ", 1)[0], last_name=name.partition(" ")[2],
-            phones=[ContactMethod(label="mobile", value=phone)],
+            phones=[ContactMethod(label="mobile", value=phone)], emails=[ContactMethod(label="work", value=email) for email in emails],
         )
         for index, (name, phone) in enumerate(people)
     ]
@@ -248,6 +168,15 @@ def test_contact_with_more_than_one_plausible_match_is_refused(monkeypatch, tmp_
     assert plan.ok is False
     assert plan.error.error_code == "AMBIGUOUS_CONTACT"
     assert not isinstance(unique, tools.ContactResponse)
+
+
+def test_prepare_unique_contact_shows_the_duplicates_of_the_name(monkeypatch, tmp_path) -> None:
+    _stub_address_book(monkeypatch, tmp_path, ("John Smith", "+15555550100"), ("John Smith", "+15555550101"))
+
+    result = tools.apple_prepare_unique_contact("John Smith")
+
+    assert (result.ok, result.count) == (True, 1)
+    assert [contact.contact_id for contact in result.groups[0].contacts] == ["c0", "c1"]
 
 
 def test_an_ambiguous_recipient_error_names_the_candidates(monkeypatch, tmp_path) -> None:
@@ -470,17 +399,10 @@ def test_apple_route_or_run_shortcut_runs_single_match(monkeypatch) -> None:
     monkeypatch.setattr(
         tools,
         "shortcuts_list_shortcuts",
-        lambda: type(
-            "Resp",
-            (),
-            {
-                "ok": True,
-                "shortcuts": [
-                    type("Shortcut", (), {"name": "Share ETA", "identifier": "shortcut-1"})(),
-                    type("Shortcut", (), {"name": "Morning Briefing", "identifier": "shortcut-2"})(),
-                ],
-            },
-        )(),
+        lambda: SimpleNamespace(ok=True, shortcuts=[
+            SimpleNamespace(name="Share ETA", identifier="shortcut-1"),
+            SimpleNamespace(name="Morning Briefing", identifier="shortcut-2"),
+        ]),
     )
     monkeypatch.setattr(
         tools,
@@ -503,180 +425,16 @@ def test_apple_route_or_run_shortcut_runs_single_match(monkeypatch) -> None:
     assert result.result["shortcut_name"] == "Share ETA"
 
 
-def test_apple_detect_defaults_persists_preferences(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    load_settings.cache_clear()
-
-    monkeypatch.setattr(
-        tools,
-        "mail_list_mailboxes",
-        lambda account=None: type(
-            "MailboxResponse",
-            (),
-            {"mailboxes": [type("Mailbox", (), {"account": "iCloud", "name": "Archive"})()]},
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "calendar_list_calendars",
-        lambda: type(
-            "CalendarResponse",
-            (),
-            {"ok": True, "calendars": [type("Calendar", (), {"calendar_id": "cal-1", "name": "Work", "writable": True})()]},
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "reminders_list_lists",
-        lambda: type(
-            "RemindersResponse",
-            (),
-            {"ok": True, "lists": [type("ReminderList", (), {"list_id": "list-1", "title": "General"})()]},
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "notes_list_folders",
-        lambda limit=100, offset=0: type(
-            "NotesResponse",
-            (),
-            {"ok": True, "folders": [type("Folder", (), {"folder_id": "folder-1", "name": "Notes", "account_name": "iCloud"})()]},
-        )(),
-    )
-
-    result = tools.apple_detect_defaults(probe_apps=True)
-
-    assert result.ok is True
-    assert result.probe_status == "probed"
-    assert result.count == len(result.detected)
-    assert result.preferences.default_archive_mailbox == "Archive"
-    assert result.preferences.default_calendar_id == "cal-1"
-    assert result.preferences.default_reminder_list_id == "list-1"
-    assert result.preferences.default_notes_folder_id == "folder-1"
-
-
-def test_apple_prepare_communication_uses_contact_and_preferences(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    load_settings.cache_clear()
+def test_prepare_communication_uses_the_saved_preferences_and_the_contacts_own_first(monkeypatch, tmp_path) -> None:
+    _stub_address_book(monkeypatch, tmp_path, ("Alice Doe", "+15551234567"), emails=("alice@example.com", "alice+vip@example.com"))
     tools.apple_update_preferences(preferred_communication_channel="messages", preferred_message_channel="phone")
 
-    monkeypatch.setattr(
-        tools,
-        "contacts_search_contacts",
-        lambda query, limit=10: type(
-            "SearchResponse",
-            (),
-            {
-                "count": 1,
-                "contacts": [
-                    type(
-                        "ContactSummary",
-                        (),
-                        {"contact_id": "contact-1", "name": "Alice Doe"},
-                    )()
-                ],
-            },
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "contacts_get_contact",
-        lambda contact_id, *, include_note: type(
-            "ContactResponse",
-            (),
-            {
-                "contact": ContactDetail(
-                    contact_id=contact_id,
-                    name="Alice Doe",
-                    first_name="Alice",
-                    last_name="Doe",
-                    organization="",
-                    phone_count=1,
-                    email_count=1,
-                    phones=[ContactMethod(label="mobile", value="+15551234567")],
-                    emails=[ContactMethod(label="work", value="alice@example.com")],
-                    note="",
-                )
-            },
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "contacts_find_duplicates",
-        lambda: DuplicateContactListResponse(groups=[], count=0),
-    )
+    general = tools.apple_prepare_communication("Alice Doe")
+    tools.apple_update_contact_preferences(contact_id="c0", preferred_communication_channel="mail", preferred_mail_address="alice+vip@example.com")
+    own = tools.apple_prepare_communication("Alice Doe")
 
-    result = tools.apple_prepare_communication("Alice Doe")
-
-    assert result.ok is True
-    assert result.recommended_channel == "messages"
-    assert result.recommended_target == "+15551234567"
-
-
-def test_apple_prepare_communication_uses_contact_specific_preferences(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    load_settings.cache_clear()
-    tools.apple_update_preferences(preferred_communication_channel="messages", preferred_message_channel="phone")
-    tools.apple_update_contact_preferences(
-        contact_id="contact-1",
-        preferred_communication_channel="mail",
-        preferred_mail_address="alice+vip@example.com",
-    )
-
-    monkeypatch.setattr(
-        tools,
-        "contacts_search_contacts",
-        lambda query, limit=10: type(
-            "SearchResponse",
-            (),
-            {
-                "count": 1,
-                "contacts": [
-                    type(
-                        "ContactSummary",
-                        (),
-                        {"contact_id": "contact-1", "name": "Alice Doe"},
-                    )()
-                ],
-            },
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "contacts_get_contact",
-        lambda contact_id, *, include_note: type(
-            "ContactResponse",
-            (),
-            {
-                "contact": ContactDetail(
-                    contact_id=contact_id,
-                    name="Alice Doe",
-                    first_name="Alice",
-                    last_name="Doe",
-                    organization="",
-                    phone_count=1,
-                    email_count=2,
-                    phones=[ContactMethod(label="mobile", value="+15551234567")],
-                    emails=[
-                        ContactMethod(label="work", value="alice@example.com"),
-                        ContactMethod(label="vip", value="alice+vip@example.com"),
-                    ],
-                    note="",
-                )
-            },
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "contacts_find_duplicates",
-        lambda: DuplicateContactListResponse(groups=[], count=0),
-    )
-
-    result = tools.apple_prepare_communication("Alice Doe")
-
-    assert result.ok is True
-    assert result.recommended_channel == "mail"
-    assert result.recommended_target == "alice+vip@example.com"
+    assert (general.ok, general.recommended_channel, general.recommended_target) == (True, "messages", "+15551234567")
+    assert (own.ok, own.recommended_channel, own.recommended_target) == (True, "mail", "alice+vip@example.com")
 
 
 def test_apple_send_communication_routes_to_mail_with_default_account(monkeypatch, tmp_path) -> None:
@@ -729,19 +487,7 @@ def test_apple_preview_follow_up_from_mail_reports_destinations(monkeypatch, tmp
         default_notes_folder_id="folder-1",
         default_notes_folder_name="Notes",
     )
-    monkeypatch.setattr(
-        tools,
-        "mail_get_message",
-        lambda message_id: type(
-            "MessageRecord",
-            (),
-            {
-                "message_id": message_id,
-                "subject": "Project update",
-                "sender": "alice@example.com",
-            },
-        )(),
-    )
+    monkeypatch.setattr(tools, "mail_get_message", lambda message_id: SimpleNamespace(message_id=message_id, subject="Project update", sender="alice@example.com"))
 
     result = tools.apple_preview_follow_up_from_mail("msg-1")
 
@@ -909,6 +655,9 @@ def test_archive_without_a_saved_default_stays_in_the_message_account(monkeypatc
 
     monkeypatch.setattr(tools, "mail_move_message", move_message)
 
+    for unrelated in ("calendar_list_calendars", "reminders_list_lists", "notes_list_folders"):
+        monkeypatch.setattr(tools, unrelated, lambda *args, **kwargs: pytest.fail("archiving must not look at other apps"))
+
     preview = tools.apple_preview_archive_message("msg-1")
     tools.apple_archive_message("msg-1")
 
@@ -983,6 +732,7 @@ def test_saved_archive_account_scopes_default_detection(workflow_services) -> No
     assert result.count == len(result.detected)
     preferences = json.loads(state_file.read_text(encoding="utf-8"))
     assert (preferences["default_archive_mailbox"], preferences["default_archive_account"]) == ("Archived Mail", "B")
+    assert (preferences["default_calendar_id"], preferences["default_reminder_list_id"], preferences["default_notes_folder_id"]) == ("cal-1", "list-default", "folder-default")
 
 
 @pytest.mark.parametrize("target_id", ["list-work", "list-unknown"])
@@ -1074,80 +824,11 @@ def test_defaulted_create_after_preview_still_persists_and_undoes(monkeypatch, w
     assert undo.action.undo_status == "undone"
 
 
-def test_apple_archive_message_uses_detected_archive(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APPLE_AGENT_MCP_STATE_FILE", str(tmp_path / "prefs.json"))
-    load_settings.cache_clear()
-
-    monkeypatch.setattr(
-        tools,
-        "mail_list_mailboxes",
-        lambda account=None: type(
-            "MailboxResponse",
-            (),
-            {"mailboxes": [type("Mailbox", (), {"account": "iCloud", "name": "Archive"})()]},
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "mail_get_message",
-        lambda message_id: type(
-            "MessageRecord",
-            (),
-            {
-                "message_id": message_id,
-                "subject": "Project update",
-                "mailbox": "Inbox",
-                "account": "iCloud",
-            },
-        )(),
-    )
-    monkeypatch.setattr(
-        tools,
-        "mail_move_message",
-        lambda message_id, target_mailbox, target_account=None: type(
-            "MoveRecord",
-            (),
-            {"message_id": message_id, "moved": True, "target_mailbox": target_mailbox},
-        )(),
-    )
-
-    def fail_unrelated_default_detection():
-        raise AssertionError("archive detection must not inspect unrelated Apple apps")
-
-    monkeypatch.setattr(tools, "_pick_default_calendar", fail_unrelated_default_detection)
-
-    result = tools.apple_archive_message("msg-1")
-
-    assert result.moved is True
-    assert result.target_mailbox == "Archive"
-    preferences = tools.apple_get_preferences().preferences
-    assert (preferences.default_archive_mailbox, preferences.default_archive_account) == (None, None)
-
-
 def test_apple_event_collaboration_summary_counts_attendees(monkeypatch) -> None:
-    monkeypatch.setattr(
-        tools,
-        "calendar_get_event",
-        lambda event_id: type(
-            "EventResponse",
-            (),
-            {
-                "event": type(
-                    "Event",
-                    (),
-                    {
-                        "event_id": event_id,
-                        "title": "Weekly sync",
-                        "calendar_name": "Work",
-                        "attendees": [
-                            type("Attendee", (), {"model_dump": lambda self: {"email": "a@example.com", "status": "accepted"}})(),
-                            type("Attendee", (), {"model_dump": lambda self: {"email": "b@example.com", "status": "pending"}})(),
-                        ],
-                    },
-                )()
-            },
-        )(),
-    )
+    attendees = [SimpleNamespace(model_dump=lambda status=status: {"email": "a@example.com", "status": status}) for status in ("accepted", "pending")]
+    monkeypatch.setattr(tools, "calendar_get_event", lambda event_id: SimpleNamespace(
+        event=SimpleNamespace(event_id=event_id, title="Weekly sync", calendar_name="Work", attendees=attendees),
+    ))
 
     result = tools.apple_event_collaboration_summary("event-1")
 

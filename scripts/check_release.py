@@ -79,6 +79,16 @@ def validate_source(tag: str | None, root: Path = ROOT) -> str:
     return version
 
 
+def validate_release_files(version: str, root: Path = ROOT) -> None:
+    """The two steps after bump_version.py that are done by hand."""
+    if not re.search(rf"^## \[{re.escape(version)}\] - \d{{4}}-\d\d-\d\d$", (root / "CHANGELOG.md").read_text(), re.MULTILINE):
+        raise VersionError(f"CHANGELOG.md: no dated entry for {version}")
+    locked = dict(re.findall(r'^name = "([^"]+)"\nversion = "([^"]+)"$', (root / "uv.lock").read_text(), re.MULTILINE))
+    stale = [name for name in (_project(root / directory / "pyproject.toml")[0] for directory in PACKAGE_DIRS) if locked.get(name) != version]
+    if stale:
+        raise VersionError(f"uv.lock: run uv lock, these are not at {version}: {', '.join(stale)}")
+
+
 def validate_artifacts(version: str, dist: Path, bundles: Path, output: Path, root: Path = ROOT) -> None:
     expected_dists: set[str] = set()
     for directory in PACKAGE_DIRS:
@@ -118,6 +128,8 @@ def main() -> None:
     args = parser.parse_args()
     try:
         version = validate_source(args.tag)
+        if args.tag:
+            validate_release_files(version)
         if args.artifacts:
             validate_artifacts(version, args.dist_dir, args.bundle_dir, args.metadata_dir)
     except (VersionError, OSError, json.JSONDecodeError) as exc:

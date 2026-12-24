@@ -5,6 +5,7 @@ import subprocess
 import sys
 import sysconfig
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Barrier, Lock
 from types import SimpleNamespace
@@ -532,6 +533,9 @@ def workflow_services(monkeypatch, tmp_path):
 
     for name in ("mail_move_message", "reminders_create_reminder", "notes_create_note"):
         monkeypatch.setattr(tools, name, unexpected_write)
+    # Undo reads the item first; without a change time it goes ahead.
+    monkeypatch.setattr(tools, "reminders_get_reminder", lambda **kwargs: SimpleNamespace(reminder=SimpleNamespace(modification_date=None)))
+    monkeypatch.setattr(tools, "notes_get_note", lambda **kwargs: SimpleNamespace(note=SimpleNamespace(modified_epoch=None)))
     return state_file, responses
 
 
@@ -1457,8 +1461,9 @@ def test_follow_up_labels_a_partial_result(monkeypatch, stub_writes, follow_up_m
     assert result.partial is True
     assert getattr(result, saved) is not None
     assert getattr(result, missing) is None
-    assert f"The {missing} was not saved" in result.warnings[-1]
-    assert f"create_{saved}=false" in result.warnings[-1]
+    assert f"Saving the {missing} failed" in result.warnings[-1]
+    # The failed item may exist after all, for example after a timeout.
+    assert f"If the {missing} does not exist yet, call this tool again with create_{saved}=false" in result.warnings[-1]
 
 
 def test_complete_follow_up_is_not_partial(stub_writes, follow_up_message) -> None:
@@ -1755,3 +1760,58 @@ def test_suggestions_say_when_an_app_could_not_be_read(monkeypatch) -> None:
 
     for suggest in (tools.apple_suggest_calendars, tools.apple_suggest_mailboxes):
         assert (suggest().count, suggest().error) == (0, "macOS denied access.")
+
+
+@pytest.mark.parametrize(("query", "person"), [("Ann", "Joanna Lee"), ("Lee", "Kayleen Park"), ("Al Smith", "Alan Smith")])
+def test_part_of_a_name_never_picks_the_person_to_write_to(monkeypatch, tmp_path, query, person) -> None:
+    _stub_address_book(monkeypatch, tmp_path, (person, "+15555550100"))
+    monkeypatch.setattr(tools, "contacts_search_contacts", lambda query, limit: SimpleNamespace(contacts=[tools.contacts_get_contact("c0", False).contact], count=1))
+
+    result = tools.apple_prepare_communication(query)
+
+    assert result.ok is False
+    assert result.error.error_code == "AMBIGUOUS_CONTACT"
+    assert person in result.error.message
+
+
+def test_a_saved_number_still_matches_after_contacts_reformats_it() -> None:
+    contact = SimpleNamespace(contact_id="c0", phones=[ContactMethod(label="home", value="+1 555 555 0100"), ContactMethod(label="mobile", value="(555) 555-0199")], emails=[])
+    preferences = tools.AssistantPreferences.model_validate({"contact_preferences": {"c0": {"contact_id": "c0", "preferred_message_target": "+15555550199"}}})
+
+    assert tools._pick_message_target_from_contact(contact, preferences) == ("phone", "(555) 555-0199")
+
+
+@pytest.mark.parametrize("ask", [{"request": "back up", "shortcut_name_or_identifier": "Back Up"}, {"request": "back up"}])
+def test_two_shortcuts_with_one_name_run_only_by_identifier(monkeypatch, ask) -> None:
+    ran: list[str] = []
+    twins = [SimpleNamespace(name="Back Up", identifier="id-1"), SimpleNamespace(name="Back Up", identifier="id-2")]
+    monkeypatch.setattr(tools, "shortcuts_list_shortcuts", lambda: SimpleNamespace(ok=True, shortcuts=twins))
+    monkeypatch.setattr(tools, "shortcuts_run_shortcut", lambda shortcut_name_or_identifier, **kwargs: ran.append(shortcut_name_or_identifier) or {"ok": True})
+
+    refused = tools.apple_route_or_run_shortcut(**ask)
+
+    assert refused.error.error_code == "SHORTCUT_AMBIGUOUS"
+    assert "id-1, id-2" in refused.error.message
+    assert ran == []
+    assert tools.apple_route_or_run_shortcut("back up", shortcut_name_or_identifier="id-2").shortcut_identifier == "id-2"
+    assert ran == ["id-2"]
+
+
+@pytest.mark.parametrize("kind", ["reminder", "note"])
+@pytest.mark.parametrize(("seconds_later", "deleted"), [(1, True), (60, False)])
+def test_undo_keeps_an_item_that_was_edited_after_it_was_created(monkeypatch, stub_writes, kind, seconds_later, deleted) -> None:
+    _, calls = stub_writes
+    getattr(tools, f"apple_create_{kind}_with_defaults")(title="Plan")
+    action = tools.apple_list_recent_actions().actions[0]
+    edited = datetime.fromisoformat(action.created_at) + timedelta(seconds=seconds_later)
+    changed = {"modification_date": edited.isoformat().replace("+00:00", "Z")} if kind == "reminder" else {"modified_epoch": int(edited.timestamp())}
+    monkeypatch.setattr(tools, f"{kind}s_get_{kind}", lambda **kwargs: SimpleNamespace(**{kind: SimpleNamespace(**changed)}))
+    monkeypatch.setattr(tools, f"{kind}s_delete_{kind}", _counted(calls, "delete", lambda **kwargs: SimpleNamespace(deleted=True)))
+
+    result = tools.apple_undo_action(action.action_id)
+
+    assert result.ok is deleted
+    assert ("delete" in calls) is deleted
+    if not deleted:
+        assert result.error.error_code == "ITEM_CHANGED"
+        assert tools.apple_list_recent_actions().actions[0].undo_status == "available"

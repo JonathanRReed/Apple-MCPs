@@ -31,7 +31,7 @@ Set `APPLE_FILES_MCP_SAFETY_MODE`:
 
 - `safe_readonly`, list, search, read UTF-8 text files, and read tags
 - `safe_manage`, the default, also create folders, move, rename, tag, reveal in Finder, and open ordinary files and folders
-- `full_access`, also replace text, delete files or empty folders, and open things that run
+- `full_access`, also replace text, delete files or empty folders permanently (`files_delete_path` does not use the Trash), and open things that run
 
 ## Folders, limits, and editing
 

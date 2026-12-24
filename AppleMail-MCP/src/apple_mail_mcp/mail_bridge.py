@@ -649,19 +649,23 @@ class AppleMailBridge:
         normalized_cc = validate_recipients(cc, field_name="cc")
         normalized_bcc = validate_recipients(bcc, field_name="bcc")
         normalized_from = validate_sender_account(from_account)
-        raw = self._run_script(
-            "compose_draft.applescript",
-            [
-                LIST_SEPARATOR.join(normalized_to),
-                LIST_SEPARATOR.join(normalized_cc),
-                LIST_SEPARATOR.join(normalized_bcc),
-                subject,
-                body,
-                LIST_SEPARATOR.join(attachments or []),
-                "true" if visible else "false",
-                normalized_from or "",
-            ],
-        )
+        try:
+            raw = self._run_script(
+                "compose_draft.applescript",
+                [
+                    LIST_SEPARATOR.join(normalized_to),
+                    LIST_SEPARATOR.join(normalized_cc),
+                    LIST_SEPARATOR.join(normalized_bcc),
+                    subject,
+                    body,
+                    LIST_SEPARATOR.join(attachments or []),
+                    "true" if visible else "false",
+                    normalized_from or "",
+                ],
+            )
+        except MailScriptTimeoutError as exc:
+            exc.suggestion = DRAFT_TIMEOUT_SUGGESTION
+            raise
         rows = _split_records(raw)
         if not rows or len(rows[0]) < 2:
             raise MailBridgeError("Draft payload was incomplete.")

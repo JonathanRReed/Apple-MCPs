@@ -12,11 +12,11 @@ uv sync --all-packages
 python3 scripts/check_release.py --tag vX.Y.Z
 ```
 
-Commit, then push tag `vX.Y.Z` to trigger `.github/workflows/release.yml`.
+`scripts/check_release.py --tag` also fails when the `CHANGELOG.md` entry has no date or `uv.lock` is out of date. Commit, then push tag `vX.Y.Z` to trigger `.github/workflows/release.yml`.
 
 ## 1. Automated publication
 
-The release workflow runs in this order: build distributions and `.mcpb` bundles (with `bundle_smoke.py` and `SHA256SUMS`), attest every release asset, publish `apple-mcp-common`, publish the ten app packages, publish `apple-tools-mcp`, create the GitHub release, and publish all 11 records to the MCP Registry. Because `publish-common` depends on `attest-release-assets`, nothing is published to PyPI or GitHub if attestation fails.
+The release workflow runs in this order: build distributions and `.mcpb` bundles (with `bundle_smoke.py` and `SHA256SUMS`), attest every release asset, publish `apple-mcp-common`, publish the ten app packages, publish `apple-tools-mcp`, create the GitHub release, and publish all 11 records to the MCP Registry. Because `publish-common` depends on `attest-release-assets`, nothing is published to PyPI or GitHub if attestation fails. After a release that published only partly, use "Re-run failed jobs" in GitHub Actions, never "Re-run all jobs".
 
 ### Post-release verification
 
@@ -33,7 +33,7 @@ The same command verifies wheels, sdists, `*.server.json` records, and `SHA256SU
 
 ## 2. Manual recovery
 
-Use this only if `publish-registry` fails after PyPI and the GitHub release have succeeded. Download the `*.server.json` files from that GitHub release into `release-metadata/` without regenerating or editing them, because their URLs and hashes match the attached bundles.
+Use this only if `publish-registry` fails after PyPI and the GitHub release have succeeded. The `publish-registry` job cannot be re-run after it has published some entries, because the workflow pins `mcp-publisher` 1.8.23 (`--skip-existing` was added in 1.8.27); use the manual loop below instead. Download the `*.server.json` files from that GitHub release into `release-metadata/` without regenerating or editing them, because their URLs and hashes match the attached bundles.
 
 Install `mcp-publisher` (`brew install mcp-publisher` or grab a release binary from `modelcontextprotocol/registry`), sign in with the GitHub account that owns `JonathanRReed`, validate all 11 files, then publish them:
 

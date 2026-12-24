@@ -48,7 +48,7 @@ on find_folder_info(targetFolderId)
 		set accountId to ""
 		set accountName to ""
 		try
-			set parentAccount to container of fld
+			set parentAccount to my owning_account(fld)
 			set accountId to my safe_text(id of parentAccount)
 			set accountName to my safe_text(name of parentAccount)
 		end try
@@ -56,6 +56,17 @@ on find_folder_info(targetFolderId)
 	end tell
 	return missing value
 end find_folder_info
+
+on owning_account(fld)
+	-- A nested folder's container is another folder, not the account.
+	tell application "Notes"
+		set holder to container of fld
+		repeat while class of holder is folder
+			set holder to container of holder
+		end repeat
+		return holder
+	end tell
+end owning_account
 
 on note_info(noteRef)
 	tell application "Notes"
@@ -65,7 +76,7 @@ on note_info(noteRef)
 		set folderId to my safe_text(id of parentFolder)
 		set folderName to my safe_text(name of parentFolder)
 		try
-			set parentAccount to container of parentFolder
+			set parentAccount to my owning_account(parentFolder)
 			set accountId to my safe_text(id of parentAccount)
 			set accountName to my safe_text(name of parentAccount)
 		end try

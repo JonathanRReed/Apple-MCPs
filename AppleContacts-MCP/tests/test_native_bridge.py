@@ -191,3 +191,13 @@ def test_permission_guide_matches_applescript_backend(monkeypatch):
     assert guide['backend'] == 'applescript'
     assert 'helper_name' not in guide
     assert 'Automation' in ' '.join(guide['steps'])
+
+
+@pytest.mark.parametrize("script", ["create_contact.applescript", "update_contact.applescript", "delete_contact.applescript"])
+def test_a_write_that_timed_out_is_never_called_safe_to_retry(tmp_path, monkeypatch, script):
+    bridge = _slow_bridge(tmp_path, monkeypatch, native=True)
+    with pytest.raises(ContactsBridgeError) as error:
+        bridge._run_script(script)
+    assert error.value.error_code == "HELPER_TIMEOUT"
+    assert "outcome is unknown" in error.value.message
+    assert "Look the contact up before retrying" in error.value.suggestion

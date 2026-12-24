@@ -750,14 +750,19 @@ def mail_archive_thread_tool(
         )
     affected: list[str] = []
     for item in page:
-        result = mail_move_message_tool(
-            bridge,
-            settings,
-            message_id=item.message_id,
-            target_mailbox=archive_mailbox,
-            target_account=archive_account,
-            confirm=False,
-        )
+        try:
+            result = mail_move_message_tool(
+                bridge,
+                settings,
+                message_id=item.message_id,
+                target_mailbox=archive_mailbox,
+                target_account=archive_account,
+                confirm=False,
+            )
+        except MailBridgeError as exc:
+            if not affected:
+                raise
+            raise MailBridgeError(f"{exc} Before that, {len(affected)} of the {len(page)} messages moved to {archive_mailbox}.", exc.suggestion, code=exc.code) from exc
         if result.moved:
             affected.append(result.message_id)
     return ThreadMutationRecord(

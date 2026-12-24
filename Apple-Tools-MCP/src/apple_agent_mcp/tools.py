@@ -99,7 +99,7 @@ from apple_calendar_mcp.tools import (
     calendar_permission_guide as standalone_calendar_permission_guide,
 )
 from apple_calendar_mcp.tools import mcp as calendar_server
-from apple_contacts_mcp.contacts_bridge import describe_candidates
+from apple_contacts_mcp.contacts_bridge import ContactsBridgeError, describe_candidates, refuse_partial_name
 from apple_contacts_mcp.models import ContactMethod, ContactResponse, CreateContactResponse, DeleteContactResponse, DuplicateContactListResponse
 from apple_contacts_mcp.models import ErrorResponse as ContactsErrorResponse
 from apple_contacts_mcp.tools import (
@@ -276,6 +276,7 @@ from apple_maps_mcp.tools import mcp as maps_server
 from apple_mcp_common.confirmation import ConfirmationError
 from apple_mcp_common.discovery import ToolSearchMetadata, install_search_first_discovery
 from apple_mcp_common.lazy_tools import LazyTool
+from apple_mcp_common.phone_matching import same_email, same_phone
 from apple_mcp_common.prompt_tools import render_messages
 from apple_mcp_common.runtime import client_answers_forms, mcp_log_level, notify_resource_updated, notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import untrusted_content_note
@@ -936,11 +937,12 @@ def _pick_message_target_from_contact(contact: Any, preferences: AssistantPrefer
     preferred_message_channel = contact_preference.preferred_message_channel if contact_preference is not None else preferences.preferred_message_channel
     preferred_message_target = contact_preference.preferred_message_target if contact_preference is not None else None
     if preferred_message_target:
+        # Contacts may have reformatted the number since it was saved here.
         for phone in getattr(contact, "phones", []):
-            if phone.value == preferred_message_target:
+            if same_phone(phone.value, preferred_message_target):
                 return "phone", phone.value
         for email in getattr(contact, "emails", []):
-            if email.value == preferred_message_target:
+            if same_email(email.value, preferred_message_target):
                 return "email", email.value
     if preferred_message_channel == "email" and getattr(contact, "emails", []):
         return "email", contact.emails[0].value
@@ -1144,6 +1146,10 @@ def _resolve_contact_for_communication(recipient: str) -> tuple[Any | None, Appl
             describe_candidates(recipient, search_result.contacts),
             "Call contacts_search_contacts first, then use a specific contact.",
         )
+    try:
+        refuse_partial_name(recipient, search_result.contacts[0])
+    except ContactsBridgeError as exc:
+        return None, _apple_error_response(exc.error_code, exc.message, exc.suggestion)
     detail = contacts_get_contact(search_result.contacts[0].contact_id, include_note=False)
     if isinstance(detail, ContactsErrorResponse):
         return None, _apple_error_response(detail.error.error_code, detail.error.message, detail.error.suggestion)
@@ -2282,6 +2288,32 @@ def apple_list_recent_actions(limit: Annotated[int | str, Field(description="Max
         return _apple_error_response("INVALID_INPUT", str(exc), "Provide a positive integer limit.")
 
 
+def _changed_since_created(action: AssistantActionRecord) -> AppleErrorResponse | None:
+    """Refuse to undo a reminder or note that was edited after this server created it.
+
+    Undo deletes the item, so it would delete those edits too. When the item
+    can't be read, the delete itself reports why.
+    """
+    changed_at: float | None = None
+    item, reader = ("reminder", "reminders_get_reminder") if action.undo_tool == "reminders_delete_reminder" else ("note", "notes_get_note")
+    if action.undo_tool == "reminders_delete_reminder":
+        reminder = reminders_get_reminder(**(action.undo_arguments or {}))
+        if not isinstance(reminder, RemindersErrorResponse) and reminder.reminder.modification_date:
+            changed_at = datetime.fromisoformat(reminder.reminder.modification_date).timestamp()
+    elif action.undo_tool == "notes_delete_note":
+        note = notes_get_note(**(action.undo_arguments or {}))
+        if not isinstance(note, NotesErrorResponse) and note.note.modified_epoch:
+            changed_at = note.note.modified_epoch
+    # The app's own save lands within a moment of the record, so allow a few seconds.
+    if changed_at is None or changed_at <= datetime.fromisoformat(action.created_at).timestamp() + 5:
+        return None
+    return _apple_error_response(
+        "ITEM_CHANGED",
+        f"The {item} was edited after it was created, and undoing would delete those edits too. Nothing was deleted.",
+        f"Read it with {reader} and tell the user what it holds now. If they still want it gone, use {action.undo_tool}.",
+    )
+
+
 @mcp.tool(
     title="Apple Undo Action",
     description="Undo a recent Apple-Tools action when the underlying standalone MCPs support a reliable reversal.",
@@ -2318,6 +2350,9 @@ def apple_undo_action(action_id: Annotated[str, Field(description="action_id fro
                 "Pick a different action id.",
             )
 
+        changed = _changed_since_created(action)
+        if changed is not None:
+            return changed
         if action.undo_tool == "reminders_delete_reminder":
             undo_result = reminders_delete_reminder(**action.undo_arguments)
             if isinstance(undo_result, RemindersErrorResponse):
@@ -2504,13 +2539,14 @@ def apple_capture_follow_up_from_mail(
                 if isinstance(note_result, NoteWithWarningsResponse):
                     warnings.extend(note_result.warnings)
 
-        problems = [f"The {item} was not saved: {error.message}" for item, error in failures.items()]
+        problems = [f"Saving the {item} failed: {error.message}" for item, error in failures.items()]
         steps = list(dict.fromkeys(error.suggestion for error in failures.values() if error.suggestion))
         if reminder_payload is None and note_payload is None:
             return _apple_error_response("FOLLOW_UP_NOT_SAVED", " ".join(problems), " ".join(steps) or "Fix the problem above, then try again.")
         if failures:
-            saved = "note" if reminder_payload is None else "reminder"
-            retry = f"The {saved} was saved. To retry without saving it twice, call this tool again with create_{saved}=false."
+            saved, failed = ("note", "reminder") if reminder_payload is None else ("reminder", "note")
+            # A save that failed or timed out part way can still have left the item behind.
+            retry = f"The {saved} was saved. If the {failed} does not exist yet, call this tool again with create_{saved}=false to save only the {failed}."
             warnings.append(" ".join([*problems, *steps, retry]))
 
         return MailFollowupResponse(
@@ -2660,17 +2696,11 @@ def apple_route_or_run_shortcut(
     if isinstance(shortcut_response, ShortcutsErrorResponse):
         return _apple_error_response(shortcut_response.error.error_code, shortcut_response.error.message, shortcut_response.error.suggestion)
 
-    chosen = None
     if shortcut_name_or_identifier:
-        chosen = next(
-            (
-                item
-                for item in shortcut_response.shortcuts
-                if item.name == shortcut_name_or_identifier or item.identifier == shortcut_name_or_identifier
-            ),
-            None,
-        )
-        if chosen is None:
+        matches = [item for item in shortcut_response.shortcuts if item.identifier == shortcut_name_or_identifier] or [
+            item for item in shortcut_response.shortcuts if item.name == shortcut_name_or_identifier
+        ]
+        if not matches:
             return _apple_error_response("SHORTCUT_NOT_FOUND", f"Shortcut '{shortcut_name_or_identifier}' was not found.", "Call apple_list_shortcuts_for_capability first.")
         reason = "User explicitly named the shortcut."
     else:
@@ -2681,8 +2711,15 @@ def apple_route_or_run_shortcut(
                 "Could not choose a single shortcut confidently for this request.",
                 "Call apple_list_shortcuts_for_capability to inspect likely shortcuts first.",
             )
-        chosen = next(item for item in shortcut_response.shortcuts if item.name == suggestions[0])
+        matches = [item for item in shortcut_response.shortcuts if item.name == suggestions[0]]
         reason = "Shortcut routing matched a single likely shortcut."
+    if len(matches) > 1:
+        return _apple_error_response(
+            "SHORTCUT_AMBIGUOUS",
+            f"{len(matches)} shortcuts are called '{matches[0].name}': {', '.join(item.identifier or 'no identifier' for item in matches)}.",
+            "Ask the user which one they mean, then pass its identifier as shortcut_name_or_identifier.",
+        )
+    chosen = matches[0]
 
     if dry_run:
         return ShortcutRouteResponse(

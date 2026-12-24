@@ -38,7 +38,7 @@ Set `APPLE_NOTES_MCP_SAFETY_MODE`:
 - Set `APPLE_NOTES_MCP_ALLOWED_ACCOUNTS` and `APPLE_NOTES_MCP_ALLOWED_FOLDERS` to limit lists, searches, recent notes, and writes. When you pass both an account and a folder, the folder must belong to that account.
 - Pass `include_images=false` on `notes_get_note` to omit embedded image data from `body_html`, and pass `text_limit` on list and search tools to cap returned plaintext.
 - Appending to, renaming, or tagging a note stops with `NOTE_BODY_UNREADABLE` if Notes does not return its text, so nothing is overwritten.
-- AppleScript calls stop after `APPLE_NOTES_MCP_SCRIPT_TIMEOUT_SECONDS` (default 60, minimum 5). If `notes_create_note` times out (`NOTE_CREATE_STATUS_UNKNOWN`), list the target folder before creating again because Notes may still have saved it.
+- AppleScript calls stop after `APPLE_NOTES_MCP_SCRIPT_TIMEOUT_SECONDS` (default 60; values below 5 are ignored and use the default). If `notes_create_note` times out (`NOTE_CREATE_STATUS_UNKNOWN`), list the target folder before creating again because Notes may still have saved it.
 
 ## Links
 

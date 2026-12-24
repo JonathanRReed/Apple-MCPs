@@ -70,6 +70,22 @@ def test_zip_workouts(export, monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(("names", "works"), [
+    (["exportar.xml", "export_cda.xml"], True),
+    (["\u5bfc\u51fa.xml"], True),
+    (["export.xml", "notes.xml"], True),
+    (["one.xml", "two.xml"], False),
+    (["export_cda.xml"], False),
+])
+def test_zip_from_an_iphone_in_another_language(export, monkeypatch, names, works):
+    path = export.with_suffix(".zip")
+    with ZipFile(path, "w") as archive:
+        for name in names:
+            archive.writestr(f"apple_health_export/{name}", export.read_bytes())
+    monkeypatch.setenv("APPLE_HEALTH_EXPORT", str(path))
+    assert query("workouts").get("matched") == (2 if works else None)
+
+
 def test_local_dates_and_legacy_distance():
     assert query("workouts", start_date="2026-05-09", end_date="2026-05-09")["matched"] == 1
     assert query("workouts", end_date="2026-05-08")["items"][0]["totalDistance"] == "1"

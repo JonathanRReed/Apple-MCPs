@@ -15,16 +15,21 @@ Most people only need to restart their AI app to update. Existing settings keep 
 **Updating**
 
 - Plain `uvx` picks up the new release on its own once PyPI's ten-minute cache expires, so restarting your AI app is enough.
+- Pinning a 1.3.0 package such as `apple-tools-mcp@1.3.0` (or a standalone server such as `apple-mcp-mail@1.3.0`) does not freeze its parts, because 1.3.0 packages accept any 1.x sibling (`apple-mcp-common` and the app packages) and can still pick up 1.4.0 parts. From 1.4.0 on, a pin is exact.
 - The Maps helper rebuilds once, and it holds no privacy permission. No other Swift helper changed, so macOS should not ask for permissions again.
 
 **Calls that are now refused**
 
 - Misspelled or unknown arguments now return `UNKNOWN_ARGUMENT` and run nothing, where before they were ignored. Extra fields added by n8n and Cursor (`sessionId`, `action`, `chatInput`, `toolCallId`, and `random_string`) are still ignored.
 - Below `full_access`, `files_open_path` now also refuses link files (`.webloc`, `.url`), disk images, configuration profiles, screen savers, and Python files.
-- `mail_search_messages` returns `MAILBOX_NOT_FOUND` for an unknown `mailbox`, where it used to return nothing.
+- `mail_search_messages` returns `MESSAGE_SEARCH_FAILED` (with `MAILBOX_NOT_FOUND` in the message) for an unknown `mailbox`, where it used to return nothing.
 - `messages_search_messages` returns `INVALID_SENDER` when given a person's name as `sender`.
+- A name that only matches part of a contact's name ("Ann" when the only match is Joanna) no longer picks a recipient. The error names the closest match, and whole words such as a first name alone still work.
 - `files_read_text_file` refuses PDFs and other binary files with `NOT_TEXT`.
 - Appending to, renaming, or tagging a note stops with `NOTE_BODY_UNREADABLE` when Notes returns no text. Before, the note's text could be overwritten.
+- `notes_append_to_note` returns `NOTE_CHANGED` when the note was edited while the text was being added.
+- `apple_route_or_run_shortcut` returns `SHORTCUT_AMBIGUOUS` when two shortcuts share the name. Pass the identifier.
+- `apple_undo_action` returns `ITEM_CHANGED` when the reminder or note was edited after it was created.
 - `apple_capture_follow_up_from_mail` fails, or returns `partial: true`, when an item is not saved. It used to report success.
 
 **A setting that now allows more**
@@ -98,16 +103,22 @@ Most people only need to restart their AI app to update. Existing settings keep 
 
 - Reminders uses your Mac's time zone for dates without an offset, explains invalid priorities, and notes when a full list may hide open reminders.
 - Contacts no longer groups unrelated non-Latin names as duplicates, matches exact full names when others share a first name, and matches names in any order and without accents.
+- A saved phone number for a contact still matches after Contacts reformats it.
 - Messages matches phone numbers however they are written.
 - Calendar reports unreadable calendars in `unread_calendars`.
 - Files matches accented names with or without accents, reads real Finder tags, and finishes searches in large folders.
+- Changing a note in a nested folder no longer reports the parent folder as the account (with an account allow-list, that made a saved change look refused).
+- Appending to a note whose title contains `&` or `<` no longer adds the title again.
 - Mail preserves backslashes such as `C:\new`, deduplicates messages across Gmail labels (with rare exceptions), and notes in `mail_get_thread` when newer messages or sent replies are left out. Archive previews refuse what archiving would refuse.
+- Archiving a thread that stops part way says how many messages moved.
+- A contact change, new draft, or shortcut that times out now says it may already have happened.
+- Health exports whose main file has a translated name can be read.
 - Maps transit requests no longer always fail and report `ROUTE_NOT_FOUND` or `DIRECTIONS_FAILED` in place of raw errors.
 
 ### Security
 
 - Opening disk images, configuration profiles, screen savers, Python files, and link files (`.webloc`, `.url`) below `full_access` is now refused.
-- Mail and Messages confirmation covers each attachment's path, size, and contents, rechecking right before sending and returning `CONFIRMATION_CHANGED` if anything changed.
+- Mail and Messages confirmation covers each local attachment's path, size, and contents, rechecking right before sending and returning `CONFIRMATION_CHANGED` if anything changed. This does not apply to forwards, whose confirmation lists only the names of the original message's attachments.
 - `system_read_preference_domain` hides values whose keys look like secrets and reports `redacted_count`.
 - Mail stops logging subjects, message IDs, and mailbox names, and recognizes disguised Outbox and Trash names (except ones using combining characters).
 - Release publishing waits until every release asset is attested.

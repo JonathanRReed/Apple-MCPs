@@ -321,3 +321,37 @@ def test_a_note_with_attachments_is_not_rewritten_however_they_were_read(monkeyp
         bridge.update_note("note-1", title="Renamed")
     assert refused.value.error_code == "NOTE_HAS_ATTACHMENTS"
     assert "update_note.applescript" not in scripts
+
+
+def test_append_stops_when_the_note_was_edited_in_between(monkeypatch) -> None:
+    bridge = AppleNotesBridge(Path("/tmp/scripts"))
+    bodies = iter(["<div>Packing list</div><div>socks</div>", "<div>Packing list</div><div>socks</div><div>typed just now</div>"])
+    writes: list[str] = []
+
+    def fake_run_script(script_name: str, *args: str) -> dict[str, object]:
+        if script_name == "update_note.applescript":
+            writes.append(script_name)
+        return {"found": True, "note": _note_payload("note-1", "Packing list") | {"body_html": next(bodies), "attachments": []}}
+
+    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+    with pytest.raises(NotesBridgeError) as error:
+        bridge.append_to_note("note-1", "<div>new</div>")
+
+    assert error.value.error_code == "NOTE_CHANGED"
+    assert writes == []
+
+
+def test_a_title_with_an_ampersand_is_not_added_again(monkeypatch) -> None:
+    body = "<div>AT&amp;T bill</div><div>socks</div>"
+    bridge, writes = _bridge_with_note(monkeypatch, title="AT&T bill", body_html=body, plaintext="AT&T bill\nsocks", body_read_failed=False)
+
+    bridge.append_to_note("note-1", "<div>new</div>")
+
+    assert writes[0][2] == body + "<div>new</div>"
+
+
+def test_update_script_climbs_nested_folders_to_the_account() -> None:
+    source = (Path(__file__).resolve().parents[1] / "src/apple_notes_mcp/applescripts/update_note.applescript").read_text()
+
+    assert "repeat while class of holder is folder" in source
+    assert source.count("my owning_account(") == 2

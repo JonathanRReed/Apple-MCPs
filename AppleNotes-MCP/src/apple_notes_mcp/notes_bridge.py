@@ -7,6 +7,7 @@ import time
 from datetime import datetime
 from functools import lru_cache
 from html import escape as html_escape
+from html import unescape as html_unescape
 from pathlib import Path
 
 from apple_mcp_common.apple_events import classify_apple_event_error
@@ -136,7 +137,9 @@ class AppleNotesBridge:
         body_html: str | None = None,
         folder_id: str | None = None,
         tags: list[str] | None = None,
+        built_from: NoteDetail | None = None,
     ) -> NoteDetail:
+        """Change a note. built_from is the read that body_html was made from: the note must still match it."""
         current = None
         if title is not None or body_html is not None or tags:
             current = self.get_note(note_id)
@@ -148,6 +151,12 @@ class AppleNotesBridge:
                 )
             if not body_html:
                 self._require_readable_body(current)
+            if built_from is not None and (current.title, current.body_html, current.plaintext) != (built_from.title, built_from.body_html, built_from.plaintext):
+                raise NotesBridgeError(
+                    "NOTE_CHANGED",
+                    "The note was edited while this change was being prepared. Nothing was saved, so that edit is safe.",
+                    "Try again once nobody is typing in the note.",
+                )
         prepared_body_html = body_html
         if title is not None:
             body_source = body_html
@@ -179,7 +188,7 @@ class AppleNotesBridge:
         self._require_readable_body(current)
         existing_html = current.body_html or self._html_from_plaintext(current.plaintext)
         combined_html = existing_html + body_html
-        return self.update_note(note_id, title=current.title, body_html=combined_html)
+        return self.update_note(note_id, title=current.title, body_html=combined_html, built_from=current)
 
     def _require_readable_body(self, note: NoteDetail) -> None:
         if note.body_read_failed:
@@ -421,7 +430,7 @@ class AppleNotesBridge:
             if stripped:
                 first_visible_line = stripped
                 break
-        if first_visible_line == normalized_title:
+        if html_unescape(first_visible_line) == normalized_title:
             return body_html
         title_block = f"<div>{html_escape(normalized_title)}</div>"
         if not body_html:

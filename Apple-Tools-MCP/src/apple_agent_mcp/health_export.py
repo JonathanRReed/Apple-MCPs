@@ -69,7 +69,9 @@ def _open_export(path: Path):
         raise ValueError
     if path.suffix.lower() == ".zip":
         with zipfile.ZipFile(path) as archive:
-            matches = [entry for entry in archive.infolist() if entry.filename.rsplit("/", 1)[-1] == "export.xml"]
+            found = {entry: entry.filename.rsplit("/", 1)[-1] for entry in archive.infolist() if entry.filename.endswith(".xml")}
+            # iPhones in other languages translate the name, for example to exportar.xml.
+            matches = [entry for entry, name in found.items() if name == "export.xml"] or [entry for entry, name in found.items() if not name.endswith("_cda.xml")]
             if len(matches) != 1:
                 raise ValueError
             with archive.open(matches[0]) as stream:

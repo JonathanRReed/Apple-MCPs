@@ -68,6 +68,8 @@ def test_normalize_handle_lowercases_emails_and_keeps_phone_digits() -> None:
     assert normalize_handle(" Ana@Example.com ") == "ana@example.com"
     assert normalize_handle("+1 (212) 555-1234") == "+12125551234"
     assert normalize_handle("(212) 555-1234") == "2125551234"
+    assert normalize_handle("+1 415 555 0100 x12") == "+14155550100;ext=12"
+    assert normalize_handle("urn:biz:1234567-abcd") is None
     assert normalize_handle("") is None
     assert normalize_handle(None) is None
     assert normalize_handle("---") is None
@@ -227,11 +229,6 @@ def test_wrappers_skip_contacts_entirely_when_nothing_needs_a_name(monkeypatch) 
 
     assert tools.messages_list_conversations().contact_names_status == "ok"
     assert contacts.calls == []
-
-
-def test_normalize_handle_keeps_extensions_and_skips_non_phone_handles() -> None:
-    assert normalize_handle("+1 415 555 0100 x12") == "+14155550100;ext=12"
-    assert normalize_handle("urn:biz:1234567-abcd") is None
 
 
 def test_resolver_caps_one_lookup_and_does_not_cache_the_overflow(monkeypatch) -> None:

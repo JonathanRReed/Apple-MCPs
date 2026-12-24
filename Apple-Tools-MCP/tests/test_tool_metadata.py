@@ -41,10 +41,6 @@ def _list(server) -> list[types.Tool]:
 ALL_TOOLS = [(domain, tool) for domain, server in _all_servers().items() for tool in _list(server)]
 
 
-def _id(item: tuple[str, types.Tool]) -> str:
-    return f"{item[0]}:{item[1].name}"
-
-
 def test_every_delegated_tool_matches_its_standalone_metadata() -> None:
     standalone = {tool.name: tool for domain, server in unified.STANDALONE_SERVERS.items() for tool in _list(server)}
     delegated = [tool for tool in _list(unified.mcp) if tool.name in standalone and tool.name not in DISCOVERY_TOOLS]
@@ -64,37 +60,40 @@ def test_every_delegated_tool_matches_its_standalone_metadata() -> None:
         assert "Delegated Apple domain tool" not in (tool.description or "")
 
 
-@pytest.mark.parametrize("item", ALL_TOOLS, ids=[_id(item) for item in ALL_TOOLS])
-def test_annotations_follow_spec_rules(item: tuple[str, types.Tool]) -> None:
-    _domain, tool = item
+def _annotation_problems(tool: types.Tool) -> list[str]:
     annotations = tool.annotations
-    assert annotations is not None, tool.name
-    assert tool.title, tool.name
-    assert tool.description, tool.name
-    # Spec defaults openWorldHint to true and destructiveHint to true; say it explicitly.
-    assert annotations.open_world_hint is not None, tool.name
+    if annotations is None or not tool.title or not tool.description:
+        return ["needs annotations, a title and a description"]
+    read_only, destructive, open_world = annotations.read_only_hint, annotations.destructive_hint, annotations.open_world_hint
     tokens = tool.name.split("_")
-    if annotations.read_only_hint:
-        assert annotations.destructive_hint is None, f"{tool.name}: destructiveHint is meaningless when read-only"
-    else:
-        assert annotations.destructive_hint is not None, tool.name
+    # Spec defaults openWorldHint to true and destructiveHint to true; say it explicitly.
+    rules = [
+        (open_world is not None, "openWorldHint is not set"),
+        (not read_only or destructive is None, "destructiveHint is meaningless when read-only"),
+        (read_only or destructive is not None, "destructiveHint is not set"),
+    ]
     if "preview" in tokens:
-        assert annotations.read_only_hint is True, tool.name
-        return
-    if DESTRUCTIVE_ACTIONS.intersection(tokens):
-        assert not annotations.read_only_hint, tool.name
-        assert annotations.destructive_hint is True, tool.name
-    if OPEN_WORLD_ACTIONS.intersection(tokens):
-        assert annotations.open_world_hint is True, tool.name
-    if len(tokens) > 1 and tokens[1] in READ_ONLY_ACTIONS:
-        assert annotations.read_only_hint is True, tool.name
+        rules.append((read_only is True, "a preview is read-only"))
+    else:
+        rules += [
+            (not DESTRUCTIVE_ACTIONS.intersection(tokens) or (not read_only and destructive is True), "the name says destructive"),
+            (not OPEN_WORLD_ACTIONS.intersection(tokens) or open_world is True, "the name says open world"),
+            (len(tokens) == 1 or tokens[1] not in READ_ONLY_ACTIONS or read_only is True, "the name says read-only"),
+        ]
+    return [problem for kept, problem in rules if not kept]
 
 
-@pytest.mark.parametrize("item", ALL_TOOLS, ids=[_id(item) for item in ALL_TOOLS])
-def test_every_parameter_is_described(item: tuple[str, types.Tool]) -> None:
-    _domain, tool = item
-    undescribed = [name for name, schema in tool.input_schema.get("properties", {}).items() if not schema.get("description")]
-    assert undescribed == [], tool.name
+def test_annotations_follow_spec_rules() -> None:
+    assert [f"{domain}:{tool.name}: {problem}" for domain, tool in ALL_TOOLS for problem in _annotation_problems(tool)] == []
+
+
+def test_every_parameter_is_described() -> None:
+    assert [
+        f"{domain}:{tool.name}: {name}"
+        for domain, tool in ALL_TOOLS
+        for name, schema in tool.input_schema.get("properties", {}).items()
+        if not schema.get("description")
+    ] == []
 
 
 def test_tools_that_save_preferences_are_not_read_only() -> None:

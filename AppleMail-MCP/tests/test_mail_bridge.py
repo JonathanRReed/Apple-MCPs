@@ -756,10 +756,11 @@ def test_get_message_lists_attachment_types_and_sizes(monkeypatch) -> None:
         return [(item.name, item.mime_type, item.size_bytes) for item in mail_get_message(MESSAGE_ID, bridge=bridge).attachments]
 
     assert attachments("a.pdf\x1d\x1db.png", "application/pdf\x1dtext/plain\x1d", "12\x1d3\x1d4.5E+3") == [
-        ("a.pdf", "application/pdf", 12), ("b.png", None, 4500),
+        ("a.pdf", "application/pdf", 12), ("b.png", "image/png", 4500),
     ]
-    # Mail can fail to give the types while it still gives the names.
-    assert attachments("a.pdf\x1db.png", "", "") == [("a.pdf", None, None), ("b.png", None, None)]
+    # Mail's own type wins, and without one the file name decides.
+    assert attachments("a.pdf", "application/octet-stream", "") == [("a.pdf", "application/octet-stream", None)]
+    assert attachments("A.PDF\x1db.tar.gz\x1dc", "", "") == [("A.PDF", "application/pdf", None), ("b.tar.gz", None, None), ("c", None, None)]
 
 
 @pytest.mark.parametrize("arguments, sent, reported", [

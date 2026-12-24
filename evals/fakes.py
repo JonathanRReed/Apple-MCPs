@@ -171,6 +171,11 @@ class FakeMac:
     def mail_list_mailboxes(self, account: str = "") -> str:
         return RECORD.join(FIELD.join((name, box)) for name in self.w["accounts"] if account in ("", name) for box in self.w["mailboxes"])
 
+    def messages_in(self, account: str, mailbox: str) -> list[dict]:
+        """Newest first. A search script with another output shape only needs its own handler on top of this."""
+        found = [m for m in self.w["mail"] if m["account"] == account and mailbox.lower() in ("*", m["mailbox"].lower())]
+        return sorted(found, key=lambda m: m["date"], reverse=True)
+
     def mail_search_messages(self, query: str, mailbox: str, unread: str, limit: str, account: str, *newer: str) -> str:
         """Subject and sender only, inboxes unless a mailbox is named. Newer scripts take more filters and read every account."""
         _seconds, sender, recipient, since, before = newer or ("", "", "", "", "")
@@ -183,7 +188,7 @@ class FakeMac:
         def keep(m: dict) -> bool:
             received = when(m["date"]).timestamp()
             return (
-                ((newer and mailbox == "*") or m["mailbox"].lower() == (mailbox or "INBOX").lower()) and query in (m["subject"] if limit == "all" else f"{m['subject']}\n{m['sender']}").lower()
+                query in (m["subject"] if limit == "all" else f"{m['subject']}\n{m['sender']}").lower()
                 and not (unread == "true" and m["read"]) and sender.lower() in m["sender"].lower() and recipient.lower() in " ".join(m["to"] + m["cc"]).lower()
                 and float(since or 0) <= received < float(before or "inf")
             )
@@ -195,7 +200,7 @@ class FakeMac:
             if newer and name == self.w["faults"].get("mail_gap"):
                 rows.append(FIELD.join((name, "INBOX", "Mail got an error: AppleEvent timed out. (-1712)")))
                 continue
-            found = sorted((m for m in self.w["mail"] if m["account"] == name and keep(m)), key=lambda m: m["date"], reverse=True)
+            found = [m for m in self.messages_in(name, mailbox or "INBOX") if keep(m)]
             # One row more than the limit tells the newer bridge that there is more.
             for m in found[: int(limit) + 1 if newer and limit != "all" else None]:
                 date, epoch = self.mail_date(m)

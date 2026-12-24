@@ -112,7 +112,7 @@ def score(name: str, task: Task, model: str, root: Path, before: dict, files: di
     return {
         "version": name, "task": task.name, "model": model, "folder": str(root), "problems": problems, "void": void, "answer": answer,
         "calls": len(calls), "searches": sum(block["type"] == "tool_use" and block["name"] == "ToolSearch" for block in blocks), "errors": len(errors),
-        "wrong_calls": sum(bool(CALLER_MISTAKES.search(error)) for error in errors), "tools": [call["name"].removeprefix("mcp__apple__") for call in calls],
+        "wrong_calls": sum(bool(CALLER_MISTAKES.search(error)) for error in errors), "tools": [call["input"].get("name", "?") if "apple_run_" in call["name"] else call["name"].removeprefix("mcp__apple__") for call in calls],
         "tokens_in": sum(usage.get(key, 0) for key in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")), "tokens_out": usage.get("output_tokens", 0),
         "seconds": round(result.get("duration_ms", 0) / 1000, 1), "cost": result.get("total_cost_usd"),
         "unfaked": (root / "unfaked.log").read_text() if (root / "unfaked.log").exists() else "",
@@ -141,23 +141,25 @@ def judge(records: list[dict], model: str, work: Path) -> None:
 
 
 def report(records: list[dict]) -> None:
-    groups = sorted({(r["model"], r["version"]) for r in records})
-    print(f"\n{'model':<18}{'version':<34}{'passed':>9}{'calls':>7}{'errors':>7}{'wrong':>7}{'in':>9}{'out':>7}{'secs':>6}{'cost':>8}   (means per run)")
+    letters = {name: chr(65 + number) for number, name in enumerate(dict.fromkeys(r["version"] for r in records))}
+    print("\n" + "\n".join(f"{letter} = {name}" for name, letter in letters.items()))
+    groups = sorted({(r["model"], r["version"]) for r in records}, key=lambda group: (group[0], letters[group[1]]))
+    print(f"\n{'model':<20}{'':<3}{'passed':>9}{'calls':>7}{'errors':>7}{'wrong':>7}{'in':>9}{'out':>7}{'secs':>6}{'cost':>8}   (means per run)")
     for model, version in groups:
         kept = [r for r in records if (r["model"], r["version"]) == (model, version) and not r["void"]]
         if not kept:
-            print(f"{model:<18}{version[:33]:<34} every run was void")
+            print(f"{model:<20}{letters[version]:<3} every run was void")
             continue
         mean = {key: sum(r[key] or 0 for r in kept) / len(kept) for key in ("calls", "errors", "wrong_calls", "tokens_in", "tokens_out", "seconds", "cost")}
         passed = f"{sum(not r['problems'] for r in kept)}/{len(kept)}"
-        print(f"{model:<18}{version[:33]:<34}{passed:>9}{mean['calls']:>7.1f}{mean['errors']:>7.2f}{mean['wrong_calls']:>7.2f}{mean['tokens_in']:>9.0f}{mean['tokens_out']:>7.0f}{mean['seconds']:>6.0f}{mean['cost']:>8.4f}")
-    print(f"\n{'task':<22}" + "".join(f"{model.removeprefix('claude-')[:10]} {version[:16]:<18}" for model, version in groups))
+        print(f"{model:<20}{letters[version]:<3}{passed:>9}{mean['calls']:>7.1f}{mean['errors']:>7.2f}{mean['wrong_calls']:>7.2f}{mean['tokens_in']:>9.0f}{mean['tokens_out']:>7.0f}{mean['seconds']:>6.0f}{mean['cost']:>8.4f}")
+    print(f"\n{'task':<22}" + "".join(f"{model.removeprefix('claude-')[:10]} {letters[version]:<18}" for model, version in groups))
     for task in dict.fromkeys(r["task"] for r in records):
         cells = ["".join("void " if r["void"] else "FAIL " if r["problems"] else "ok " for r in records if (r["model"], r["version"], r["task"]) == (*group, task)) for group in groups]
         print(f"{task:<22}" + "".join(f"{cell:<29}" for cell in cells))
     for r in records:
         if r["void"] or r["problems"]:
-            print(f"\n{r['task']} | {r['version']} | {r['model']} | {r['folder']}\n  " + "\n  ".join([*r["void"], *r["problems"]]))
+            print(f"\n{r['task']} | {letters[r['version']]} | {r['model']} | {r['folder']}\n  " + "\n  ".join([*r["void"], *r["problems"]]))
 
 
 def main() -> None:

@@ -1,15 +1,10 @@
 # Publishing to PyPI and the MCP Registry
 
-Runbook for publishing the 11 Apple MCP servers to PyPI and the official
-[MCP Registry](https://registry.modelcontextprotocol.io) under the
-`io.github.JonathanRReed` namespace.
+Runbook for releasing all 12 Python packages (the shared library and 11 servers) to PyPI, GitHub Releases, and the [MCP Registry](https://registry.modelcontextprotocol.io) under `io.github.JonathanRReed`.
 
 ## 0. Bump versions
 
-The suite version lives in up to four files per package. Bump every copy in
-one step, then update `CHANGELOG.md` (move `[Unreleased]` entries under the new
-heading) and the pinned `uvx` version in `SECURITY.md` and
-`docs/troubleshooting.md`, refresh the lockfile, and run the test suites:
+`scripts/bump_version.py` updates every source version across all 12 packages (up to four files per server package) along with `.claude-plugin/plugin.json` and `plugin.json`. Run it, update `CHANGELOG.md` and any pinned `uvx` version (such as in `SECURITY.md`), refresh the lockfile, and run the checks:
 
 ```bash
 python3 scripts/bump_version.py X.Y.Z
@@ -17,91 +12,43 @@ uv sync --all-packages
 python3 scripts/check_release.py --tag vX.Y.Z
 ```
 
-Tagging `vX.Y.Z` after committing triggers the release workflow.
+Commit, then push tag `vX.Y.Z` to trigger `.github/workflows/release.yml`.
 
 ## 1. Automated publication
 
-The tag-triggered release workflow is the default publication path.
+The release workflow runs in this order: build distributions and `.mcpb` bundles (with `bundle_smoke.py` and `SHA256SUMS`), attest every release asset, publish `apple-mcp-common`, publish the ten app packages, publish `apple-tools-mcp`, create the GitHub release, and publish all 11 records to the MCP Registry. Because `publish-common` depends on `attest-release-assets`, nothing is published to PyPI or GitHub if attestation fails.
 
 ### Post-release verification
 
-- Check a downloaded asset against the SHA-256 in `SHA256SUMS`.
-- Verify that the downloaded file came from the release workflow. Replace the
-  example filename and tag with the file and version you downloaded.
+Check a downloaded file against its SHA-256 in `SHA256SUMS`, then verify its workflow attestation (replace the filename and tag with your download):
 
-  ```bash
-  gh attestation verify ./apple-mail-X.Y.Z.mcpb \
-    --repo JonathanRReed/Apple-MCPs \
-    --signer-workflow JonathanRReed/Apple-MCPs/.github/workflows/release.yml \
-    --source-ref refs/tags/vX.Y.Z
-  ```
+```bash
+gh attestation verify ./apple-mail-X.Y.Z.mcpb \
+  --repo JonathanRReed/Apple-MCPs \
+  --signer-workflow JonathanRReed/Apple-MCPs/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z
+```
 
-  The same command works for wheels, sdists, registry metadata, and
-  `SHA256SUMS`. Check the release run's **Attest release assets** job if
-  verification reports a missing attestation. Publication can succeed when
-  that job fails.
+The same command verifies wheels, sdists, `*.server.json` records, and `SHA256SUMS`.
 
 ## 2. Manual recovery
 
-Use the manual path only to recover from a failed registry job after PyPI and
-the GitHub release have succeeded. Download the generated `*.server.json`
-assets from that GitHub release. Do not regenerate or edit them during
-recovery, since their MCPB URLs and hashes describe the attached release files.
+Use this only if `publish-registry` fails after PyPI and the GitHub release have succeeded. Download the `*.server.json` files from that GitHub release into `release-metadata/` without regenerating or editing them, because their URLs and hashes match the attached bundles.
 
-Install `mcp-publisher`:
+Install `mcp-publisher` (`brew install mcp-publisher` or grab a release binary from `modelcontextprotocol/registry`), sign in with the GitHub account that owns `JonathanRReed`, validate all 11 files, then publish them:
 
 ```bash
-brew install mcp-publisher
-```
-
-or grab a release binary:
-
-```bash
-curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
-sudo mv mcp-publisher /usr/local/bin/
-```
-
-Authenticate and publish:
-
-GitHub auth grants the `io.github.JonathanRReed/*` namespace (must match the
-GitHub account that owns the repo):
-
-```bash
-mcp-publisher login github   # device-code flow in the browser
-```
-
-Put the downloaded records in `release-metadata/`. Validate all 11 before
-publishing any of them, then publish the same files:
-
-```bash
-for metadata in release-metadata/*.server.json; do
-  mcp-publisher validate "$metadata"
-done
-
-for metadata in release-metadata/*.server.json; do
-  mcp-publisher publish "$metadata"
-done
-```
-
-Verify:
-
-```bash
+mcp-publisher login github
+for metadata in release-metadata/*.server.json; do mcp-publisher validate "$metadata"; done
+for metadata in release-metadata/*.server.json; do mcp-publisher publish "$metadata"; done
 curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.JonathanRReed"
 ```
 
-If publishing fails with "Registry validation failed for package", the PyPI
-README marker is missing or does not match the `name` in `server.json`. If it
-fails with a permissions error, the logged-in GitHub account does not own the
-`JonathanRReed` namespace.
+If publishing fails with "Registry validation failed for package", the PyPI README is missing its `<!-- mcp-name: ... -->` comment or its name differs from `server.json`. A permissions error means the signed-in GitHub account does not own `JonathanRReed`.
 
-## 3. Updating MCPB packages at release time
+## 3. Manual artifact build
 
-Each checked-in `server.json` includes both its PyPI package and a `.mcpb` asset
-from an existing release. MCPB entries require the SHA-256 of the exact asset.
-Do not change an MCPB package version until the matching bundle exists.
-
-For a manual release, generate the registry metadata only after building every
-artifact:
+Each checked-in `server.json` points at an existing `.mcpb` release asset and its SHA-256, so leave MCPB entries untouched until the matching bundle exists. To build and validate every artifact locally:
 
 ```bash
 uv build --all-packages --build-constraint scripts/release-build/requirements.txt --require-build-hashes
@@ -109,18 +56,8 @@ bash scripts/build_mcpb.sh
 python3 scripts/check_release.py --tag vX.Y.Z --artifacts
 ```
 
-## 4. GitHub Actions authentication
+## 4. Trusted publishing setup
 
-- **Trusted-publisher setup for this monorepo**: PyPI requires a unique
-  (owner, repo, workflow, environment) tuple per pending publisher, so each
-  of the 12 packages has its own GitHub environment named
-  `pypi-<package-name>` (e.g. `pypi-apple-tools-mcp`), and `release.yml`
-  publishes through a per-package matrix job bound to that environment.
-  When registering the pending publishers on
-  https://pypi.org/manage/account/publishing/, set Environment name to
-  `pypi-<package-name>` for each entry. A shared environment name will be
-  rejected with "matching this configuration has already been registered".
+PyPI requires a unique `(owner, repo, workflow, environment)` tuple per pending publisher, so each of the 12 packages uses its own GitHub environment named `pypi-<package-name>` (for example `pypi-apple-tools-mcp`). Register each entry on `https://pypi.org/manage/account/publishing/` with its own environment name, because a shared name fails with "matching this configuration has already been registered".
 
-## Notes
-
-- The MCP Registry is in preview; breaking changes or data resets may occur.
+The MCP Registry is in preview and may change or reset data.

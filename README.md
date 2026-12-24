@@ -4,31 +4,40 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
 
-MCP servers that let an AI client use Apple apps and macOS tools. Create reminders, send messages, check calendars, search mail, manage files, and get directions.
+MCP servers that let an AI app use Apple apps on your Mac, covering ten apps through one unified server ([Apple-Tools-MCP](Apple-Tools-MCP/README.md)). Runs on macOS only, under the [MIT license](LICENSE).
 
-The servers run on your Mac. Your MCP client may send returned data to its model provider, and Apple apps may sync through iCloud or another account. Local execution does not mean the data stays local.
+## Things you can ask
 
-Requires Python 3.11+ and macOS. Uses MCP specification `2026-07-28` and Python SDK 2.x, with support for older client protocol revisions. [MIT license](LICENSE).
+- "Find a free hour on Thursday and draft a reply to Maya offering it."
+- "What needs my attention this morning?"
+- "Remind me at five to call the dentist."
 
 ## Install
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then register the unified server with your client.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), Xcode Command Line Tools (`xcode-select --install`), and Python 3.11 or later. Run one command to connect Claude Code, Codex, Claude Desktop, or Cursor, or to print JSON for another app:
 
-Claude Code:
+```bash
+uvx apple-tools-mcp setup
+```
+
+`setup` asks how much access to give, shows the change before saving it, and walks through macOS permissions. It offers three access levels:
+
+- `read` lets the assistant read without changing anything in your apps.
+- `drafts` lets it draft mail and edit items while blocking sent mail, sent messages, and Shortcuts (it can still delete mail, events, and notes).
+- `full` lets it send, change, delete, and run any shortcut.
+
+An optional plugin adds skills that help the assistant use these tools well. It does not connect the server, so run `setup` first.
+
+- Claude Code: `/plugin install apple-tools --marketplace JonathanRReed/Apple-MCPs`
+- Codex: `codex plugin marketplace add JonathanRReed/Apple-MCPs` then `codex plugin add apple-tools@apple-mcps`
+
+<details>
+<summary>Connect by hand</summary>
 
 ```bash
 claude mcp add --transport stdio --scope user apple-tools -- uvx apple-tools-mcp
-```
-
-`--scope user` makes the server available in every project. To share it with one repository through its `.mcp.json` instead, use `--scope project`.
-
-Codex:
-
-```bash
 codex mcp add apple-tools -- uvx apple-tools-mcp
 ```
-
-Other stdio clients:
 
 ```json
 {
@@ -41,132 +50,49 @@ Other stdio clients:
 }
 ```
 
-Run `uvx apple-tools-mcp` to start the server directly. Standalone servers use the same approach, such as `uvx apple-mcp-mail` or `uvx apple-calendar-mcp`.
+</details>
 
-Restart your client after installing or upgrading. Call `search_tools` with `calendar health` to check discovery without reading app data.
+For Claude Desktop without a terminal, download the `.mcpb` bundle from [Releases](https://github.com/JonathanRReed/Apple-MCPs/releases), double-click it, and adjust settings under Settings > Extensions > Apple Tools > Configure. Use either the bundle or `setup`, since both together list every tool twice.
 
-For Claude Desktop, download a server's `.mcpb` bundle from [Releases](https://github.com/JonathanRReed/Apple-MCPs/releases) and double-click it. To change its safety modes or folders later, open Settings > Extensions, choose the extension, and click Configure.
+To update later, restart your AI app. `uvx` picks up a new release by itself within about ten minutes. To stay on one version, use `apple-tools-mcp@1.3.0` in the config instead of `apple-tools-mcp`.
 
-Read [SECURITY.md](SECURITY.md) before you connect an agent: it lists what each safety mode allows, each default, the folder and calendar allowlists, and which defaults let an agent send or delete without a setting change. For other clients, set app-specific safety modes and directories in the server's `env` settings, then restart the client. The [configuration guide](Apple-Tools-MCP/README.md) lists defaults and options.
+## First run and permissions
 
-## Choose a server
+macOS asks the first time a tool touches an app, and only you can approve it. Mail, Notes, and Messages permission belongs to the app running the server, so another AI app will ask again. Calendar, Reminders, and Contacts may ask under a helper name such as Apple Calendar MCP Helper. Message history needs Full Disk Access, which macOS never asks for and you can skip if you do not need history. Run `uvx apple-tools-mcp doctor` any time to check your Mac and settings without changing anything.
 
-Start with [Apple-Tools-MCP](Apple-Tools-MCP/README.md). It combines all ten apps and tools below, plus saved defaults, contact routing, Mail thread helpers, undo, briefings, and cross-app workflows.
+## What it can do without asking you
 
-The unified server has [optional Photos, Music and Home tools](Apple-Tools-MCP/README.md#photos-music-and-home). The [Home Snapshot helper](Companions/README.md) reads HomeKit accessories on your Mac.
+If you connect by hand and leave the defaults alone, Messages can send, Notes can delete, and Shortcuts can run any shortcut. Calendar, Mail, Reminders, Contacts, Files, and System can change things too. Mail saves drafts and cannot send by default, though it can still delete. The Claude Desktop bundles also let Mail send by default.
 
-Messages and the unified server can [mark a conversation as read](AppleMessages-MCP/README.md#mark-conversations-as-read) on macOS 27, through a Shortcut you create once.
+You can turn on confirmation prompts for Mail and Messages, though they are off by default and need an AI app that can show MCP forms. Safety modes limit changes and never limit reading. Everything the server reads goes to your AI app, which may send it to its model provider. See [SECURITY.md](SECURITY.md) for the full table.
 
-The unified server can also read [Apple Health and Fitness exports](Apple-Tools-MCP/README.md#apple-health-and-fitness), including Apple Watch workouts. This optional tool is off by default.
+## Apps
 
-Use [About This Mac and device lookup](AppleSystem-MCP/README.md#about-this-mac-and-device-lookup) in System or Apple-Tools to read Mac hardware details or match a serial against your own inventory.
+| App | What it does | macOS access |
+| --- | --- | --- |
+| [Mail](AppleMail-MCP/README.md) | Search, read, draft, send, move, delete, save attachments | Automation |
+| [Calendar](Apple-Calendar-MCP/README.md) | Read, create, update, delete events, find free time | Calendars |
+| [Reminders](AppleReminders-MCP/README.md) | Read, create, update, complete, delete reminders and lists | Reminders |
+| [Messages](AppleMessages-MCP/README.md) | Read history, send messages and files, mark as read | Automation, Full Disk Access for history and sending files |
+| [Contacts](AppleContacts-MCP/README.md) | Search, find duplicates, create, update, delete contacts | Contacts |
+| [Notes](AppleNotes-MCP/README.md) | Search, read, create, update, move, delete notes and folders | Automation |
+| [Shortcuts](AppleShortcuts-MCP/README.md) | List, view, and run shortcuts | Usually none |
+| [Files](AppleFiles-MCP/README.md) | List, search, read, move, tag, edit, and open files | Desktop, Documents, Downloads, and iCloud Drive by default |
+| [System](AppleSystem-MCP/README.md) | Mac info, clipboard, settings, notifications, allowed app GUI | Accessibility or Automation for some actions |
+| [Maps](AppleMaps-MCP/README.md) | Search places, get directions, open Apple Maps | None |
 
-Choose a standalone server to expose fewer apps to your client:
+Five servers build small Swift helpers on first use (Calendar, Reminders, Contacts, Maps, and System). Optional tools stay off until configured, covering [Photos, Music, and Home snapshots](Apple-Tools-MCP/README.md#photos-music-and-home) and [Apple Health exports](Apple-Tools-MCP/README.md#apple-health-and-fitness).
 
-| Server | macOS access | Health tool | Permission help |
-| --- | --- | --- | --- |
-| [Mail](AppleMail-MCP/README.md) | Automation access to Mail | `mail_health` | `mail_permission_guide`, `mail_recheck_permissions` |
-| [Calendar](Apple-Calendar-MCP/README.md) | Calendar access | `calendar_health` | `calendar_permission_guide`, `calendar_recheck_permissions` |
-| [Reminders](AppleReminders-MCP/README.md) | Reminders access | `reminders_health` | `reminders_permission_guide`, `reminders_recheck_permissions` |
-| [Messages](AppleMessages-MCP/README.md) | Automation; Full Disk Access for history, sending files and marking conversations as read | `messages_health` | `messages_permission_guide`, `messages_recheck_permissions` |
-| [Contacts](AppleContacts-MCP/README.md) | Contacts access | `contacts_health` | `contacts_permission_guide`, `contacts_recheck_permissions` |
-| [Notes](AppleNotes-MCP/README.md) | Automation access to Notes | `notes_health` | `notes_permission_guide`, `notes_recheck_permissions` |
-| [Shortcuts](AppleShortcuts-MCP/README.md) | Usually no separate prompt | `shortcuts_health` | `shortcuts_permission_guide`, `shortcuts_refresh_state` |
-| [Files](AppleFiles-MCP/README.md) | Allowed roots and protected-folder access | `files_health` | `files_permission_guide` |
-| [System](AppleSystem-MCP/README.md) | Some actions need System Events, Accessibility, or Automation | `system_health` | `system_permission_guide` |
-| [Maps](AppleMaps-MCP/README.md) | No privacy prompt; Swift helper needs Xcode command line tools | `maps_health` | `maps_permission_guide` |
+## One app only, or a shorter tool list
 
-The unified server uses `apple_health`, `apple_permission_guide`, and `apple_recheck_permissions`. You must approve permissions yourself in the macOS prompt or System Settings.
+Each app also ships as its own package, such as `uvx apple-mcp-mail`, with the exact package name in its README. If your AI app loads every tool into context, set `APPLE_AGENT_MCP_TOOL_LIST=search` or app names such as `calendar,mail`. Unlisted tools can still be called by name, so this shortens the list and is never a safety setting.
 
-## Find and use tools
+## Require a token over HTTP
 
-MCP `tools/list` returns each tool's schemas and read or write annotations. Use `search_tools` to search names, descriptions, and aliases; use `get_tool_info` for one tool's schema and examples.
+`stdio` is the default transport and needs no token. Streamable HTTP listens only on loopback on this Mac and always requires a bearer token. See [Streamable HTTP authentication](SECURITY.md#streamable-http-authentication) for setup details and Codex config.
 
-Resolve recipients through Contacts before sending, unless you have the exact address. For Mail conversations, use `mail_get_thread`, `mail_reply_latest_in_thread`, or `mail_archive_thread`. Pass an exact sender email in `from_account` when the sending identity matters.
+## Links
 
-Mail search requires a query: a sender, subject fragment, or `*`. Reminders `due_date` requires a timezone offset, such as `yyyy-MM-ddTHH:mm:ss-08:00`. Messages sends default to iMessage. Pass `service_name` (`SMS` or `RCS`) to send through the paired iPhone; replies in SMS/RCS threads follow the thread's service automatically.
+Maintained by [Jonathan R. Reed](AUTHORS.md). The [case study](https://jonathanrreed.com/projects/apple-mcps/) explains how permissions and tests work.
 
-The unified server also provides `apple_generate_daily_briefing`, `apple_generate_weekly_briefing`, and `apple_triage_communications_task`. Clients without prompt support can use `apple_list_prompts`, `apple_get_prompt`, and their per-server equivalents.
-
-For calls from Python, use the metadata in `generated/tool_catalogs/` and wrappers in `generated/tool_wrappers/python/`. See [code-mode.md](docs/code-mode.md).
-
-## Transport and stored state
-
-`stdio` is the default. To use Streamable HTTP, set `APPLE_<DOMAIN>_MCP_TRANSPORT=streamable-http` and the matching `_HOST` and `_PORT` variables.
-
-HTTP must bind to a loopback address such as `127.0.0.1`, `::1`, or `localhost`. Network and wildcard binds are refused. Every HTTP request must carry a valid bearer token before the server creates or serves an MCP session. Requests with a foreign `Host` header, or a foreign or `null` `Origin`, are also rejected, which stops ordinary websites and DNS rebinding. Prefer `stdio`, and do not expose HTTP through a tunnel or public proxy.
-
-### Require a token over HTTP
-
-Streamable HTTP requires a bearer token by default. On first start, the server creates a `0600` token file in `~/.apple-mcps/http/APPLE_<DOMAIN>_MCP.token` inside a `0700` folder and reuses it on restart. Configure your client to send `Authorization: Bearer <token>` on every HTTP request. Authentication applies only to HTTP, and `stdio` ignores these settings.
-
-If your launcher already supplies secrets through environment variables, set `APPLE_<DOMAIN>_MCP_HTTP_TOKEN`. Use a token generated from at least 32 random bytes, for example with `openssl rand -hex 32`. The server uses that value instead of the token file. Leaving `APPLE_<DOMAIN>_MCP_HTTP_AUTH=1` set remains valid, while setting `APPLE_<DOMAIN>_MCP_HTTP_AUTH=0` refuses to start.
-
-For Codex, add the following to `~/.codex/config.toml`. If the unified server uses its generated token, run `export APPLE_TOOLS_BEARER_TOKEN="$(cat ~/.apple-mcps/http/APPLE_AGENT_MCP.token)"` in the shell you use to start Codex. See the [Codex MCP configuration reference](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#streamable-http-servers).
-
-```toml
-[mcp_servers.apple_tools]
-url = "http://127.0.0.1:8000/mcp"
-bearer_token_env_var = "APPLE_TOOLS_BEARER_TOKEN"
-```
-
-### Stored state
-
-Apple-Tools-MCP stores defaults in `~/.apple-tools-mcp/preferences.json`, configurable through `APPLE_AGENT_MCP_STATE_FILE`. It stores recent actions in `~/.apple-tools-mcp/actions.json` for audit and undo.
-
-## Develop
-
-```bash
-git clone https://github.com/JonathanRReed/Apple-MCPs.git
-cd Apple-MCPs
-uv sync --all-packages
-```
-
-The uv workspace installs every server into `.venv/bin`. Each server folder also has a `start.sh` for clients; it uses uv when available and otherwise creates a virtual environment. Root `pyproject.toml` defines workspace members, and `uv.lock` pins dependencies.
-
-| Path | Contents |
-| --- | --- |
-| `Apple-Tools-MCP/` | Unified server; module `apple_agent_mcp`, environment prefix `APPLE_AGENT_MCP_*` |
-| `Apple<Domain>-MCP/` | Standalone servers; Calendar uses `Apple-Calendar-MCP` |
-| `AppleMCPCommon/` | Shared discovery and search, published as `apple-mcp-common` |
-| `Companions/` | Home Snapshot, the optional Mac app that saves HomeKit readings |
-| `generated/` | Tool catalogs and Python wrappers |
-| `scripts/` | Installation, checks, generation, and bundle builds |
-| `docs/` | Project and launch documentation |
-
-Run smoke checks:
-
-```bash
-bash scripts/inspector_smoke.sh
-uv run python scripts/protocol_smoke.py
-```
-
-For the official conformance suite, create a disposable test token and start the server in the background. Run both commands in the same shell at the repository root.
-
-```bash
-test_token="$(openssl rand -hex 32)"
-APPLE_AGENT_MCP_HTTP_TOKEN="$test_token" \
-APPLE_AGENT_MCP_TRANSPORT=streamable-http \
-APPLE_AGENT_MCP_PORT=8765 \
-APPLE_AGENT_MCP_CONFORMANCE_MODE=1 \
-./Apple-Tools-MCP/start.sh &
-server_pid=$!
-```
-
-Once the server is listening, run the client.
-
-```bash
-APPLE_MCP_CONFORMANCE_TOKEN="$test_token" \
-NODE_OPTIONS="--import=./scripts/conformance-auth.mjs" \
-npx -y @modelcontextprotocol/conformance@0.2.0-alpha.12 server --url http://127.0.0.1:8765/mcp --requirements 2026-07-28
-kill "$server_pid"
-unset test_token server_pid
-```
-
-Conformance mode registers test fixtures. Use it only for protocol validation. [CI](.github/workflows) runs lint, macOS and Linux tests, generated-file checks, Inspector smoke checks, and conformance tests.
-
-## Documentation
-
-[Jonathan R. Reed](AUTHORS.md) maintains Apple MCPs. The [case study](https://jonathanrreed.com/projects/apple-mcps/) explains how the servers handle permissions and what the tests check.
-
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Troubleshooting](docs/troubleshooting.md) · [MCP compatibility](docs/mcp-compatibility.md) · [Publishing](docs/publishing.md) · [Changelog](CHANGELOG.md) · [Trademark notice](NOTICE.md) · [Launch docs](docs/launch/)
+[Security](SECURITY.md) | [Troubleshooting](docs/troubleshooting.md) | [Contributing](CONTRIBUTING.md) | [Changelog](CHANGELOG.md) | [MCP compatibility](docs/mcp-compatibility.md) | [Publishing](docs/publishing.md) | [For AI agents](llms-install.md) | [Trademark notice](NOTICE.md)

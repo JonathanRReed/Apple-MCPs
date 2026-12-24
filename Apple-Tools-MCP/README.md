@@ -270,8 +270,6 @@ Run the suite with the commands in the [repository README](https://github.com/Jo
 ## Launch Docs
 
 - [Code Mode](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/code-mode.md)
-- [Demo Script](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/demo-script.md)
-- [Checklist Template Prompt](https://github.com/JonathanRReed/Apple-MCPs/blob/main/docs/launch/prompts/checklist-template.md)
 
 ### Inspector CLI smoke check
 

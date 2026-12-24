@@ -26,7 +26,7 @@ uvx apple-tools-mcp setup
 - `drafts` lets it draft mail and edit items while blocking sent mail, sent messages, and Shortcuts (it can still delete mail, events, and notes).
 - `full` lets it send, change, delete, and run any shortcut.
 
-An optional plugin adds skills that help the assistant use these tools well. It does not connect the server, so run `setup` first.
+An optional plugin adds two skills, one for a catch-up across apps and one for help with setup and permissions. It does not connect the server, so run `setup` first.
 
 - Claude Code: `/plugin install apple-tools --marketplace JonathanRReed/Apple-MCPs`
 - Codex: `codex plugin marketplace add JonathanRReed/Apple-MCPs` then `codex plugin add apple-tools@apple-mcps`

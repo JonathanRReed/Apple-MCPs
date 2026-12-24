@@ -12,6 +12,7 @@ import threading
 from collections import deque
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from unicodedata import normalize
 
 _THREADS = 4
 _MAX_UNREADABLE = 10
@@ -193,7 +194,8 @@ def _search(needle: str, limit: int, roots: list[Path]) -> None:
     def visit(folder: bytes, entries: list[_Entry]) -> bool:
         nonlocal found
         # Links to folders look like files here. Hidden folders are skipped and hidden files are not.
-        names = [name for kind, _, name in entries if not (kind == _FOLDER and name.startswith(b".")) and needle in os.fsdecode(name).lower()]
+        # Mac apps save an accented letter as two characters, and people type it as one.
+        names = [name for kind, _, name in entries if not (kind == _FOLDER and name.startswith(b".")) and needle in normalize("NFC", os.fsdecode(name).lower())]
         with lock:
             for name in names[: max(0, limit - found)]:
                 print(json.dumps(os.fsdecode(os.path.join(folder, name))), flush=True)

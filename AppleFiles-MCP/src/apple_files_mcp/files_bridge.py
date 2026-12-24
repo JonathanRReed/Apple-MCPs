@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from unicodedata import normalize
 
 from apple_files_mcp.config import load_settings
 from apple_files_mcp.models import FileEntry, SkippedRoot
@@ -248,7 +249,7 @@ class FilesBridge:
         return [self._entry(directory / item.name) for item in items[: None if limit is None else max(0, limit)]], len(items)
 
     def search_files(self, query: str, base_path: str | None = None, limit: int = 25) -> tuple[list[FileEntry], list[SkippedRoot]]:
-        needle = query.strip().lower()
+        needle = normalize("NFC", query.strip().lower())
         if not needle:
             raise FilesBridgeError("INVALID_INPUT", "query must not be empty", "Provide part of a file or folder name.")
         self._validate_path(needle)
@@ -299,7 +300,7 @@ class FilesBridge:
             for path in paths
             if path.startswith(f"{root}/")
             and "/." not in os.path.dirname(path)[len(str(root)) :]
-            and needle in os.path.basename(path).lower()
+            and needle in normalize("NFC", os.path.basename(path).lower())
             and not (os.path.basename(path).startswith(".") and os.path.isdir(path))
         ]
 

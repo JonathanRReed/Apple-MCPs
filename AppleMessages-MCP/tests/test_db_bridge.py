@@ -243,6 +243,7 @@ def test_search_without_a_query_lists_what_one_person_sent(tmp_path) -> None:
         # A photo without text, and an answer from this Mac, which Messages stores under the recipient's handle.
         conn.execute("INSERT INTO message VALUES (3, 'their-photo', 1, NULL, NULL, 'iMessage', 3, 0, 1, 1)")
         conn.execute("INSERT INTO message VALUES (4, 'my-answer', 1, 'hello yourself', NULL, 'iMessage', 4, 1, 1, 0)")
+        conn.execute("INSERT INTO chat_message_join VALUES (1, 4)")
     bridge = MessagesDBBridge(db_path)
     person = bridge.get_message("msg-1").sender.address
     assert person == "+15551234567"
@@ -252,6 +253,8 @@ def test_search_without_a_query_lists_what_one_person_sent(tmp_path) -> None:
     mine, theirs = bridge.search_messages(query="hello")
     assert (mine.message_id, mine.is_from_me, mine.sender) == ("my-answer", True, None)
     assert (theirs.message_id, theirs.sender.address) == ("msg-1", person)
+    # The id a listing gives. Messages.app does not know a chat by its row number, so a group reply needs this one.
+    assert mine.chat_id == bridge.get_message("msg-1").chat_id == bridge.list_conversations()[0].chat_id == "chat-guid-1"
     for written in ("+1 555 123 4567", "(555) 123-4567"):
         assert [message.message_id for message in bridge.search_messages(query="hello", sender=written)] == ["msg-1"]
     assert bridge.search_messages(query="", sender="+1 555 123 9999") == []

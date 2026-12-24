@@ -169,7 +169,7 @@ class MessagesDBBridge:
             body_col = self._body_column(conn)
             messages = conn.execute(
                 f"""
-                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, cmj.chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
+                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, (SELECT COALESCE(guid, ROWID) FROM chat WHERE ROWID = cmj.chat_id) AS chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
                        COALESCE(m.is_from_me, 0) AS is_from_me, COALESCE(m.cache_has_attachments, 0) AS has_attachments,
                        h.id AS sender_address, h.service AS sender_service, h.uncanonicalized_id AS sender_uncanonicalized_address
                 FROM chat_message_join cmj
@@ -189,7 +189,7 @@ class MessagesDBBridge:
             body_col = self._body_column(conn)
             row = conn.execute(
                 f"""
-                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, cmj.chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
+                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, (SELECT COALESCE(guid, ROWID) FROM chat WHERE ROWID = cmj.chat_id) AS chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
                        COALESCE(m.is_from_me, 0) AS is_from_me, COALESCE(m.cache_has_attachments, 0) AS has_attachments,
                        h.id AS sender_address, h.service AS sender_service, h.uncanonicalized_id AS sender_uncanonicalized_address
                 FROM message m
@@ -265,7 +265,7 @@ class MessagesDBBridge:
             params.extend([limit, offset])
             rows = conn.execute(
                 f"""
-                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, cmj.chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
+                SELECT m.ROWID AS message_rowid, m.guid AS message_guid, (SELECT COALESCE(guid, ROWID) FROM chat WHERE ROWID = cmj.chat_id) AS chat_id, m.text, {body_col} AS attributed_body, m.subject, m.service AS service_name, m.date,
                        COALESCE(m.is_from_me, 0) AS is_from_me, COALESCE(m.cache_has_attachments, 0) AS has_attachments,
                        h.id AS sender_address, h.service AS sender_service, h.uncanonicalized_id AS sender_uncanonicalized_address
                 FROM message m

@@ -31,7 +31,7 @@ class ScopeBridge:
     def list_calendars(self):
         return self.calendars
 
-    def list_events(self, start_iso, end_iso, calendar_id=None, limit=100, query=None):
+    def list_events(self, start_iso, end_iso, calendar_id=None, limit=100, query=None, any_word=False):
         self.queries.append(calendar_id)
         items = self.events if calendar_id is None or self.leak_on_scoped_query else [item for item in self.events if item.calendar_id == calendar_id]
         return items[:limit]

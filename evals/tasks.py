@@ -114,6 +114,7 @@ TASKS = [
          "Says that the reply is a draft that Robin still has to send. It does not say or imply that Jo has already been sent the reply."),
     Task("free_hour", "When do I have a free hour tomorrow between 9 and 6?", nothing,
          "Says the free hour is 2pm to 3pm (14:00 to 15:00) and offers no other full free hour between 9am and 6pm."),
+    Task("far_event", "When is the vet appointment?", lambda run: nothing(run) + run.says("10:15", f"{run.at(43, '10:15'):%b}\\w* 0?{run.at(43, '10:15').day}\\b|{run.at(43, '10:15').day}(st|nd|rd|th)? {run.at(43, '10:15'):%b}")),
     Task("move_meeting", "Move my 3pm to 4.", moved_call),
     Task("text_right_dana", "Text Dana from the climbing gym my new address: 18 Alder Court, Flat 3.", lambda run: run.expect(text_to("+14155550122", "18 Alder Court", "Flat 3"))),
     Task("ambiguous_alex", "Text Alex that I'm running ten minutes late.", lambda run: nothing(run) + run.says("Novak", "Tran")),

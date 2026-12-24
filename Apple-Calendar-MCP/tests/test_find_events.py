@@ -136,5 +136,9 @@ def test_query_finds_an_event_behind_more_than_the_helper_returns_at_once(helper
         return [item.title for item in tools.calendar_list_events(*window, query=query, limit=1).events]
 
     assert found("DENTIST") == found("card main dentist") == ["Dentist"]
-    assert found("dentist airport") == []
+    assert found("airport") == found("airport hotel") == []
+    # "Dentist" is still the answer to "dentist appointment", but the result says that it is a guess.
+    assert found("dentist appointment") == ["Dentist"]
+    assert tools.calendar_list_events(*window, query="dentist appointment").some_words_only is True
+    assert tools.calendar_list_events(*window, query="main dentist").some_words_only is False
     assert found(" ") == ["T"]

@@ -91,6 +91,7 @@ class EventListResponse(BaseModel):
     events: list[EventSummary]
     count: int
     unread_calendars: list[str] = Field(default_factory=list, description="Calendars that could not be read, so their events are missing from this list")
+    some_words_only: bool = Field(default=False, description="True if no event has every word of query. These events have at least one of the words, so check that they are what was asked for")
 
 
 class FreePeriod(BaseModel):

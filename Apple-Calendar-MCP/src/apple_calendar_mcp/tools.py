@@ -266,13 +266,13 @@ def _visible_calendars() -> list[CalendarInfo]:
 
 
 def _list_visible_events(
-    start_iso: str, end_iso: str, calendar_id: str | None = None, limit: int = 100, query: str | None = None,
+    start_iso: str, end_iso: str, calendar_id: str | None = None, limit: int = 100, query: str | None = None, any_word: bool = False,
 ) -> tuple[list[EventSummary], list[str]]:
     """Visible events, and the names of calendars that could not be read."""
     allowed = load_settings().allowed_calendars
     bridge = _bridge()
     if not allowed:
-        events = bridge.list_events(start_iso, end_iso, calendar_id=calendar_id, limit=limit, query=query)
+        events = bridge.list_events(start_iso, end_iso, calendar_id=calendar_id, limit=limit, query=query, any_word=any_word)
         return events, bridge.unread_calendars
 
     calendars = _visible_calendars()
@@ -287,7 +287,7 @@ def _list_visible_events(
     events = [
         event
         for calendar in calendars
-        for event in bridge.list_events(start_iso, end_iso, calendar_id=calendar.calendar_id, limit=limit, query=query)
+        for event in bridge.list_events(start_iso, end_iso, calendar_id=calendar.calendar_id, limit=limit, query=query, any_word=any_word)
         if event.calendar_name in allowed
     ]
     # With an allowlist each calendar is read on its own, and one that fails raises.
@@ -441,14 +441,18 @@ def calendar_list_events(
     end_iso: Annotated[str, Field(description=f"End of the time window; must be later than start_iso. {_ISO_DATETIME}")],
     calendar_id: Annotated[str | None, Field(description=_CALENDAR_ID_DESCRIPTION)] = None,
     limit: Annotated[int | str, Field(description=_LIMIT_DESCRIPTION)] = 100,
-    query: Annotated[str | None, Field(description="Only return events with all of these words in the title, location or notes, such as dentist.")] = None,
+    query: Annotated[str | None, Field(description="Only return events with these words in the title, location or notes, such as dentist.")] = None,
 ) -> EventListResponse | ErrorResponse:
     try:
         limit_value = _coerce_int_arg("limit", limit, minimum=1, maximum=MAX_LIST_EVENTS_LIMIT)
         ensure_action_allowed("calendar_list_events", _calendar_name_from_id(calendar_id))
         start_value, end_value = _validate_time_window(start_iso, end_iso, max_span=timedelta(days=MAX_LIST_WINDOW_DAYS))
         events, unread = _list_visible_events(start_value, end_value, calendar_id=calendar_id, limit=limit_value, query=query)
-        return EventListResponse(events=events, count=len(events), unread_calendars=unread)
+        # "dentist appointment" must not hide an event called "Dentist".
+        any_word = not events and len((query or "").split()) > 1
+        if any_word:
+            events, unread = _list_visible_events(start_value, end_value, calendar_id=calendar_id, limit=limit_value, query=query, any_word=True)
+        return EventListResponse(events=events, count=len(events), unread_calendars=unread, some_words_only=any_word and bool(events))
     except SafetyError as exc:
         return _error_response(exc.error_code, exc.message, exc.suggestion)
     except CalendarBridgeError as exc:

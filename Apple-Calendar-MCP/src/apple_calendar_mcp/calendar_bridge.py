@@ -172,7 +172,7 @@ class CalendarBridge:
         return self._run_helper("calendar-access-status")
 
     def list_events(
-        self, start_iso: str, end_iso: str, calendar_id: str | None = None, limit: int = 100, query: str | None = None,
+        self, start_iso: str, end_iso: str, calendar_id: str | None = None, limit: int = 100, query: str | None = None, any_word: bool = False,
     ) -> list[EventSummary]:
         try:
             start = parse_iso_datetime(start_iso)
@@ -197,17 +197,18 @@ class CalendarBridge:
         words = (query or "").casefold().split()
         collected: list[dict[str, object]] = []
         for items in self._event_pages(start, end, calendar_id, MAX_LIST_EVENTS_LIMIT if words else limit):
-            matches = [item for item in items if self._has_words(item, words)]
+            matches = [item for item in items if self._has_words(item, words, any_word)]
             collected = self._dedupe_event_items([*collected, *matches], limit=limit)
             if len(collected) >= limit:
                 break
         return [self._normalize_summary(item) for item in collected]
 
     @staticmethod
-    def _has_words(item: dict[str, object], words: list[str]) -> bool:
+    def _has_words(item: dict[str, object], words: list[str], any_word: bool) -> bool:
         # Automation lists events without their notes.
         text = " ".join(str(item.get(field) or "") for field in ("title", "location", "notes")).casefold()
-        return all(word in text for word in words)
+        found = [word in text for word in words]
+        return any(found) if any_word else all(found)
 
     def list_all_events(self, start: datetime, end: datetime) -> list[EventSummary]:
         """Every event that touches the window, each repeat included, or an error if any could be missing."""

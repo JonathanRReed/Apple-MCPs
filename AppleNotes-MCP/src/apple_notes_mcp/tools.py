@@ -36,13 +36,13 @@ from apple_notes_mcp.models import (
 from apple_notes_mcp.notes_bridge import AppleNotesBridge, NotesBridgeError, build_bridge
 from apple_notes_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed, ensure_mode_allowed
 
-_NOTE_ID_DESCRIPTION = "note_id from notes_list_notes or notes_search_notes; pass it unchanged."
-_ACCOUNT_FILTER_DESCRIPTION = "Exact Notes account name from notes_list_accounts, for example iCloud. Omit to include all accounts."
-_FOLDER_FILTER_DESCRIPTION = "folder_id from notes_list_folders to limit results to one folder. Omit to include all folders."
-_LIMIT_DESCRIPTION = "Maximum number of results to return; must be 1 or more."
-_OFFSET_DESCRIPTION = "Number of results to skip, for paging; must be 0 or more."
-_TEXT_LIMIT_DESCRIPTION = "Cut each note's plaintext to this many characters, so long notes do not fill the reply; 0 leaves only the preview. Omit for the full text."
-_TAGS_DESCRIPTION = "Hashtags to add, without the leading #. They are written as a line of #tags at the end of the note body."
+_NOTE_ID_DESCRIPTION = "From notes_search_notes or notes_list_notes."
+_ACCOUNT_FILTER_DESCRIPTION = "From notes_list_accounts. Omit for all."
+_FOLDER_FILTER_DESCRIPTION = "From notes_list_folders. Omit for all."
+_LIMIT_DESCRIPTION = "Maximum."
+_OFFSET_DESCRIPTION = "For paging."
+_TEXT_LIMIT_DESCRIPTION = "Most characters per note; 0 gives only the preview. Omit for all."
+_TAGS_DESCRIPTION = "Tags to add, without #. They go in a last line."
 
 SERVER_INSTRUCTIONS = (
     "Use this server for Apple Notes on macOS. "
@@ -218,7 +218,7 @@ def notes_cleanup_prompt() -> str:
 
 @mcp.tool(
     title="Notes Health",
-    description="Report the active Apple Notes MCP configuration.",
+    description="Report the Notes server's settings.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -269,7 +269,7 @@ async def notes_recheck_permissions(ctx: Context) -> HealthResponse:
 
 @mcp.tool(
     title="List Accounts",
-    description="List Apple Notes accounts.",
+    description="List Notes accounts.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -284,7 +284,7 @@ def notes_list_accounts() -> AccountListResponse | ErrorResponse:
 
 @mcp.tool(
     title="List Folders",
-    description="List Apple Notes folders.",
+    description="List Notes folders.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -309,7 +309,7 @@ def notes_list_folders(
 
 @mcp.tool(
     title="List Notes",
-    description="List notes, optionally scoped to a folder or account.",
+    description="List notes.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
@@ -338,13 +338,13 @@ def notes_list_notes(
 
 @mcp.tool(
     title="Get Note",
-    description="Fetch full details for an Apple Notes note by note_id.",
+    description="Read one note in full.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def notes_get_note(
     note_id: Annotated[str, Field(description=_NOTE_ID_DESCRIPTION)],
-    include_images: Annotated[bool, Field(description="Set false to leave picture data out of body_html. One photo can add millions of characters.")] = True,
+    include_images: Annotated[bool, Field(description="False leaves out picture data, which can be millions of characters.")] = True,
 ) -> NoteResponse | ErrorResponse:
     try:
         note = _authorized_note("notes_get_note", note_id)
@@ -359,12 +359,12 @@ def notes_get_note(
 
 @mcp.tool(
     title="Search Notes",
-    description="Search notes by text, folder, or account.",
+    description="Search notes.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )
 def notes_search_notes(
-    query: Annotated[str, Field(description="Case-insensitive text matched against note titles, plain-text bodies, folder and account names, and hashtags.")],
+    query: Annotated[str, Field(description="Text in the title, body, folder name, account name or hashtags.")],
     account_name: Annotated[str | None, Field(description=_ACCOUNT_FILTER_DESCRIPTION)] = None,
     folder_id: Annotated[str | None, Field(description=_FOLDER_FILTER_DESCRIPTION)] = None,
     limit: Annotated[int | str, Field(description=_LIMIT_DESCRIPTION)] = 25,
@@ -391,14 +391,14 @@ def notes_search_notes(
 
 @mcp.tool(
     title="Create Note",
-    description="Create a new note in a folder.",
+    description="Create a note.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def notes_create_note(
-    title: Annotated[str, Field(description="Note title, shown as the first line of the note. Must not be empty.")],
-    folder_id: Annotated[str, Field(description="folder_id of the destination folder, from notes_list_folders.")],
-    body_html: Annotated[str | None, Field(description="Optional note body as HTML (for example <div>text</div>). The title is added as the first line if the body does not start with it.")] = None,
+    title: Annotated[str, Field(description="Title, shown as the first line.")],
+    folder_id: Annotated[str, Field(description="From notes_list_folders.")],
+    body_html: Annotated[str | None, Field(description="HTML, such as <div>text</div>. The title is added as the first line if it is missing.")] = None,
     tags: Annotated[list[str] | None, Field(description=_TAGS_DESCRIPTION)] = None,
 ) -> NoteResponse | ErrorResponse:
     try:
@@ -420,15 +420,15 @@ def notes_create_note(
 
 @mcp.tool(
     title="Update Note",
-    description="Update an existing note.",
+    description="Change a note. Fields you omit stay as they are.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def notes_update_note(
     note_id: Annotated[str, Field(description=_NOTE_ID_DESCRIPTION)],
-    title: Annotated[str | None, Field(description="New title. Omit to keep the current title.")] = None,
-    body_html: Annotated[str | None, Field(description="New body as HTML; replaces the whole current body. Omit to keep the body. Use notes_append_to_note to add text instead.")] = None,
-    folder_id: Annotated[str | None, Field(description="folder_id from notes_list_folders to move the note into. Omit to keep its folder.")] = None,
+    title: Annotated[str | None, Field(description="New title.")] = None,
+    body_html: Annotated[str | None, Field(description="New HTML, replacing the whole old body. To add text, use notes_append_to_note.")] = None,
+    folder_id: Annotated[str | None, Field(description="Folder to move it to. From notes_list_folders.")] = None,
     tags: Annotated[list[str] | None, Field(description=_TAGS_DESCRIPTION)] = None,
 ) -> NoteResponse | ErrorResponse:
     try:
@@ -450,14 +450,14 @@ def notes_update_note(
 
 @mcp.tool(
     title="Append to Note",
-    description="Append text to an existing note without replacing its current content. Provide body_text for plain text or body_html for rich content.",
+    description="Append text to the end of a note, keeping its content. Give body_text or body_html.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def notes_append_to_note(
     note_id: Annotated[str, Field(description=_NOTE_ID_DESCRIPTION)],
-    body_text: Annotated[str | None, Field(description="Plain text to append; each line becomes a paragraph. Ignored when body_html is given.")] = None,
-    body_html: Annotated[str | None, Field(description="HTML to append to the end of the note. Provide this or body_text.")] = None,
+    body_text: Annotated[str | None, Field(description="Plain text; each line becomes a paragraph. Not used when body_html is given.")] = None,
+    body_html: Annotated[str | None, Field(description="HTML.")] = None,
 ) -> NoteResponse | ErrorResponse:
     try:
         ensure_mode_allowed("notes_append_to_note")
@@ -481,7 +481,7 @@ def notes_append_to_note(
 
 @mcp.tool(
     title="Delete Note",
-    description="Delete a note by note_id.",
+    description="Delete a note.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
@@ -500,13 +500,13 @@ def notes_delete_note(note_id: Annotated[str, Field(description=_NOTE_ID_DESCRIP
 
 @mcp.tool(
     title="Move Note",
-    description="Move a note to a different folder.",
+    description="Move a note to another folder.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def notes_move_note(
     note_id: Annotated[str, Field(description=_NOTE_ID_DESCRIPTION)],
-    folder_id: Annotated[str, Field(description="folder_id of the destination folder, from notes_list_folders.")],
+    folder_id: Annotated[str, Field(description="From notes_list_folders.")],
 ) -> MoveNoteResponse | ErrorResponse:
     try:
         ensure_mode_allowed("notes_move_note")
@@ -525,14 +525,14 @@ def notes_move_note(
 
 @mcp.tool(
     title="Create Notes Folder",
-    description="Create a new folder in an Apple Notes account or nested folder.",
+    description="Create a Notes folder.",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def notes_create_folder(
-    folder_name: Annotated[str, Field(description="Name of the new folder. Must not be empty.")],
-    account_name: Annotated[str, Field(description="Exact Notes account name from notes_list_accounts, for example iCloud or On My Mac.")],
-    parent_folder_id: Annotated[str | None, Field(description="folder_id from notes_list_folders to nest the new folder inside. Omit for a top-level folder.")] = None,
+    folder_name: Annotated[str, Field(description="Folder name.")],
+    account_name: Annotated[str, Field(description="From notes_list_accounts.")],
+    parent_folder_id: Annotated[str | None, Field(description="Folder to put it in, from notes_list_folders. Omit for the top level.")] = None,
 ) -> FolderMutationResponse | ErrorResponse:
     try:
         normalized_name = folder_name.strip()
@@ -575,13 +575,13 @@ def notes_create_folder(
 
 @mcp.tool(
     title="Rename Folder",
-    description="Rename an existing folder.",
+    description="Rename a Notes folder.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
 def notes_rename_folder(
-    folder_id: Annotated[str, Field(description="folder_id of the folder to rename, from notes_list_folders.")],
-    folder_name: Annotated[str, Field(description="New folder name.")],
+    folder_id: Annotated[str, Field(description="From notes_list_folders.")],
+    folder_name: Annotated[str, Field(description="New name.")],
 ) -> FolderMutationResponse | ErrorResponse:
     try:
         ensure_mode_allowed("notes_rename_folder")
@@ -599,11 +599,11 @@ def notes_rename_folder(
 
 @mcp.tool(
     title="Delete Folder",
-    description="Delete an Apple Notes folder.",
+    description="Delete a Notes folder with all its notes and subfolders.",
     annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
     structured_output=True,
 )
-def notes_delete_folder(folder_id: Annotated[str, Field(description="folder_id from notes_list_folders. Deletes the folder together with its notes and subfolders.")]) -> DeleteFolderResponse | ErrorResponse:
+def notes_delete_folder(folder_id: Annotated[str, Field(description="From notes_list_folders.")]) -> DeleteFolderResponse | ErrorResponse:
     try:
         ensure_mode_allowed("notes_delete_folder")
         folder = _require_folder_info(folder_id)
@@ -630,7 +630,7 @@ def notes_delete_folder(folder_id: Annotated[str, Field(description="folder_id f
 
 @mcp.tool(
     title="List Note Attachments",
-    description="List attachments for a note.",
+    description="List a note's attachments.",
     annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
     structured_output=True,
 )

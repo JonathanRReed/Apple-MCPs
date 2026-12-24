@@ -19,3 +19,4 @@ bash scripts/check_bridge_sync.sh
 
 - Add or update tests for behavior changes.
 - Document user-facing changes in every README that covers the tool.
+- Before a release, run `uv run python scripts/live_check.py` on a Mac: it reads a little from each app you have allowed and prints only counts and times.

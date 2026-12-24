@@ -120,4 +120,3 @@ def test_main_falls_back_to_info_for_unknown_log_level(monkeypatch) -> None:
 
     assert calls and calls[0]["transport"] == "streamable-http"
     assert server_tools.mcp.settings.log_level == "INFO"
-    assert server_tools._mcp_log_level(" warn ") == "WARNING"

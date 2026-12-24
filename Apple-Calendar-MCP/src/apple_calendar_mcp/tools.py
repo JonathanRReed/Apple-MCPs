@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.resolve import Elicit, Resolve
-from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
+from mcp.types import Annotations, ToolAnnotations
 from pydantic import BaseModel, Field, WithJsonSchema
 
 from apple_calendar_mcp.alarm_validation import validate_alarms
@@ -25,6 +25,7 @@ from apple_calendar_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_a
 from apple_calendar_mcp.utils import parse_iso_datetime
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.privacy import helper_permission_guide
+from apple_mcp_common.prompt_tools import install_prompt_tools
 from apple_mcp_common.runtime import client_answers_forms, notify_resources_changed, require_loopback_host
 from apple_mcp_common.safety import safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
@@ -83,8 +84,6 @@ class RecurringScopeChoice(BaseModel):
 
 
 _NOT_ASKED: ElicitationResult[RecurringScopeChoice] = AcceptedElicitation[Any].model_construct(data=None)
-_PROMPT_NAME_DESCRIPTION = "Prompt name from calendar_list_prompts."
-_PROMPT_ARGUMENTS_DESCRIPTION = "Prompt arguments as a JSON object string; omit when the prompt takes none."
 
 SERVER_INSTRUCTIONS = (
     "Use this server for Apple Calendar on macOS. "
@@ -94,7 +93,15 @@ SERVER_INSTRUCTIONS = (
     + untrusted_content_note("Event titles, notes and invitations")
 )
 
-mcp = AppleMCPServer("Apple Calendar", env_prefix="APPLE_CALENDAR_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer(
+    "Apple Calendar",
+    title="Apple Calendar",
+    description="List, create, update, and delete events in Apple Calendar on macOS.",
+    folder="Apple-Calendar-MCP",
+    env_prefix="APPLE_CALENDAR_MCP",
+    instructions=SERVER_INSTRUCTIONS,
+    version=load_settings().version,
+)
 
 
 def _bridge() -> CalendarBridge:
@@ -492,7 +499,7 @@ def calendar_create_event(
 @mcp.tool(
     title="Update Event",
     description="Update one or more fields on an existing calendar event. For full alarm edits, list events using a native calendar_id and pass the returned native event_id. Existing applescript:: IDs continue to use automation after access changes. Optional alarms: list of {minutes_before: N} or {absolute_iso: ISO datetime}; pass [] to clear alarms, omit to leave unchanged. Replacing or clearing existing alarms, or combining explicit alarms with other field edits, requires native EventKit access. Automation rejects combined requests before any mutation, including [] or unchanged field values. Omit alarms for ordinary field edits; alarm-only initial alerts or [] no-ops require all alert collections verified empty. " + _RECURRING_SCOPE_NOTE,
-    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
+    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def calendar_update_event(
@@ -552,7 +559,7 @@ def calendar_update_event(
 @mcp.tool(
     title="Delete Event",
     description=f"Delete a calendar event by event_id. {_RECURRING_SCOPE_NOTE}",
-    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
+    annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
     structured_output=True,
 )
 def calendar_delete_event(
@@ -577,48 +584,7 @@ def calendar_delete_event(
         return _error_response(exc.error_code, exc.message, exc.suggestion)
 
 
-def _serialize_prompt_messages(messages: list[PromptMessage]) -> list[dict[str, object]]:
-    return [
-        {
-            "role": getattr(message, "role", "user"),
-            "content": message.content.model_dump(mode="json") if hasattr(message.content, "model_dump") else message.content,
-        }
-        for message in messages
-    ]
-
-
-@mcp.tool(
-    title="Calendar List Prompts",
-    description="Fallback prompt discovery tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def calendar_list_prompts() -> dict[str, object]:
-    prompts = await mcp.list_prompts()
-    return {
-        "ok": True,
-        "prompts": [{"name": prompt.name, "title": prompt.title, "description": prompt.description} for prompt in prompts],
-        "count": len(prompts),
-    }
-
-
-@mcp.tool(
-    title="Calendar Get Prompt",
-    description="Fallback prompt rendering tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def calendar_get_prompt(
-    name: Annotated[str, Field(description=_PROMPT_NAME_DESCRIPTION)],
-    arguments_json: Annotated[str | None, Field(description=_PROMPT_ARGUMENTS_DESCRIPTION)] = None,
-) -> dict[str, object]:
-    arguments = json.loads(arguments_json) if arguments_json else None
-    prompt = await mcp.get_prompt(name, arguments)
-    if isinstance(prompt, InputRequiredResult):
-        return {"ok": False, "name": name, "error": {"error_code": "PROMPT_INPUT_REQUIRED", "message": f"Prompt '{name}' needs client input before it can render."}}
-    return {"ok": True, "name": name, "messages": _serialize_prompt_messages(prompt.messages), "message_count": len(prompt.messages)}
-
-
+install_prompt_tools(mcp, domain="calendar")
 TOOL_DISCOVERY = install_search_first_discovery(
     mcp,
     server_name="Apple Calendar",

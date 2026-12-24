@@ -8,7 +8,6 @@ from typing import Any
 
 import anyio
 from mcp import types
-from mcp.server.caching import CacheHint
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.prompts import Prompt
 from mcp.server.mcpserver.prompts.base import Message, UserMessage
@@ -66,18 +65,6 @@ def enable_conformance_mode(mcp: MCPServer) -> None:
     if server_id in _REGISTERED_SERVER_IDS:
         return
     _REGISTERED_SERVER_IDS.add(server_id)
-
-    mcp._lowlevel_server.cache_hints = {
-        method: CacheHint(ttl_ms=0, scope="private")
-        for method in (
-            "tools/list",
-            "prompts/list",
-            "resources/list",
-            "resources/templates/list",
-            "resources/read",
-            "server/discover",
-        )
-    }
 
     @mcp.resource(
         "test://static-text",
@@ -429,12 +416,9 @@ def enable_conformance_mode(mcp: MCPServer) -> None:
     # The conformance runner reads the first listed resource while testing
     # resources/read caching. Keep its synthetic resource ahead of resources
     # backed by local Apple applications, which may be unavailable in CI.
-    resources = mcp._resource_manager._resources
-    synthetic_resources = {
-        uri: resource for uri, resource in resources.items() if uri.startswith("test://")
-    }
-    if synthetic_resources:
-        mcp._resource_manager._resources = {
-            **synthetic_resources,
-            **{uri: resource for uri, resource in resources.items() if uri not in synthetic_resources},
-        }
+    list_resources = mcp.list_resources
+
+    async def list_fixtures_first() -> list[types.Resource]:
+        return sorted(await list_resources(), key=lambda resource: not str(resource.uri).startswith("test://"))
+
+    mcp.list_resources = list_fixtures_first

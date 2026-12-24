@@ -111,15 +111,22 @@ jobs:
         run: uv run --no-sync ty check
 
   test:
-    name: Pytest (${{ matrix.os }})
+    # Branch protection requires "Pytest (macos-15)" and "Pytest (ubuntu-latest)" by name.
+    name: Pytest (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - macos-15
-          - ubuntu-latest
+        # Only "include": next to an "os" list, the 3.15 entry would replace the macos-15 one.
+        include:
+          - name: macos-15
+            os: macos-15
+          - name: ubuntu-latest
+            os: ubuntu-latest
+          - name: macos-15, Python 3.15
+            os: macos-15
+            python: "3.15"
 
     steps:
       - name: Check out repo
@@ -131,6 +138,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+          python-version: ${{ matrix.python }}
 
       - name: Sync workspace (with dev extras)
         run: uv sync --all-packages --all-extras
@@ -169,11 +177,11 @@ jobs:
           echo "All package test suites passed."
 
   generated-drift:
-    # Regenerates generated/ and fails if the committed artifacts are stale.
-    # Runs on macOS to match the environment the artifacts are authored on.
+    # Fails if a tool changed but scripts/tool_snapshot.json did not.
+    # Branch protection requires this job by its display name, so keep the name.
     name: Generated artifacts drift
-    runs-on: macos-15
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Check out repo
@@ -187,21 +195,10 @@ jobs:
           enable-cache: true
 
       - name: Sync workspace
-        run: uv sync --all-packages
+        run: uv sync --all-packages --all-extras
 
-      - name: Regenerate tool search artifacts
-        run: uv run --no-sync python scripts/generate_tool_search_artifacts.py
-
-      - name: Fail on drift in generated/
-        run: |
-          if [ -n "$(git status --porcelain -- generated)" ]; then
-            echo "generated/ is stale. Regenerate with:"
-            echo "  uv run python scripts/generate_tool_search_artifacts.py"
-            git status --porcelain -- generated
-            git diff -- generated
-            exit 1
-          fi
-          echo "generated/ is up to date."
+      - name: Compare tools with the snapshot
+        run: uv run --no-sync python -m pytest scripts/tests/test_tool_snapshot.py -q
 
   apple-tools-conformance:
     name: Apple-Tools Conformance
@@ -255,7 +252,7 @@ jobs:
         run: |
           APPLE_MCP_CONFORMANCE_TOKEN="$(cat "$RUNNER_TEMP/apple-tools-conformance.token")" \
           NODE_OPTIONS="--import=./scripts/conformance-auth.mjs" \
-          npx -y @modelcontextprotocol/conformance@0.2.0-alpha.12 server \
+          npx -y @modelcontextprotocol/conformance@0.2.0 server \
             --url http://127.0.0.1:8765/mcp \
             --requirements 2026-07-28
 
@@ -323,9 +320,9 @@ jobs:
         run: |
           APPLE_MCP_CONFORMANCE_TOKEN="$(cat "$RUNNER_TEMP/apple-tools-conformance.token")" \
           NODE_OPTIONS="--import=./scripts/conformance-auth.mjs" \
-          npx -y @modelcontextprotocol/conformance@0.1.16 server \
+          npx -y @modelcontextprotocol/conformance@0.2.0 server \
             --url http://127.0.0.1:8765/mcp \
-            --suite active \
+            --spec-version 2025-11-25 \
             --expected-failures conformance-baseline.yaml
 
       - name: Show Apple-Tools-MCP log on failure

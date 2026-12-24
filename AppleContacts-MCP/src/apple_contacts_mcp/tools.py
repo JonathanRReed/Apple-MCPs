@@ -5,7 +5,7 @@ import os
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import Context
-from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
+from mcp.types import Annotations, ToolAnnotations
 from pydantic import Field
 
 from apple_contacts_mcp.config import load_settings
@@ -26,6 +26,7 @@ from apple_contacts_mcp.models import (
 from apple_contacts_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed
 from apple_mcp_common.discovery import install_search_first_discovery
 from apple_mcp_common.privacy import helper_permission_guide
+from apple_mcp_common.prompt_tools import install_prompt_tools
 from apple_mcp_common.runtime import notify_resources_changed, require_loopback_host
 from apple_mcp_common.safety import safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
@@ -45,7 +46,15 @@ _EMAILS = "Email addresses as {label, value} objects, e.g. {\"label\": \"work\",
 _UNCHANGED = "Empty keeps the current value."
 _REPLACES = "When given, replaces all existing entries; [] removes them all. Omit to keep them."
 
-mcp = AppleMCPServer("Apple Contacts", env_prefix="APPLE_CONTACTS_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer(
+    "Apple Contacts",
+    title="Apple Contacts",
+    description="Inspect and search Apple Contacts on macOS, and resolve a contact into a message-ready recipient.",
+    folder="AppleContacts-MCP",
+    env_prefix="APPLE_CONTACTS_MCP",
+    instructions=SERVER_INSTRUCTIONS,
+    version=load_settings().version,
+)
 
 
 _PERMISSION_STATUS_BY_ERROR_CODE: dict[str, Literal["unknown", "denied"]] = {
@@ -411,49 +420,7 @@ def contacts_delete_contact(contact_id: Annotated[str, Field(description=_CONTAC
         return _error_response(exc.error_code, exc.message, exc.suggestion)
 
 
-def _serialize_prompt_messages(messages: list[PromptMessage]) -> list[dict[str, object]]:
-    return [
-        {
-            "role": getattr(message, "role", "user"),
-            "content": message.content.model_dump(mode="json") if hasattr(message.content, "model_dump") else message.content,
-        }
-        for message in messages
-    ]
-
-
-@mcp.tool(
-    title="Contacts List Prompts",
-    description="Fallback prompt discovery tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def contacts_list_prompts() -> dict[str, object]:
-    prompts = await mcp.list_prompts()
-    return {
-        "ok": True,
-        "prompts": [{"name": prompt.name, "title": prompt.title, "description": prompt.description} for prompt in prompts],
-        "count": len(prompts),
-    }
-
-
-@mcp.tool(
-    name="contacts_get_prompt",
-    title="Contacts Get Prompt",
-    description="Fallback prompt rendering tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def contacts_get_prompt_prompt(
-    name: Annotated[str, Field(description="Prompt name from contacts_list_prompts.")],
-    arguments_json: Annotated[str | None, Field(description="Prompt arguments as a JSON object string; omit when the prompt takes none.")] = None,
-) -> dict[str, object]:
-    arguments = json.loads(arguments_json) if arguments_json else None
-    prompt = await mcp.get_prompt(name, arguments)
-    if isinstance(prompt, InputRequiredResult):
-        return {"ok": False, "name": name, "error": {"error_code": "PROMPT_INPUT_REQUIRED", "message": f"Prompt '{name}' needs client input before it can render."}}
-    return {"ok": True, "name": name, "messages": _serialize_prompt_messages(prompt.messages), "message_count": len(prompt.messages)}
-
-
+install_prompt_tools(mcp, domain="contacts")
 TOOL_DISCOVERY = install_search_first_discovery(
     mcp,
     server_name="Apple Contacts",

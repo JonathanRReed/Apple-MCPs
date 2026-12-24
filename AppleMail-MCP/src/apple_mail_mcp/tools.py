@@ -6,11 +6,11 @@ from datetime import datetime
 from email.utils import getaddresses
 from hashlib import file_digest
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from unicodedata import category, normalize
 
 from mcp.server.mcpserver import Context
-from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
+from mcp.types import Annotations, ToolAnnotations
 from pydantic import Field
 
 from apple_mail_mcp.config import ATTACHMENT_ROOT_ENV_VAR, CONFIRMATION_ENV_VAR, VISIBLE_DRAFTS_ENV_VAR, Settings, load_settings
@@ -55,7 +55,8 @@ from apple_mcp_common.confirmation import (
     send_question,
 )
 from apple_mcp_common.discovery import install_search_first_discovery
-from apple_mcp_common.runtime import notify_resources_changed, python_log_level, require_loopback_host
+from apple_mcp_common.prompt_tools import install_prompt_tools
+from apple_mcp_common.runtime import mcp_log_level, notify_resources_changed, python_log_level, require_loopback_host
 from apple_mcp_common.safety import how_to_set, safety_block_suggestion, safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
 
@@ -80,10 +81,6 @@ _ATTACHMENTS = (
 )
 _THREAD_LIMIT = "Maximum number of thread messages to consider (1 or more); the thread is matched by normalized subject in the anchor message's mailbox."
 _REPLY_ALL = "True to reply to the sender and all other recipients; false (default) replies to the sender only."
-_PROMPT_NAME = "Prompt name as returned by mail_list_prompts."
-_PROMPT_ARGUMENTS = "Optional prompt arguments as a JSON object string, for example '{\"topic\": \"invoices\"}'."
-
-
 _DATE_HELP = 'Pass dates like "2026-01-31", "2026-01-31T14:30" or "2026-01-31T14:30:00Z", with since earlier than before.'
 
 
@@ -1112,31 +1109,18 @@ def mail_archive_thread(
         return error_response("THREAD_ARCHIVE_FAILED", str(exc), exc.suggestion)
 
 
-_McpLogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
-_MCP_LOG_LEVELS: dict[str, _McpLogLevel] = {
-    "DEBUG": "DEBUG",
-    "INFO": "INFO",
-    "WARN": "WARNING",
-    "WARNING": "WARNING",
-    "ERROR": "ERROR",
-    "CRITICAL": "CRITICAL",
-}
-
-
-def _mcp_log_level(value: str) -> _McpLogLevel:
-    """Map a LOG_LEVEL setting onto a level the MCP SDK accepts; unknown values fall back to INFO."""
-    return _MCP_LOG_LEVELS.get(value.strip().upper(), "INFO")
-
-
 def create_server(settings: Settings | None = None, bridge: AppleMailBridge | None = None) -> AppleMCPServer:
     server_settings = settings or load_settings()
     mail_bridge = bridge or AppleMailBridge(script_timeout=server_settings.script_timeout_seconds)
     mcp = AppleMCPServer(
         "Apple Mail MCP",
+        title="Apple Mail",
+        description="Read, search, compose, and send emails via Apple Mail on macOS.",
+        folder="AppleMail-MCP",
         env_prefix="APPLE_MAIL_MCP",
         instructions=SERVER_INSTRUCTIONS,
         version=server_settings.version,
-        log_level=_mcp_log_level(server_settings.log_level),
+        log_level=mcp_log_level(server_settings.log_level),
     )
 
     @mcp.resource(
@@ -1398,7 +1382,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
         name="mail_move_message",
         title="Move Message",
         description="Move an email message to a different mailbox. Optionally specify target_account if the mailbox is in a different account.",
-        annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=False),
+        annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=True, open_world_hint=True),
         structured_output=True,
     )
     def mail_move_message_registered(
@@ -1458,7 +1442,7 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
         name="mail_archive_thread",
         title="Archive Thread",
         description="Move related messages in the same mailbox thread to the target archive mailbox.",
-        annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=False),
+        annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False, open_world_hint=True),
         structured_output=True,
     )
     def mail_archive_thread_registered(
@@ -1476,49 +1460,8 @@ def create_server(settings: Settings | None = None, bridge: AppleMailBridge | No
             settings=server_settings,
         )
 
-    def _serialize_prompt_messages(messages: list[PromptMessage]) -> list[dict[str, object]]:
-        return [
-            {
-                "role": getattr(message, "role", "user"),
-                "content": message.content.model_dump(mode="json") if hasattr(message.content, "model_dump") else message.content,
-            }
-            for message in messages
-        ]
-
-    @mcp.tool(
-        name="mail_list_prompts",
-        title="Mail List Prompts",
-        description="Fallback prompt discovery tool for tool-only MCP clients.",
-        annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-        structured_output=True,
-    )
-    async def mail_list_prompts() -> dict[str, object]:
-        prompts = await mcp.list_prompts()
-        return {
-            "ok": True,
-            "prompts": [{"name": prompt.name, "title": prompt.title, "description": prompt.description} for prompt in prompts],
-            "count": len(prompts),
-        }
-
-    @mcp.tool(
-        name="mail_get_prompt",
-        title="Mail Get Prompt",
-        description="Fallback prompt rendering tool for tool-only MCP clients.",
-        annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-        structured_output=True,
-    )
-    async def mail_get_prompt_prompt(
-        name: Annotated[str, Field(description=_PROMPT_NAME)],
-        arguments_json: Annotated[str | None, Field(description=_PROMPT_ARGUMENTS)] = None,
-    ) -> dict[str, object]:
-        arguments = json.loads(arguments_json) if arguments_json else None
-        prompt = await mcp.get_prompt(name, arguments)
-        if isinstance(prompt, InputRequiredResult):
-            return {"ok": False, "name": name, "error": {"error_code": "PROMPT_INPUT_REQUIRED", "message": f"Prompt '{name}' needs client input before it can render."}}
-        return {"ok": True, "name": name, "messages": _serialize_prompt_messages(prompt.messages), "message_count": len(prompt.messages)}
-
-    # scripts/generate_tool_search_artifacts.py reads this back from the server instance.
-    mcp._tool_discovery = install_search_first_discovery(mcp, server_name="Apple Mail MCP", domain="mail")  # ty: ignore[missing-attribute]
+    install_prompt_tools(mcp, domain="mail")
+    install_search_first_discovery(mcp, server_name="Apple Mail MCP", domain="mail")
 
     return mcp
 

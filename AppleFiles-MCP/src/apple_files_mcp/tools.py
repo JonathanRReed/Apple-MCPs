@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Literal
+from typing import Annotated
 
 from mcp.server.mcpserver import Context
-from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
+from mcp.types import Annotations, ToolAnnotations
 from pydantic import Field
 
 from apple_files_mcp.config import load_settings
@@ -27,7 +27,8 @@ from apple_files_mcp.models import (
 )
 from apple_files_mcp.permissions import SAFETY_ENV_VAR, SafetyError, ensure_action_allowed
 from apple_mcp_common.discovery import install_search_first_discovery
-from apple_mcp_common.runtime import notify_resources_changed, require_loopback_host
+from apple_mcp_common.prompt_tools import install_prompt_tools
+from apple_mcp_common.runtime import mcp_log_level, notify_resources_changed, require_loopback_host
 from apple_mcp_common.safety import safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
 
@@ -44,11 +45,17 @@ _PATH_DESCRIPTION = (
     "call files_list_allowed_roots to see them."
 )
 _FOLDER_PATH_DESCRIPTION = "Absolute path (~ is expanded) to an existing folder inside the allowed roots."
-_PROMPT_NAME_DESCRIPTION = "Prompt name from files_list_prompts."
-_PROMPT_ARGUMENTS_DESCRIPTION = "Optional JSON object string of prompt arguments, for example '{\"topic\": \"taxes\"}'."
 
 
-mcp = AppleMCPServer("Apple Files MCP", env_prefix="APPLE_FILES_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer(
+    "Apple Files MCP",
+    title="Apple Files",
+    description="Inspect and manage local files and folders inside allowed roots on macOS.",
+    folder="AppleFiles-MCP",
+    env_prefix="APPLE_FILES_MCP",
+    instructions=SERVER_INSTRUCTIONS,
+    version=load_settings().version,
+)
 
 
 def _bridge():
@@ -500,49 +507,7 @@ async def files_delete_path(
         return _error_response(exc.error_code, exc.message, getattr(exc, "suggestion", None))
 
 
-def _serialize_prompt_messages(messages: list[PromptMessage]) -> list[dict[str, object]]:
-    return [
-        {
-            "role": getattr(message, "role", "user"),
-            "content": message.content.model_dump(mode="json") if hasattr(message.content, "model_dump") else message.content,
-        }
-        for message in messages
-    ]
-
-
-@mcp.tool(
-    title="Files List Prompts",
-    description="Fallback prompt discovery tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def files_list_prompts() -> dict[str, object]:
-    prompts = await mcp.list_prompts()
-    return {
-        "ok": True,
-        "prompts": [{"name": prompt.name, "title": prompt.title, "description": prompt.description} for prompt in prompts],
-        "count": len(prompts),
-    }
-
-
-@mcp.tool(
-    name="files_get_prompt",
-    title="Files Get Prompt",
-    description="Fallback prompt rendering tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def files_get_prompt_prompt(
-    name: Annotated[str, Field(description=_PROMPT_NAME_DESCRIPTION)],
-    arguments_json: Annotated[str | None, Field(description=_PROMPT_ARGUMENTS_DESCRIPTION)] = None,
-) -> dict[str, object]:
-    arguments = json.loads(arguments_json) if arguments_json else None
-    prompt = await mcp.get_prompt(name, arguments)
-    if isinstance(prompt, InputRequiredResult):
-        return {"ok": False, "name": name, "error": {"error_code": "PROMPT_INPUT_REQUIRED", "message": f"Prompt '{name}' needs client input before it can render."}}
-    return {"ok": True, "name": name, "messages": _serialize_prompt_messages(prompt.messages), "message_count": len(prompt.messages)}
-
-
+install_prompt_tools(mcp, domain="files")
 TOOL_DISCOVERY = install_search_first_discovery(
     mcp,
     server_name="Apple Files MCP",
@@ -550,28 +515,12 @@ TOOL_DISCOVERY = install_search_first_discovery(
 )
 
 
-_McpLogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
-_MCP_LOG_LEVELS: dict[str, _McpLogLevel] = {
-    "DEBUG": "DEBUG",
-    "INFO": "INFO",
-    "WARN": "WARNING",
-    "WARNING": "WARNING",
-    "ERROR": "ERROR",
-    "CRITICAL": "CRITICAL",
-}
-
-
-def _mcp_log_level(value: str) -> _McpLogLevel:
-    """Map a LOG_LEVEL setting onto a level the MCP SDK accepts; unknown values fall back to INFO."""
-    return _MCP_LOG_LEVELS.get(value.strip().upper(), "INFO")
-
-
 def main() -> None:
     settings = load_settings()
     if settings.transport == "stdio":
         mcp.run(transport="stdio")
         return
-    mcp.settings.log_level = _mcp_log_level(settings.log_level)
+    mcp.settings.log_level = mcp_log_level(settings.log_level)
     mcp.run(
         transport="streamable-http",
         host=require_loopback_host(settings.host),

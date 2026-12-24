@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 
 import pytest
 from mcp import Client
+from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.utilities.func_metadata import ArgModelBase
 from mcp.types import CallToolResult, TextContent
 from pydantic import AliasChoices, BaseModel, Field, create_model
@@ -237,3 +238,55 @@ def test_tools_that_accept_any_argument_are_not_restricted() -> None:
 
     assert isinstance(result, CallToolResult)
     assert result.is_error is False
+
+
+def test_lists_can_be_cached_but_resource_contents_cannot() -> None:
+    server = AppleMCPServer("cache")
+
+    @server.resource("test://live")
+    def live() -> str:
+        return "now"
+
+    async def scenario() -> None:
+        async with Client(server) as client:
+            for listed in (
+                await client.list_tools(),
+                await client.list_prompts(),
+                await client.list_resources(),
+                await client.list_resource_templates(),
+            ):
+                assert (listed.ttl_ms, listed.cache_scope) == (300_000, "private")
+            assert (await client.read_resource("test://live")).ttl_ms == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_list_changed_notification_ends_the_cached_list_early() -> None:
+    server = AppleMCPServer("changing")
+
+    def added() -> str:
+        return "added"
+
+    @server.tool()
+    def add_quietly() -> str:
+        server.add_tool(added, name="added")
+        return "ok"
+
+    @server.tool()
+    async def announce(ctx: Context) -> str:
+        await ctx.notify_tools_changed()
+        return "ok"
+
+    async def scenario() -> None:
+        async with Client(server) as client, client.listen(tools_list_changed=True) as changes:
+            async def names() -> set[str]:
+                return {tool.name for tool in (await client.list_tools()).tools}
+
+            before = await names()
+            await client.call_tool("add_quietly", {})
+            assert await names() == before
+            await client.call_tool("announce", {})
+            await anext(aiter(changes))
+            assert await names() == before | {"added"}
+
+    asyncio.run(scenario())

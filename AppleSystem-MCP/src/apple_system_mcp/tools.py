@@ -3,16 +3,17 @@ from __future__ import annotations
 import contextlib
 import json
 import unicodedata
-from typing import Annotated, Literal
+from typing import Annotated
 
 from anyio.to_thread import run_sync
 from mcp.server.mcpserver import Context
-from mcp.types import Annotations, InputRequiredResult, PromptMessage, ToolAnnotations
+from mcp.types import Annotations, ToolAnnotations
 from pydantic import Field
 
 from apple_mcp_common.confirmation import ConfirmationError, confirmation_required, require_approval
 from apple_mcp_common.discovery import install_search_first_discovery
-from apple_mcp_common.runtime import notify_resources_changed, require_loopback_host
+from apple_mcp_common.prompt_tools import install_prompt_tools
+from apple_mcp_common.runtime import mcp_log_level, notify_resources_changed, require_loopback_host
 from apple_mcp_common.safety import safety_mode_warning, untrusted_content_note
 from apple_mcp_common.server import AppleMCPServer
 from apple_system_mcp.config import load_settings
@@ -76,7 +77,15 @@ SERVER_INSTRUCTIONS = (
     "Search here when the user wants battery state, the frontmost app, running applications, clipboard access, local notifications, truthful Focus support metadata, assistant-relevant macOS settings reads or writes, or opt-in full_access app launch and GUI automation for allow-listed apps."
 )
 
-mcp = AppleMCPServer("Apple System MCP", env_prefix="APPLE_SYSTEM_MCP", instructions=SERVER_INSTRUCTIONS, version=load_settings().version)
+mcp = AppleMCPServer(
+    "Apple System MCP",
+    title="Apple System",
+    description="Check Mac hardware and battery status, manage settings and control approved desktop apps.",
+    folder="AppleSystem-MCP",
+    env_prefix="APPLE_SYSTEM_MCP",
+    instructions=SERVER_INSTRUCTIONS,
+    version=load_settings().version,
+)
 
 
 def _bridge():
@@ -1038,49 +1047,7 @@ async def system_open_application(
         return _exception_response(exc)
 
 
-def _serialize_prompt_messages(messages: list[PromptMessage]) -> list[dict[str, object]]:
-    return [
-        {
-            "role": getattr(message, "role", "user"),
-            "content": message.content.model_dump(mode="json") if hasattr(message.content, "model_dump") else message.content,
-        }
-        for message in messages
-    ]
-
-
-@mcp.tool(
-    title="System List Prompts",
-    description="Fallback prompt discovery tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def system_list_prompts() -> dict[str, object]:
-    prompts = await mcp.list_prompts()
-    return {
-        "ok": True,
-        "prompts": [{"name": prompt.name, "title": prompt.title, "description": prompt.description} for prompt in prompts],
-        "count": len(prompts),
-    }
-
-
-@mcp.tool(
-    name="system_get_prompt",
-    title="System Get Prompt",
-    description="Fallback prompt rendering tool for tool-only MCP clients.",
-    annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False),
-    structured_output=True,
-)
-async def system_get_prompt_prompt(
-    name: Annotated[str, Field(description="Prompt name from system_list_prompts.")],
-    arguments_json: Annotated[str | None, Field(description="Optional prompt arguments as a JSON object string.")] = None,
-) -> dict[str, object]:
-    arguments = json.loads(arguments_json) if arguments_json else None
-    prompt = await mcp.get_prompt(name, arguments)
-    if isinstance(prompt, InputRequiredResult):
-        return {"ok": False, "name": name, "error": {"error_code": "PROMPT_INPUT_REQUIRED", "message": f"Prompt '{name}' needs client input before it can render."}}
-    return {"ok": True, "name": name, "messages": _serialize_prompt_messages(prompt.messages), "message_count": len(prompt.messages)}
-
-
+install_prompt_tools(mcp, domain="system")
 TOOL_DISCOVERY = install_search_first_discovery(
     mcp,
     server_name="Apple System MCP",
@@ -1088,28 +1055,12 @@ TOOL_DISCOVERY = install_search_first_discovery(
 )
 
 
-_McpLogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
-_MCP_LOG_LEVELS: dict[str, _McpLogLevel] = {
-    "DEBUG": "DEBUG",
-    "INFO": "INFO",
-    "WARN": "WARNING",
-    "WARNING": "WARNING",
-    "ERROR": "ERROR",
-    "CRITICAL": "CRITICAL",
-}
-
-
-def _mcp_log_level(value: str) -> _McpLogLevel:
-    """Map a LOG_LEVEL setting onto a level the MCP SDK accepts; unknown values fall back to INFO."""
-    return _MCP_LOG_LEVELS.get(value.strip().upper(), "INFO")
-
-
 def main() -> None:
     settings = load_settings()
     if settings.transport == "stdio":
         mcp.run(transport="stdio")
         return
-    mcp.settings.log_level = _mcp_log_level(settings.log_level)
+    mcp.settings.log_level = mcp_log_level(settings.log_level)
     mcp.run(
         transport="streamable-http",
         host=require_loopback_host(settings.host),

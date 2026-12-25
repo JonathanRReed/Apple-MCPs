@@ -75,7 +75,7 @@ async def check_bundle(bundle: Path, temp_root: Path, semaphore: asyncio.Semapho
     return failures
 
 
-async def main() -> None:
+async def check_bundles(temp_root: Path) -> None:
     # Largest bundles first (e.g. apple-tools with vendored siblings) to reduce tail latency.
     bundles = sorted(
         (ROOT / "dist" / "mcpb").glob("*.mcpb"),
@@ -83,16 +83,20 @@ async def main() -> None:
     )
     assert len(bundles) == 11, f"Expected 11 bundles, found {len(bundles)}"
     semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
-    with tempfile.TemporaryDirectory(prefix="apple-mcpb-smoke-") as temp:
-        temp_root = Path(temp)
-        # A task group stops every bundle's server before the folder is removed.
-        async with asyncio.TaskGroup() as group:
-            tasks = [group.create_task(check_bundle(bundle, temp_root, semaphore)) for bundle in bundles]
+    # A task group stops every bundle's server before the folder is removed.
+    async with asyncio.TaskGroup() as group:
+        tasks = [group.create_task(check_bundle(bundle, temp_root, semaphore)) for bundle in bundles]
     failures = [failure for task in tasks for failure in task.result()]
     if failures:
         print("Failing bundle checks:\n" + "\n".join(failures), file=sys.stderr, flush=True)
         raise SystemExit(1)
 
 
+def main() -> None:
+    with tempfile.TemporaryDirectory(prefix="apple-mcpb-smoke-") as temp:
+        # asyncio.run also waits for threads that are still unpacking a bundle.
+        asyncio.run(check_bundles(Path(temp)))
+
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()

@@ -5,8 +5,13 @@ import contextlib
 import importlib
 import io
 import json
+import os
+import signal
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 import zipfile
@@ -160,6 +165,66 @@ class CiTestPackagesTests(unittest.TestCase):
                 expected_status = "FAIL" if name in ("Pkg2", "Pkg4") else "PASS"
                 self.assertIn(f"{expected_status} {name}", body)
 
+    def test_signals_stop_the_running_suites_and_clean_up(self) -> None:
+        # The suites need a moment to end and then use their cache folder once more.
+        driver = """
+import functools, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+sys.path.insert(0, sys.argv[2])
+import ci_test_packages as ci
+suite = '''
+import os, pathlib, signal, sys, time
+def end(*_):
+    time.sleep(0.5)
+    pathlib.Path(sys.argv[1] + ".ended").write_text(str(pathlib.Path(sys.argv[2]).is_dir()))
+    os._exit(1)
+signal.signal(signal.SIGTERM, end)
+pathlib.Path(sys.argv[1] + ".pid").write_text(str(os.getpid()))
+time.sleep(20)
+'''
+ci.run_packages = functools.partial(
+    ci.run_packages,
+    root,
+    ("Pkg1", "Pkg2", "Pkg3"),
+    command_builder=lambda package, cache: [sys.executable, "-c", suite, str(root / package), str(cache.parent)],
+)
+raise SystemExit(ci.main(["--jobs", "2"]))
+"""
+        for first in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signal=first.name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                for name in ("Pkg1", "Pkg2", "Pkg3"):
+                    _make_fake_package(root, name)
+                temp_dir = root / "tmp"
+                temp_dir.mkdir()
+                runner = subprocess.Popen(
+                    [sys.executable, "-c", driver, str(root), str(SCRIPTS)],
+                    env={**os.environ, "TMPDIR": str(temp_dir)},
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                pid_files = [root / "Pkg1.pid", root / "Pkg2.pid"]
+                try:
+                    deadline = time.monotonic() + 10
+                    while not all(path.exists() and path.read_text() for path in pid_files):
+                        self.assertLess(time.monotonic(), deadline, "the suites never started")
+                        time.sleep(0.02)
+                    runner.send_signal(first)
+                    time.sleep(0.3)
+                    # GitHub sends a second signal while the first is being handled.
+                    runner.send_signal(signal.SIGTERM)
+                    self.assertGreater(runner.wait(timeout=10), 128)
+                    for name in ("Pkg1", "Pkg2"):
+                        self.assertEqual((root / f"{name}.ended").read_text(), "True", "the folder went first")
+                    self.assertFalse((root / "Pkg3.pid").exists(), "a queued suite still started")
+                    self.assertEqual(list(temp_dir.iterdir()), [])
+                finally:
+                    runner.kill()
+                    runner.wait()
+                    for path in pid_files:
+                        with contextlib.suppress(OSError, ValueError):
+                            os.kill(int(path.read_text()), signal.SIGKILL)
+
 
 class BundleSmokeConcurrencyTests(unittest.TestCase):
     def test_runs_up_to_three_bundles_concurrently_and_reports_all_failures(self) -> None:
@@ -214,7 +279,7 @@ class BundleSmokeConcurrencyTests(unittest.TestCase):
                 contextlib.redirect_stderr(stderr),
                 self.assertRaises(SystemExit) as raised,
             ):
-                asyncio.run(bundle_smoke.main())
+                bundle_smoke.main()
 
             self.assertEqual(bundle_smoke.MAX_CONCURRENCY, 3)
             self.assertEqual(bundle_smoke.MODE_TIMEOUT_SECONDS, 240)
@@ -225,6 +290,28 @@ class BundleSmokeConcurrencyTests(unittest.TestCase):
             self.assertEqual(len(seen), 22)
             self.assertIn("bundle-01.mcpb", stderr.getvalue())
             self.assertIn("bundle-07.mcpb", stderr.getvalue())
+
+    def test_folder_stays_until_the_unpacking_thread_is_done(self) -> None:
+        bundle_smoke, guard = _import_bundle_smoke()
+        folder_kept: list[bool] = []
+
+        async def stop_while_unpacking(temp_root: Path) -> None:
+            unpacking = threading.Event()
+
+            def slow_unpack() -> None:
+                unpacking.set()
+                time.sleep(0.3)
+                folder_kept.append(temp_root.is_dir())
+
+            task = asyncio.create_task(asyncio.to_thread(slow_unpack))
+            while not unpacking.is_set():
+                await asyncio.sleep(0.01)
+            task.cancel()
+            await task
+
+        with guard, mock.patch.object(bundle_smoke, "check_bundles", stop_while_unpacking), self.assertRaises(asyncio.CancelledError):
+            bundle_smoke.main()
+        self.assertEqual(folder_kept, [True])
 
 
 if __name__ == "__main__":

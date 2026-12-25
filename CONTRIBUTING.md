@@ -57,6 +57,7 @@ kill "$server_pid" && unset test_token server_pid
 - Check scope before existence, resolve paths before checking them, and report a refused path as it was given.
 - Report what the app actually did rather than only whether a command returned. If the outcome is unknown, say so and tell the caller to check before retrying.
 - Add or update tests for behavior changes, and document any new permission prompt, setting, or user-facing change in the one doc that owns that fact (`SECURITY.md` for modes and limits, `docs/troubleshooting.md` for permissions and error codes, `README.md` for install).
+- After changing `README.md`, make the same change in the translations in `docs/i18n/`. A test compares their commands, settings and links. They are machine translations until a fluent speaker has read them, so keep the note at the top until then.
 
 ## Manual checks on a real Mac
 

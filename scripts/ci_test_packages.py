@@ -8,7 +8,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -18,6 +17,7 @@ from typing import BinaryIO
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MAX_WORKERS = 3
+TERMINATE_SECONDS = 5
 
 # Single source of truth for per-package CI tests, ordered slowest first (macOS)
 # so the longest suites start immediately when bounded by worker count.
@@ -74,29 +74,37 @@ def find_unlisted_packages(root: Path, packages: Sequence[str] = PACKAGES) -> li
     return sorted(discovered - set(packages))
 
 
-class _Suites:
-    """The running test suites, so that an interrupted run can stop them."""
+class _Stop:
+    """Set once to end the run: each worker stops its own suite and starts no more.
 
-    def __init__(self) -> None:
-        self._running: set[subprocess.Popen[bytes]] = set()
-        self._stopping = threading.Event()
+    A signal handler may only set the flag. Raising from it could skip the cleanup.
+    """
 
-    def run(self, command: Sequence[str], root: Path, log_file: BinaryIO) -> int:
-        with subprocess.Popen(
-            command, cwd=root, stdin=subprocess.DEVNULL, stdout=log_file, stderr=subprocess.STDOUT
-        ) as process:
-            self._running.add(process)
-            # stop() may have looked at the running suites just before this one was added.
-            if self._stopping.is_set():
-                process.terminate()
-            returncode = process.wait()
-            self._running.discard(process)
-        return returncode
+    requested = False
+    signum = 0
 
-    def stop(self) -> None:
-        self._stopping.set()
-        for process in list(self._running):
-            process.terminate()
+    def on_signal(self, signum: int, _frame: object) -> None:
+        self.requested = True
+        self.signum = signum
+
+
+def _run_suite(command: Sequence[str], root: Path, log_file: BinaryIO, stop: _Stop) -> int:
+    if stop.requested:
+        return 1
+    with subprocess.Popen(
+        command, cwd=root, stdin=subprocess.DEVNULL, stdout=log_file, stderr=subprocess.STDOUT
+    ) as process:
+        while not stop.requested:
+            try:
+                return process.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                pass
+        process.terminate()
+        try:
+            return process.wait(timeout=TERMINATE_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            return process.wait()
 
 
 def _run_package(
@@ -105,7 +113,7 @@ def _run_package(
     log_dir: Path,
     cache_root: Path,
     command_builder: CommandBuilder,
-    suites: _Suites,
+    stop: _Stop,
 ) -> PackageResult:
     log_path = log_dir / f"{package}.log"
     cache_dir = cache_root / package
@@ -113,7 +121,7 @@ def _run_package(
     started = time.monotonic()
     with log_path.open("wb") as log_file:
         try:
-            returncode = suites.run(command, root, log_file)
+            returncode = _run_suite(command, root, log_file, stop)
         except OSError as exc:
             log_file.write(f"Failed to run {command!r}: {exc}\n".encode("utf-8", errors="replace"))
             returncode = 1
@@ -131,6 +139,7 @@ def run_packages(
     *,
     max_workers: int = DEFAULT_MAX_WORKERS,
     command_builder: CommandBuilder = default_command,
+    stop: _Stop | None = None,
 ) -> int:
     if max_workers < 1:
         print(f"max_workers must be at least 1, got {max_workers}", file=sys.stderr, flush=True)
@@ -158,7 +167,7 @@ def run_packages(
         return 1
 
     failed_set: set[str] = set()
-    suites = _Suites()
+    stop = stop or _Stop()
     with tempfile.TemporaryDirectory(prefix="apple-mcps-pytest-") as temp:
         temp_root = Path(temp)
         log_dir = temp_root / "logs"
@@ -167,13 +176,15 @@ def run_packages(
         cache_root.mkdir()
 
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [
-                executor.submit(_run_package, package, root, log_dir, cache_root, command_builder, suites)
-                for package in packages
-            ]
             try:
+                futures = [
+                    executor.submit(_run_package, package, root, log_dir, cache_root, command_builder, stop)
+                    for package in packages
+                ]
                 for future in as_completed(futures):
                     result = future.result()
+                    if stop.requested:
+                        break
                     status = "PASS" if result.returncode == 0 else "FAIL"
                     if result.returncode != 0:
                         failed_set.add(result.package)
@@ -186,11 +197,12 @@ def run_packages(
                     print(f"{status} {result.package} ({result.elapsed:.1f}s)", flush=True)
                     print("::endgroup::", flush=True)
             except BaseException:
-                # Start no more suites and stop the running ones. Leaving the
-                # executor waits for them before the folder is removed.
-                executor.shutdown(wait=False, cancel_futures=True)
-                suites.stop()
+                stop.requested = True
                 raise
+
+    if stop.requested:
+        print("Stopped before all package test suites finished.", file=sys.stderr, flush=True)
+        return 128 + stop.signum
 
     failed = [package for package in packages if package in failed_set]
     if failed:
@@ -210,9 +222,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=f"Maximum number of package suites to run concurrently (default: {DEFAULT_MAX_WORKERS}).",
     )
     args = parser.parse_args(argv)
-    # Without this, SIGTERM would end Python at once and leave the suites running.
-    signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))
-    return run_packages(max_workers=args.jobs)
+    stop = _Stop()
+    signal.signal(signal.SIGINT, stop.on_signal)
+    signal.signal(signal.SIGTERM, stop.on_signal)
+    return run_packages(max_workers=args.jobs, stop=stop)
 
 
 if __name__ == "__main__":

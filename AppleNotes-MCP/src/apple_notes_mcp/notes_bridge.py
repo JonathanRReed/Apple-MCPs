@@ -8,7 +8,9 @@ from datetime import datetime
 from functools import lru_cache
 from html import escape as html_escape
 from html import unescape as html_unescape
+from itertools import takewhile
 from pathlib import Path
+from unicodedata import category
 
 from apple_mcp_common.apple_events import classify_apple_event_error
 from apple_notes_mcp.config import load_settings
@@ -438,10 +440,11 @@ class AppleNotesBridge:
         return title_block + "<div><br></div>" + body_html
 
     def _derive_tags(self, plaintext: str) -> list[str]:
-        found = re.findall(r"(?<!\w)#([A-Za-z0-9_-]+)", plaintext)
         seen: list[str] = []
-        for tag in found:
-            if tag not in seen:
+        for text in re.findall(r"(?<!\w)#(?=(\S+))", plaintext):
+            # Hindi and other scripts write vowels as combining marks, which \w leaves out.
+            tag = "".join(takewhile(lambda char: char.isalnum() or char in "_-" or category(char)[0] == "M", text))
+            if tag and tag not in seen:
                 seen.append(tag)
         return seen
 

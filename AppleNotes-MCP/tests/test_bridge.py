@@ -126,6 +126,11 @@ def test_get_note_uses_cached_body_when_notes_returns_empty(monkeypatch) -> None
     assert detail.body_html == "<div>Dallas trip</div><div><br></div><div>Places to visit</div>"
 
 
+def test_tags_keep_letters_outside_a_to_z() -> None:
+    text = "Plan #Einkäufe #niño,#工作 #काम #عمل #a-b_1 #Einkäufe x#no # #!"
+    assert AppleNotesBridge(Path("/tmp/scripts"))._derive_tags(text) == ["Einkäufe", "niño", "工作", "काम", "عمل", "a-b_1"]
+
+
 def test_create_note_uses_update_path_when_body_or_tags_present(monkeypatch) -> None:
     bridge = AppleNotesBridge(Path("/tmp/scripts"))
 

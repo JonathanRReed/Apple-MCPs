@@ -652,6 +652,20 @@ def test_get_thread_filters_candidates_from_other_account_or_mailbox(monkeypatch
     assert [msg.message_id for msg in thread.messages] == [MESSAGE_ID]
 
 
+@pytest.mark.parametrize("reply", ["AW: Plan", "WG: AW: Plan", "RV: Plan", "回复\uff1aPlan", "答复: Plan", "转发\uff1aPlan", "رد: Plan", "إعادة توجيه: Plan"])
+def test_a_reply_from_a_mail_app_in_another_language_joins_the_thread(monkeypatch, reply) -> None:
+    bridge = AppleMailBridge()
+
+    def fake_run_script(script_name: str, args: list[str]) -> str:
+        if script_name == "get_message.applescript":
+            return "\x1f".join(["Work", "INBOX", "42", "Plan", "a@example.com", "me@example.com", "", "date", "true", "Body", "", "2026-01-07T09:00:00"])
+        return _mailbox_line("Work", "INBOX", ("43", reply, "a@example.com", "date", "200"), ("44", "Award: Plan", "a@example.com", "date", "201"))
+
+    monkeypatch.setattr(bridge, "_run_script", fake_run_script)
+    thread = mail_get_thread(MESSAGE_ID, bridge=bridge, settings=FULL_ACCESS)
+    assert {msg.subject for msg in thread.messages} == {"Plan", reply}
+
+
 def test_wildcard_search_refuses_unbounded_limit(monkeypatch) -> None:
     bridge = AppleMailBridge()
     monkeypatch.setattr(bridge, "_run_script", lambda *a, **k: pytest.fail("osascript must not run"))

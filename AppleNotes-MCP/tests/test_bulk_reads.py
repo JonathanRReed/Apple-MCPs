@@ -142,6 +142,64 @@ def test_store_columns_split_into_folders_and_uneven_ones_are_refused(tmp_path) 
 
 
 @on_macos
+def test_notes_of_several_folders_and_accounts_arrive_in_order(tmp_path) -> None:
+    source = (SCRIPTS / "list_notes.applescript").read_text()
+    loop = source[source.index("\trepeat with a from 1 to count of accountIds") : source.index("end run")]
+    # The first folder of account 2 lost a title, so it is read on its own.
+    single_read = 'tell application "Notes" to set fld to folder id (item f of item a of folderIds) of account id (item a of accountIds)'
+    assert loop.count(single_read) == 1
+    run_body = """
+	set d to current date
+	set {accountFilter, folderFilter, jsonItems} to {"", "", {}}
+	set {accountIds, accountNames} to {{"acc-1", "acc-2"}, {"Same", "Same"}}
+	set folderIds to {{"empty", "two", "none"}, {"uneven", "one"}}
+	set folderNames to folderIds
+	set storeColumns to {{{{}, {"n1", "n2"}, {}}, {{"n3"}, {"n4"}}}, {{{}, {"A", "B"}, {}}, {{}, {"D"}}}, {{{}, {"a", "b"}, {}}, {{"c"}, {"d"}}}, {{{}, {d, d}, {}}, {{d}, {d}}}, {{{}, {d, d}, {}}, {{d}, {d}}}, {{{}, {true, false}, {}}, {{false}, {false}}}, {{{}, {{}, {}}, {}}, {{{}}, {{}}}}}
+""" + loop.replace(single_read, 'set fld to "alone"')
+    handlers = _handlers(
+        "list_notes", "pick", "note_records", "note_json_from_values", "note_record_json", "local_iso_date",
+        "safe_text", "json_boolean", "json_string", "replace_text", "join_list",
+    ) + """
+on folder_notes_json(accountId, accountName, folderId, folderName, fld)
+	return {my note_record_json(accountId, accountName, folderId, folderName, "n3 " & fld, "", "", "", "", false, 0)}
+end folder_notes_json
+"""
+    items = _run_probe(tmp_path, run_body, handlers)["items"]
+    assert [(note["note_id"], note["account_id"], note["folder_id"]) for note in items] == [
+        ("n1", "acc-1", "two"), ("n2", "acc-1", "two"), ("n3 alone", "acc-2", "uneven"), ("n4", "acc-2", "one"),
+    ]
+
+
+@on_macos
+def test_the_time_for_a_folder_grows_with_its_notes_and_not_with_their_square(tmp_path) -> None:
+    run_body = """
+	set laps to {}
+	repeat with noteCount in {400, 3200}
+		set {ids, noteDates, flags, attachments} to {{}, {}, {}, {}}
+		set d to current date
+		repeat with i from 1 to noteCount
+			set end of ids to "note " & i
+			set end of noteDates to d
+			set end of flags to false
+			set end of attachments to {}
+		end repeat
+		set startTime to current application's NSProcessInfo's processInfo()'s systemUptime()
+		set madeCount to count of my note_records("acc", "iCloud", "fld", "Notes", {ids, ids, ids, noteDates, noteDates, flags, attachments})
+		set end of laps to ((current application's NSProcessInfo's processInfo()'s systemUptime()) - startTime) * 1000000 div 1
+		if madeCount is not (contents of noteCount) then error "notes are missing"
+	end repeat
+	return "{" & quote & "items" & quote & ":[" & my join_list(laps, ",") & "]}"
+"""
+    handlers = _handlers(
+        "list_notes", "note_records", "note_json_from_values", "note_record_json", "local_iso_date",
+        "safe_text", "json_boolean", "json_string", "replace_text", "join_list",
+    )
+    small, large = _run_probe(tmp_path, run_body, handlers)["items"]
+    # Eight times the notes. The square would be 64 times the work.
+    assert large < 25 * small
+
+
+@on_macos
 def test_bulk_folder_values_build_the_same_json_as_before(tmp_path) -> None:
     run_body = """
 	set item1 to my folder_json_from_values("acc-1", "iCloud", "fld-1", "Work " & quote & "A" & quote, true, false, "acc-1", "iCloud")

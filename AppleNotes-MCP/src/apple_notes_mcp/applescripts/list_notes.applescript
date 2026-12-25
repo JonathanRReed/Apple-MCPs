@@ -34,7 +34,7 @@ on run argv
 						tell application "Notes" to set fld to folder id (item f of item a of folderIds) of account id (item a of accountIds)
 						set folderItems to my folder_notes_json(accId, accName, fldId, fldName, fld)
 					end if
-					set jsonItems to jsonItems & folderItems
+					if folderItems is not {} then set end of jsonItems to my join_list(folderItems, ",")
 				end if
 			end repeat
 		end if
@@ -85,9 +85,13 @@ on pick(nestedColumns, position)
 	-- The part of each nested column that belongs to one account or folder.
 	if nestedColumns is missing value then return missing value
 	try
+		-- AppleScript copies a list each time it reads an item from a variable, but not from a property.
+		script fast
+			property allColumns : nestedColumns
+		end script
 		set picked to {}
-		repeat with nestedColumn in nestedColumns
-			set end of picked to item position of nestedColumn
+		repeat with i from 1 to count of nestedColumns
+			set end of picked to item position of item i of fast's allColumns
 		end repeat
 		return picked
 	end try
@@ -97,16 +101,24 @@ end pick
 on note_records(accountId, accountName, folderId, folderName, columns)
 	-- The JSON records for one folder, or missing value when its columns do not line up.
 	if columns is missing value then return missing value
-	set {noteIds, noteTitles, notePlainTexts, noteCreatedDates, noteModifiedDates, noteSharedValues, noteAttachmentIds} to columns
-	set noteCount to count of noteIds
+	script fast
+		property noteIds : item 1 of columns
+		property noteTitles : item 2 of columns
+		property notePlainTexts : item 3 of columns
+		property noteCreatedDates : item 4 of columns
+		property noteModifiedDates : item 5 of columns
+		property noteSharedValues : item 6 of columns
+		property noteAttachmentIds : item 7 of columns
+		property folderItems : {}
+	end script
+	set noteCount to count of fast's noteIds
 	repeat with noteColumn in columns
 		if (count of noteColumn) is not noteCount then return missing value
 	end repeat
-	set folderItems to {}
 	repeat with i from 1 to noteCount
-		set end of folderItems to my note_json_from_values(accountId, accountName, folderId, folderName, item i of noteIds, item i of noteTitles, item i of notePlainTexts, item i of noteCreatedDates, item i of noteModifiedDates, item i of noteSharedValues, item i of noteAttachmentIds)
+		set end of fast's folderItems to my note_json_from_values(accountId, accountName, folderId, folderName, item i of fast's noteIds, item i of fast's noteTitles, item i of fast's notePlainTexts, item i of fast's noteCreatedDates, item i of fast's noteModifiedDates, item i of fast's noteSharedValues, item i of fast's noteAttachmentIds)
 	end repeat
-	return folderItems
+	return fast's folderItems
 end note_records
 
 on note_json_from_values(accountId, accountName, folderId, folderName, rawNoteId, rawTitleText, rawPlainText, rawCreatedDate, rawModifiedDate, rawSharedValue, rawAttachmentIds)

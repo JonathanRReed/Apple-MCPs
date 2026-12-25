@@ -35,26 +35,40 @@ on sanitizeText(valueText)
     return safeText
 end sanitizeText
 
+on accountIds()
+    tell application "Mail" to return (get id of every account)
+end accountIds
+
+on accountName(accountId)
+    tell application "Mail" to return (get name of account id accountId)
+end accountName
+
+-- One request for all names of an account. A request for each mailbox takes three times as long.
+on mailboxNames(accountId)
+    tell application "Mail" to return (get name of every mailbox of account id accountId)
+end mailboxNames
+
+on listMailboxes(requestedAccount)
+    set fieldSeparator to ASCII character 31
+    set recordSeparator to ASCII character 30
+    set rows to {}
+
+    repeat with accountId in my accountIds()
+        set theName to my accountName(contents of accountId)
+        if requestedAccount is "" or theName is requestedAccount then
+            repeat with mailboxName in my mailboxNames(contents of accountId)
+                set end of rows to my sanitizeText(theName) & fieldSeparator & my sanitizeText(contents of mailboxName)
+            end repeat
+        end if
+    end repeat
+
+    return my joinText(rows, recordSeparator)
+end listMailboxes
+
 on run argv
     set requestedAccount to ""
     if (count of argv) > 0 then
         set requestedAccount to item 1 of argv
     end if
-
-    set fieldSeparator to ASCII character 31
-    set recordSeparator to ASCII character 30
-    set rows to {}
-
-    tell application "Mail"
-        repeat with theAccount in every account
-            set accountName to name of theAccount
-            if requestedAccount is "" or accountName is requestedAccount then
-                repeat with theMailbox in every mailbox of theAccount
-                    set end of rows to my sanitizeText(accountName) & fieldSeparator & my sanitizeText(name of theMailbox)
-                end repeat
-            end if
-        end repeat
-    end tell
-
-    return my joinText(rows, recordSeparator)
+    return my listMailboxes(requestedAccount)
 end run

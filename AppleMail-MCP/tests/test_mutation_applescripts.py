@@ -533,6 +533,72 @@ def test_text_survives_the_trip_from_mail_to_python(name, tmp_path):
     assert _restore_text(encoded) == original
 
 
+FAKE_ACCOUNTS = '''
+script fakeMail
+    property parent : subjectScript
+    property requests : 0
+    on accountIds()
+        set my requests to (my requests) + 1
+        return {"1", "2", "3", "4"}
+    end accountIds
+    on accountName(accountId)
+        set my requests to (my requests) + 1
+        return item (accountId as integer) of {"Work", "Home", "Work", "Empty"}
+    end accountName
+    on mailboxNames(accountId)
+        set my requests to (my requests) + 1
+        if accountId is "1" then return {"INBOX", "Sent\\\\Old", missing value}
+        if accountId is "2" then return {"INBOX", "a" & (character id 31) & "b" & linefeed & "c"}
+        if accountId is "3" then return {"Archive"}
+        return {}
+    end mailboxNames
+end script
+'''
+
+
+@pytest.mark.parametrize(
+    ("account", "requests", "expected"),
+    [
+        (
+            "", 9,
+            [("Work", "INBOX"), ("Work", "Sent\\Old"), ("Work", ""), ("Home", "INBOX"), ("Home", "a\x1fb\nc"), ("Work", "Archive")],
+        ),
+        # Names match without regard to case, and two accounts may share one.
+        ("work", 7, [("Work", "INBOX"), ("Work", "Sent\\Old"), ("Work", ""), ("Work", "Archive")]),
+        ("Empty", 6, []),
+        ("Nobody", 5, []),
+    ],
+)
+def test_mailboxes_are_listed_with_one_request_for_the_names_of_each_account(account, requests, expected, tmp_path, monkeypatch):
+    from apple_mail_mcp.mail_bridge import AppleMailBridge
+
+    # A script object needs the loaded script to be a variable before it is made, so it lives in its own handler.
+    harness = (
+        f"on listed(subjectScript, account)\n{FAKE_ACCOUNTS}\nset output to fakeMail's listMailboxes(account)\n"
+        "return ((requests of fakeMail) as text) & linefeed & output\nend listed\n"
+        "on run argv\nreturn my listed(load script (POSIX file (item 1 of argv)), item 2 of argv)\nend run\n"
+    )
+    result = subprocess.run(
+        ["osascript", "-", str(compile_script("list_mailboxes.applescript", tmp_path)), account],
+        input=harness, capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    count, _, raw = result.stdout.removesuffix("\n").partition("\n")
+
+    bridge = AppleMailBridge()
+    monkeypatch.setattr(bridge, "_run_script", lambda name, args: raw)
+    assert [(record.account, record.name) for record in bridge.list_mailboxes(account)] == expected
+    assert int(count) == requests
+
+
+def test_the_mailbox_list_asks_mail_only_in_its_three_readers():
+    source = (SCRIPTS / "list_mailboxes.applescript").read_text()
+    assert re.findall(r'tell application "Mail" to return \(get (.+)\)', source) == [
+        "id of every account", "name of account id accountId", "name of every mailbox of account id accountId",
+    ]
+    assert source.count('tell application "Mail"') == 3
+
+
 def test_every_kind_of_line_ending_arrives_as_one_line_feed(tmp_path):
     from apple_mail_mcp.mail_bridge import _restore_text
 

@@ -61,6 +61,8 @@ GET_MESSAGE_ROW = "\x1f".join(["iCloud", "Drafts", "42", "Hello", "a@example.com
         "下書き",
         "草稿",
         "임시보관함",
+        "المسودات",
+        "[Gmail]/ड्राफ़्ट",
     ],
 )
 def test_drafts_mailbox_names_are_recognised_in_any_case(name) -> None:

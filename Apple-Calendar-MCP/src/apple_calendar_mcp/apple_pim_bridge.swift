@@ -295,7 +295,9 @@ struct ApplePIMBridge {
         return formatter
     }()
 
-    static let localCalendar = Calendar.current
+    // Tools write dates such as 2026-12-29. A Mac set to the Islamic or Buddhist calendar would
+    // read that year in its own calendar, and EventKit accepts Gregorian due dates only.
+    static let localCalendar = Calendar(identifier: .gregorian)
 
     static func main() {
         do {
@@ -1642,7 +1644,7 @@ struct ApplePIMBridge {
         guard let notes, !notes.isEmpty else {
             return []
         }
-        let pattern = #"(?<!\w)#([A-Za-z0-9_-]+)"#
+        let pattern = #"(?<!\w)#([\p{L}\p{M}\p{N}_-]+)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else {
             return []
         }

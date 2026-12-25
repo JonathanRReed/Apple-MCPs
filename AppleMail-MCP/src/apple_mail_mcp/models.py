@@ -131,9 +131,14 @@ class MessageRecord(MessageSummary):
         return result
 
 
+# What mail apps put in front of a reply or a forward: English, German, Spanish, Chinese and Arabic.
+_REPLY_PREFIXES = re.compile(
+    r"^\s*((re|fw|fwd|aw|wg|rv|回复|回覆|答复|答覆|转发|轉寄|轉發|رد|إعادة توجيه)[:\uff1a]\s*)+", re.IGNORECASE
+)
+
+
 def normalized_thread_subject(subject: str) -> str:
-    cleaned = re.sub(r"^\s*((re|fw|fwd):\s*)+", "", subject or "", flags=re.IGNORECASE).strip()
-    return cleaned
+    return _REPLY_PREFIXES.sub("", subject or "").strip()
 
 
 @dataclass

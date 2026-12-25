@@ -6,6 +6,19 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- The Calendar and Reminders helpers rebuild once, so macOS may ask for access to them again.
+
+### Fixed
+
+- Calendar and Reminders read a date without a time, such as `2026-12-29`, in the Gregorian calendar on every Mac. On a Mac set to the Islamic or Buddhist calendar, the year was taken from that calendar.
+- Mail threads include replies and forwards from mail apps in German, Spanish, Chinese, and Arabic, such as `AW:`, `RV:`, `回复`, and `رد:`. This also applies when you archive a thread or reply to its latest message.
+- The default Notes folder is found by asking Notes, so a Mac in another language no longer gets the first folder in the list.
+- Two Hindi names with the same consonants, such as राम कुमार and मीरा कुमार, are no longer treated as the same person when choosing a recipient.
+- Tags in notes and reminders keep every letter. `#Einkäufe` used to read back as `Eink`, and `#工作` not at all.
+- Arabic and Hindi Drafts mailbox names are recognized when drafts are hidden.
+
 ## [1.4.0] - 2026-12-24
 
 ### Upgrade notes

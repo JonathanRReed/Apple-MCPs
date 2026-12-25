@@ -122,7 +122,8 @@ def decode_message_id(message_id: str) -> tuple[str, str, str]:
 
 
 DRAFTS_MAILBOX_NAMES = frozenset(
-    {
+    normalize("NFC", name)
+    for name in {
         "drafts",
         "draft",
         "entwürfe",
@@ -138,6 +139,8 @@ DRAFTS_MAILBOX_NAMES = frozenset(
         "下書き",
         "草稿",
         "임시보관함",
+        "المسودات",
+        "ड्राफ़्ट",
     }
 )
 DRAFTS_MAILBOX_PARENTS = ("[gmail]/", "[google mail]/", "inbox/", "inbox.")

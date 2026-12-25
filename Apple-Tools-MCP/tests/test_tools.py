@@ -153,6 +153,15 @@ def test_shared_first_name_does_not_block_an_exact_unique_contact(monkeypatch, t
     assert unique.contact.name == "John Smith"
 
 
+def test_a_hindi_name_is_not_taken_for_another_with_the_same_consonants(monkeypatch, tmp_path) -> None:
+    _stub_address_book(monkeypatch, tmp_path, ("राम कुमार", "+15555550100"), ("मीरा कुमार", "+15555550101"))
+
+    plan = tools.apple_prepare_communication("राम कुमार")
+
+    assert plan.ok is True
+    assert plan.recommended_target == "+15555550100"
+
+
 @pytest.mark.parametrize(("query", "people"), [
     ("John Smith", [("John Smith", "+15555550100"), ("John Smith", "+15555550101"), ("John Doe", "+15555550102"), ("Ann Smith", "+15555550103")]),
     ("John Smith", [("John Smith", "+15555550100"), ("John  Smith", "+15555550101"), ("John Doe", "+15555550102"), ("Ann Smith", "+15555550103")]),
@@ -209,6 +218,16 @@ def _stub_notes_folders(monkeypatch, tmp_path) -> list[str]:
     monkeypatch.setattr(tools, "notes_list_accounts", lambda: SimpleNamespace(ok=True, accounts=[SimpleNamespace(name="iCloud", upgraded=True)]))
     monkeypatch.setattr(tools, "notes_create_folder", create_folder)
     return created
+
+
+def test_the_default_notes_folder_is_found_whatever_its_name(monkeypatch, tmp_path) -> None:
+    _stub_notes_folders(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "notes_list_folders", lambda limit=100, offset=0: SimpleNamespace(ok=True, folders=[
+        SimpleNamespace(folder_id="work", name="Arbeit", account_name="iCloud"), SimpleNamespace(folder_id="default", name="Notizen", account_name="iCloud"),
+    ]))
+    monkeypatch.setattr(tools, "notes_list_accounts", lambda: SimpleNamespace(ok=True, accounts=[SimpleNamespace(name="iCloud", default_folder_id="default")]))
+
+    assert tools._pick_default_notes_folder() == ("default", "Notizen", "iCloud")
 
 
 def test_ensure_digest_folder_finds_the_custom_folder_it_created(monkeypatch, tmp_path) -> None:

@@ -14,6 +14,7 @@ from html import escape as html_escape
 from pathlib import Path
 from types import FunctionType
 from typing import Annotated, Any, Literal
+from unicodedata import category
 from uuid import uuid4
 
 from anyio.to_thread import run_sync
@@ -807,7 +808,10 @@ def _pick_default_notes_folder() -> tuple[str | None, str | None, str | None]:
             return folder.folder_id, folder.name, folder.account_name
     if not response.folders:
         return None, None, None
-    chosen = response.folders[0]
+    # On a Mac in another language the folder is called "Notizen" or "备忘录", so ask Notes which one it is.
+    accounts = notes_list_accounts()
+    default_ids = set() if isinstance(accounts, NotesErrorResponse) else {getattr(account, "default_folder_id", None) for account in accounts.accounts}
+    chosen = next((folder for folder in response.folders if folder.folder_id in default_ids), response.folders[0])
     return chosen.folder_id, chosen.name, chosen.account_name
 
 
@@ -1075,6 +1079,11 @@ def _matching_duplicate_groups(query: str, contact_ids: set[str] | None = None, 
     return DuplicateContactListResponse(groups=groups, count=len(groups))
 
 
+def _words(text: str) -> set[str]:
+    r"""The words of a name. \w would cut Hindi at each vowel sign, and "राम" would match "मीरा"."""
+    return set("".join(char if char.isalnum() or char == "_" or category(char)[0] == "M" else " " for char in text.casefold()).split())
+
+
 def _blocking_duplicate_groups(query: str, contacts: list[Any]) -> list[Any]:
     """Duplicate groups that leave more than one plausible person for the query.
 
@@ -1086,14 +1095,11 @@ def _blocking_duplicate_groups(query: str, contacts: list[Any]) -> list[Any]:
     if isinstance(response, ContactsErrorResponse):
         return []
 
-    def words(name: str) -> set[str]:
-        return set(re.findall(r"\w+", name.casefold()))
-
     return [
         group
         for group in response.groups
         if any(evidence.kind != "nickname" for evidence in group.evidence)
-        or sum(words(query) <= words(contact.name) for contact in group.contacts) > 1
+        or sum(_words(query) <= _words(contact.name) for contact in group.contacts) > 1
     ]
 
 
@@ -2657,8 +2663,8 @@ def apple_list_shortcuts_for_capability(query: Annotated[str, Field(description=
     if isinstance(shortcuts, ShortcutsErrorResponse):
         return _apple_error_response(shortcuts.error.error_code, shortcuts.error.message, shortcuts.error.suggestion)
     values = [item.name for item in shortcuts.shortcuts]
-    words = {word for word in re.findall(r"\w+", query.lower()) if len(word) > 2}
-    shared = {name: len(words & set(re.findall(r"\w+", name.lower()))) for name in values}
+    words = {word for word in _words(query) if len(word) > 2}
+    shared = {name: len(words & _words(name)) for name in values}
     likely = sorted((name for name in shared if shared[name]), key=lambda name: -shared[name])
     suggestions = _filter_text([*_filter_text(values, query=query), *likely], limit=normalized_limit)
     return SuggestionListResponse(domain="shortcuts", suggestions=suggestions, count=len(suggestions))

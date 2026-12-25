@@ -4,7 +4,7 @@ Runbook for releasing all 12 Python packages (the shared library and 11 servers)
 
 ## 0. Bump versions
 
-`scripts/bump_version.py` updates every source version across all 12 packages (up to four files per server package) along with `.claude-plugin/plugin.json` and `plugin.json`. Run it, update `CHANGELOG.md` and any pinned `uvx` version (such as in `SECURITY.md`), refresh the lockfile, and run the checks:
+`scripts/bump_version.py` updates every source version across all 12 packages (up to four files per server package) along with `.claude-plugin/plugin.json` and `plugin.json`. Run it, update `CHANGELOG.md` and any pinned `uvx` version (such as in `SECURITY.md`, `README.md` and `docs/i18n/`), refresh the lockfile, and run the checks:
 
 ```bash
 python3 scripts/bump_version.py X.Y.Z
